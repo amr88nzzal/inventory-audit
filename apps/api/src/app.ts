@@ -1,5 +1,6 @@
 import { createItemsModule } from './modules/items';
 import { createTasksModule } from './modules/tasks';
+import { createUsersModule } from './modules/users';
 import { createWarehousesModule } from './modules/warehouses';
 import { randomUUID } from 'node:crypto';
 import express, { Router } from 'express';
@@ -148,6 +149,14 @@ export const createApp = (deps: AppDeps): Express => {
   api.use(rbac.router);
   api.use(
     createWarehousesModule({ db: deps.db, requirePermission: rbac.requirePermission }).router,
+  );
+  api.use(
+    createUsersModule({
+      db: deps.db,
+      permissions: rbac.permissions,
+      requirePermission: rbac.requirePermission,
+      passwordHashLogN: deps.config.passwordHashLogN,
+    }).router,
   );
   api.use(createItemsModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);
   api.use(
