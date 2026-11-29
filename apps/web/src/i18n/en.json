@@ -333,7 +333,8 @@
       "match": "Match",
       "over": "Over",
       "short": "Short"
-    }
+    },
+    "export": "Export CSV"
   },
   "close": {
     "open": "Close task",

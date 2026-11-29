@@ -11,7 +11,10 @@ import { i18n, setupI18n } from '../i18n';
 import { theme } from '../theme';
 
 // محاكاة الخادم: جدول مسارات → استجابة. A fake server: a route table → a response.
-export type Handler = (body: unknown, init: RequestInit) => { status?: number; body?: unknown };
+export type Handler = (
+  body: unknown,
+  init: RequestInit,
+) => { status?: number; body?: unknown; text?: string; headers?: Record<string, string> };
 export const fakeServer = (routes: Record<string, Handler>) => {
   const calls: { key: string; body: unknown }[] = [];
   const fn = vi.fn(async (url: string | URL | Request, init: RequestInit = {}) => {
@@ -33,6 +36,9 @@ export const fakeServer = (routes: Record<string, Handler>) => {
         status: 404,
       });
     const out = h(body, init);
+    // نص خام (CSV) بدل JSON. Raw text (CSV) instead of JSON.
+    if (out.text !== undefined)
+      return new Response(out.text, { status: out.status ?? 200, headers: out.headers ?? {} });
     return new Response(JSON.stringify(out.body ?? { data: null, meta: {} }), {
       status: out.status ?? 200,
     });

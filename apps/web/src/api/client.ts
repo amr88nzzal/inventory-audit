@@ -87,6 +87,8 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   // لا محاولة تحديث عند 401 (مسارات الدخول نفسها). No refresh attempt on 401 (the sign-in routes themselves).
   auth?: boolean;
+  // تنزيل نص خام (مثل CSV): data = النص، وmeta.filename من Content-Disposition. Download raw text (e.g. CSV): data = the text, meta.filename from Content-Disposition.
+  raw?: boolean;
 }
 
 export const request = async <T>(
@@ -94,7 +96,7 @@ export const request = async <T>(
   options: RequestOptions = {},
   retried = false,
 ): Promise<Envelope<T>> => {
-  const { method = 'GET', body, text, headers = {}, auth = true } = options;
+  const { method = 'GET', body, text, headers = {}, auth = true, raw = false } = options;
   const h: Record<string, string> = { ...headers };
   if (body !== undefined) h['content-type'] = 'application/json';
   if (text) h['content-type'] = text.type;
@@ -115,6 +117,10 @@ export const request = async <T>(
     setAccessToken(null);
     onSessionLost?.();
   }
+  if (raw && res.ok) {
+    const name = /filename="?([^";]+)"?/.exec(res.headers.get('content-disposition') ?? '')?.[1];
+    return { data: (await res.text()) as T, meta: { filename: name ?? 'download.csv' } };
+  }
   const parsed = await parse(res);
   if (!res.ok) throw toError(res.status, parsed);
   return (parsed ?? { data: null, meta: {} }) as Envelope<T>;
@@ -122,6 +128,7 @@ export const request = async <T>(
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
+  download: (path: string) => request<string>(path, { raw: true }),
   post: <T>(path: string, body?: unknown, options: RequestOptions = {}) =>
     request<T>(path, { ...options, method: 'POST', body: body ?? {} }),
   postText: <T>(path: string, content: string, type = 'text/csv') =>

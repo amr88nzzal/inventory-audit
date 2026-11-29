@@ -110,6 +110,32 @@ export const TaskResultsPage = ({
   // الاختيار يبقى عبر الصفحات؛ null في النافذة = كل المعلَّم. Selection survives paging; null in the modal = all flagged.
   const [picked, setPicked] = useState<Map<string, string>>(new Map());
   const [flaggedMode, setFlaggedMode] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  // التصدير بالفلاتر الحالية دون الصفحة؛ يمرّ بعميل الـ API ليحمل التوكن. Export with the current filters, not the page; it goes through the API client so it carries the token.
+  const exportCsv = async (): Promise<void> => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const p = new URLSearchParams({
+        filter: search.filter,
+        sort: search.sort,
+        tolerancePct: search.tolerancePct,
+      });
+      if (search.q) p.set('q', search.q);
+      const r = await api.download(`/tasks/${id}/results/export?${p.toString()}`);
+      const url = URL.createObjectURL(new Blob([r.data], { type: 'text/csv' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = String(r.meta['filename']);
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setExportError(errorKey(e, { FORBIDDEN: 'common.forbidden', NOT_FOUND: 'tasks.notFound' }));
+    } finally {
+      setExporting(false);
+    }
+  };
   const task = useQuery({
     queryKey: ['task', id],
     queryFn: async () => (await api.get<Task>(`/tasks/${id}`)).data,
@@ -199,6 +225,11 @@ export const TaskResultsPage = ({
           {`#${k.taskNo} — ${t('results.title')}`}
         </Title>
         <Group>
+          {s && (
+            <Button variant="default" loading={exporting} onClick={() => void exportCsv()}>
+              {t('results.export')}
+            </Button>
+          )}
           {canRecount && running && s && (
             <>
               <Button
@@ -253,6 +284,7 @@ export const TaskResultsPage = ({
           onClose={closeCtl.close}
         />
       )}
+      {exportError && <Alert color="red">{t(exportError)}</Alert>}
       {res.isError && <Alert color="red">{t(errorKey(res.error))}</Alert>}
       {res.isPending && !res.isError && <Skeleton height={200} />}
 

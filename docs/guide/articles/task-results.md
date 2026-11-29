@@ -46,4 +46,4 @@ status: ready
 - `GET /api/v1/tasks/:id/results/export` بصلاحية `inventory.task.read_all` (كالنتائج): يعيد **كل** الصفوف بلا ترقيم، بنفس بارامترات `filter` و`sort` و`q` و`tolerancePct`. بعد الإغلاق يقرأ النسخة المجمَّدة.
 - الأعمدة: `barcode, name, base_unit, theoretical, counted, difference, difference_pct, status, flagged_for_recount, recount_pending, round` (الحالة بالإنجليزية، ونعم/لا `yes/no`).
 - الملف بترميز UTF-8 مع BOM ليُفتح بالعربية في Excel، والنصوص التي تبدأ بـ `=` أو `+` أو `-` أو `@` يسبقها `'` منعاً لتنفيذها كصيغة. الأرقام تبقى كما هي.
-- زر التصدير في الويب يأتي في خطوة لاحقة.
+- في الويب: زر **«تصدير CSV»** أعلى صفحة النتائج ينزّل الملف بالفلتر والترتيب والبحث والتفاوت المعروضة حالياً (دون رقم الصفحة)، فيشمل كل الصفوف المطابقة.

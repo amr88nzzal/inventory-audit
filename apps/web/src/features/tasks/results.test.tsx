@@ -214,3 +214,58 @@ describe('task results', () => {
     expect(await screen.findByText('لا أصناف مطابقة')).toBeInTheDocument();
   });
 });
+
+describe('results CSV export', () => {
+  const EXPORT = `GET /tasks/t1/results/export?filter=short&sort=name&tolerancePct=2.5&q=%D8%AD`;
+  const setup = (extra: Record<string, Handler> = {}) => {
+    const created: Blob[] = [];
+    const names: string[] = [];
+    URL.createObjectURL = vi.fn((b: Blob | MediaSource) => {
+      created.push(b as Blob);
+      return 'blob:x';
+    });
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    const server = session(SUP, extra);
+    return { server, created, names };
+  };
+
+  it('downloads the CSV with the current filters (no page), named from the server', async () => {
+    const { server, created, names } = setup({
+      [EXPORT]: () => ({
+        text: 'a,b\r\n',
+        headers: { 'content-disposition': 'attachment; filename="task-7-results.csv"' },
+      }),
+      'GET /tasks/t1/results?page=2&pageSize=25&filter=short&sort=name&tolerancePct=2.5&q=%D8%AD':
+        () => ({
+          body: { data: ROWS, meta: meta() },
+        }),
+    });
+    await renderApp('/tasks/t1/results?filter=short&sort=name&tolerancePct=2.5&q=%D8%AD&page=2');
+    const u = userEvent.setup();
+    await screen.findByText('6290002');
+    await u.click(screen.getByRole('button', { name: 'تصدير CSV' }));
+    await waitFor(() => expect(names).toEqual(['task-7-results.csv']));
+    expect(server.calls.some((c) => c.key === EXPORT)).toBe(true);
+    expect(await created[0]?.text()).toBe('a,b\r\n');
+  });
+
+  it('shows an error when the export fails', async () => {
+    setup({
+      [EXPORT]: () => fail(403, 'FORBIDDEN'),
+      'GET /tasks/t1/results?page=1&pageSize=25&filter=short&sort=name&tolerancePct=2.5&q=%D8%AD':
+        () => ({
+          body: { data: ROWS, meta: meta() },
+        }),
+    });
+    await renderApp('/tasks/t1/results?filter=short&sort=name&tolerancePct=2.5&q=%D8%AD');
+    const u = userEvent.setup();
+    await screen.findByText('6290002');
+    await u.click(screen.getByRole('button', { name: 'تصدير CSV' }));
+    expect(await screen.findByText('ليست لديك صلاحية لهذا الإجراء')).toBeInTheDocument();
+  });
+});
