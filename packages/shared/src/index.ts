@@ -76,6 +76,8 @@ export type {
   UpdateWarehouseInput,
   WarehouseListQuery,
 } from './warehouses';
+export { createUserSchema, updateUserSchema, USER_SORTS, userListQuerySchema } from './users';
+export type { CreateUserInput, UpdateUserInput, UserListQuery } from './users';
 export { toBaseQuantity, DECIMAL_PATTERN } from './units';
 export {
   BARCODE_PATTERN,

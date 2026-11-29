@@ -48,7 +48,14 @@ export interface SessionsTable {
   last_used_at: DefaultedTimestamp;
   expires_at: Date;
   revoked_at: Date | null;
-  revoked_reason: 'logout' | 'logout_all' | 'reuse' | 'password_changed' | null;
+  revoked_reason:
+    | 'logout'
+    | 'logout_all'
+    | 'reuse'
+    | 'password_changed'
+    | 'user_deactivated'
+    | 'password_reset'
+    | null;
 }
 
 export interface RefreshTokensTable {
