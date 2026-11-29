@@ -14,6 +14,9 @@ import { useAuth } from './auth/AuthProvider';
 import type { AuthState } from './auth/AuthProvider';
 import { AppLayout } from './layout/AppLayout';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
+import { UserDetailPage } from './features/users/UserDetailPage';
+import { UsersPage } from './features/users/UsersPage';
+import { parseUserSearch } from './features/users/types';
 import { WarehouseDetailPage } from './features/warehouses/WarehouseDetailPage';
 import { WarehousesPage } from './features/warehouses/WarehousesPage';
 import { parseWarehouseSearch } from './features/warehouses/types';
@@ -106,6 +109,30 @@ const warehouseDetail = createRoute({
   component: function WarehouseDetail() {
     const { id } = useParams({ from: '/authed/warehouses/$id' });
     return <WarehouseDetailPage id={id} />;
+  },
+});
+
+const users = createRoute({
+  getParentRoute: () => authed,
+  path: '/users',
+  validateSearch: parseUserSearch,
+  component: function Users() {
+    const search = useSearch({ from: '/authed/users' });
+    const navigate = useNavigate({ from: '/users' });
+    return (
+      <UsersPage
+        search={search}
+        onSearch={(next) => void navigate({ search: (prev) => ({ ...prev, ...next }) })}
+      />
+    );
+  },
+});
+const userDetail = createRoute({
+  getParentRoute: () => authed,
+  path: '/users/$id',
+  component: function UserDetail() {
+    const { id } = useParams({ from: '/authed/users/$id' });
+    return <UserDetailPage id={id} />;
   },
 });
 
@@ -235,6 +262,8 @@ export const routeTree = root.addChildren([
     home,
     warehouses,
     warehouseDetail,
+    users,
+    userDetail,
     items,
     itemsImport,
     itemDetail,
