@@ -65,7 +65,8 @@
     "main": "Main navigation",
     "warehouses": "Warehouses",
     "items": "Items",
-    "tasks": "Count tasks"
+    "tasks": "Count tasks",
+    "users": "Users"
   },
   "entity": {
     "code": "Code",
@@ -371,5 +372,43 @@
       "ITEM_NOT_IN_TASK": "The item is not in the task",
       "REVIEWER_COUNTED_BEFORE": "The reviewer counted this item before"
     }
+  },
+  "users": {
+    "title": "Users",
+    "add": "Add user",
+    "create": "Create",
+    "username": "Username",
+    "usernameHint": "Used to sign in; unique within the company (case-insensitive).",
+    "displayName": "Display name",
+    "roles": "Roles",
+    "mustChange": "Must change password",
+    "empty": "No matching users",
+    "createHint": "The system generates a temporary password shown to you once; the user must change it at first sign-in.",
+    "invalid": "The data is not valid",
+    "back": "Back to users",
+    "lastLogin": "Last sign-in",
+    "never": "Never signed in",
+    "locked": "Account locked until {{until}}",
+    "editName": "Edit name",
+    "deactivate": "Deactivate",
+    "activate": "Reactivate",
+    "deactivateImpact": "{{name}} will be blocked from signing in at once and all current sessions end. They can be reactivated later.",
+    "resetPassword": "Reset password",
+    "resetImpact": "{{name}}'s password is replaced by a new temporary one, all sessions end, the account is unlocked if locked, and they must change it on sign-in.",
+    "selfHint": "You cannot deactivate your own account or reset your own password here; use Change password for yours.",
+    "tempTitle": "Temporary password",
+    "tempWarning": "This password is shown once only and cannot be shown again. Copy it and hand it over through a safe channel.",
+    "tempFor": "User: {{username}}",
+    "tempPassword": "Temporary password",
+    "copy": "Copy",
+    "copied": "Copied",
+    "tempDone": "Done, close",
+    "usernameTaken": "The username is already used in this company.",
+    "versionConflict": "Someone else changed this user; the page was refreshed, try again.",
+    "cannotDeactivateSelf": "You cannot deactivate your own account.",
+    "lastAdmin": "The company must keep at least one active admin.",
+    "escalation": "You cannot manage a user holding permissions you lack.",
+    "useChangePassword": "Use Change password for your own password.",
+    "notFound": "User not found"
   }
 }
