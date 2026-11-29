@@ -1,4 +1,10 @@
-import { buildVarianceReport, normalizeSearch, offsetOf, pageMeta } from '@inventory/shared';
+import {
+  buildVarianceReport,
+  normalizeSearch,
+  offsetOf,
+  pageMeta,
+  resultsToCsv,
+} from '@inventory/shared';
 import type { PageMeta, ReportRow, ReportSummary, TaskResultsQuery } from '@inventory/shared';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
@@ -232,6 +238,44 @@ export const frozenReport = async (trx: Trx, taskId: string): Promise<Report> =>
   };
 };
 
+// الصفوف بعد الفلترة والبحث والترتيب (دون ترقيم)، يشترك فيها العرض والتصدير فلا يختلفان.
+// Rows after filter, search and sort (no paging), shared by the view and the export so they can never differ.
+const buildRows = (report: Report, query: TaskResultsQuery): ResultRowView[] => {
+  const { info } = report;
+  let rows: ResultRowView[] = report.rows.map((r) => {
+    const i = info.get(r.itemId);
+    return {
+      ...r,
+      round: report.rounds.get(r.itemId) ?? 1,
+      recountPending: report.pending.has(r.itemId),
+      barcode: i?.barcode ?? '',
+      name: i?.name ?? '',
+      baseUnit: i?.base_unit ?? '',
+    };
+  });
+  if (query.filter === 'flagged') rows = rows.filter((r) => r.flaggedForRecount);
+  else if (query.filter !== 'all') rows = rows.filter((r) => r.status === query.filter);
+  if (query.q) {
+    const needle = normalizeSearch(query.q);
+    rows = rows.filter(
+      (r) =>
+        (info.get(r.itemId)?.search_text ?? '').includes(needle) ||
+        r.barcode.includes(query.q as string),
+    );
+  }
+  if (query.sort === 'difference')
+    rows.sort(
+      (a, b) =>
+        new Decimal(b.difference).abs().comparedTo(new Decimal(a.difference).abs()) ||
+        a.name.localeCompare(b.name) ||
+        a.itemId.localeCompare(b.itemId),
+    );
+  else if (query.sort === 'name')
+    rows.sort((a, b) => a.name.localeCompare(b.name) || a.itemId.localeCompare(b.itemId));
+  else rows.sort((a, b) => a.barcode.localeCompare(b.barcode) || a.itemId.localeCompare(b.itemId));
+  return rows;
+};
+
 // نتائج الجرد: الفرق لكل صنف مقابل لقطة الرصيد. للمشرفين (read_all) فقط، فلا تكشف الرصيد في العد الأعمى.
 // بعد الإغلاق تُقرأ النتيجة المجمَّدة. Count results: per-item variance against the balance snapshot. Supervisors (read_all) only,
 // so a blind count never leaks the balance. After close the frozen result is read.
@@ -247,40 +291,8 @@ export const taskResults = (
       task.status === 'closed'
         ? await frozenReport(trx, taskId)
         : await liveReport(trx, task, query.tolerancePct);
-    const { info, unknown } = report;
-
-    let rows: ResultRowView[] = report.rows.map((r) => {
-      const i = info.get(r.itemId);
-      return {
-        ...r,
-        round: report.rounds.get(r.itemId) ?? 1,
-        recountPending: report.pending.has(r.itemId),
-        barcode: i?.barcode ?? '',
-        name: i?.name ?? '',
-        baseUnit: i?.base_unit ?? '',
-      };
-    });
-    if (query.filter === 'flagged') rows = rows.filter((r) => r.flaggedForRecount);
-    else if (query.filter !== 'all') rows = rows.filter((r) => r.status === query.filter);
-    if (query.q) {
-      const needle = normalizeSearch(query.q);
-      rows = rows.filter(
-        (r) =>
-          (info.get(r.itemId)?.search_text ?? '').includes(needle) ||
-          r.barcode.includes(query.q as string),
-      );
-    }
-    if (query.sort === 'difference')
-      rows.sort(
-        (a, b) =>
-          new Decimal(b.difference).abs().comparedTo(new Decimal(a.difference).abs()) ||
-          a.name.localeCompare(b.name) ||
-          a.itemId.localeCompare(b.itemId),
-      );
-    else if (query.sort === 'name')
-      rows.sort((a, b) => a.name.localeCompare(b.name) || a.itemId.localeCompare(b.itemId));
-    else
-      rows.sort((a, b) => a.barcode.localeCompare(b.barcode) || a.itemId.localeCompare(b.itemId));
+    const { unknown } = report;
+    const rows = buildRows(report, query);
 
     const start = offsetOf(query.page, query.pageSize);
     const unknownQty = unknown.reduce((s, u) => s.plus(u.quantity), new Decimal(0));
@@ -297,6 +309,24 @@ export const taskResults = (
         },
       },
     };
+  });
+
+// تصدير النتائج كاملةً (بكل الصفحات) بنفس الفلتر والترتيب؛ يُقرأ المجمَّد بعد الإغلاق.
+// Export the whole result (all pages) with the same filter and sort; the frozen copy is read after close.
+export const exportResults = (
+  deps: TaskDeps,
+  actor: Actor,
+  taskId: string,
+  query: TaskResultsQuery,
+): Promise<{ csv: string; taskNo: number }> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const task = await loadVisible(trx, actor, taskId, true);
+    const report =
+      task.status === 'closed'
+        ? await frozenReport(trx, taskId)
+        : await liveReport(trx, task, query.tolerancePct);
+    const rows = buildRows(report, query);
+    return { csv: resultsToCsv(rows), taskNo: task.task_no };
   });
 
 export const unknownBarcodes = (
