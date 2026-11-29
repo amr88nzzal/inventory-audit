@@ -24,7 +24,7 @@ import type { PermissionService, RequirePermission } from '../rbac';
 import { listBalances, uploadBalances } from './balances';
 import { closeTask } from './close';
 import { listRecounts, myRecounts, requestRecounts } from './recounts';
-import { taskResults, unknownBarcodes } from './results';
+import { exportResults, taskResults, unknownBarcodes } from './results';
 import { listScans, submitScans } from './scans';
 import {
   cancelTask,
@@ -203,6 +203,22 @@ export const createTaskRouter = (
       const q = parseInput(taskResultsQuerySchema, req.query);
       const { data, meta } = await taskResults(deps, actorOf(req), idParam(req), q);
       res.json({ data, meta });
+    },
+  );
+
+  // تصدير CSV بنفس الفلاتر دون ترقيم؛ للمشرف فقط لأنه يكشف الرصيد النظري كالنتائج.
+  // CSV export with the same filters and no paging; supervisor-only because it reveals the theoretical balance like the results.
+  router.get(
+    '/tasks/:id/results/export',
+    requirePermission('inventory.task.read_all'),
+    async (req, res) => {
+      const q = parseInput(taskResultsQuerySchema, req.query);
+      const out = await exportResults(deps, actorOf(req), idParam(req), q);
+      res
+        .type('text/csv; charset=utf-8')
+        .setHeader('Content-Disposition', `attachment; filename="task-${out.taskNo}-results.csv"`)
+        .setHeader('Cache-Control', 'no-store');
+      res.send(out.csv);
     },
   );
 

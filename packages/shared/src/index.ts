@@ -86,7 +86,9 @@ export {
   updateItemSchema,
 } from './items';
 export type { CreateItemInput, ItemListQuery, ItemUnitInput, UpdateItemInput } from './items';
-export { CsvError, detectDelimiter, parseCsv } from './csv';
+export { CsvError, csvSafeText, detectDelimiter, parseCsv, writeCsv } from './csv';
+export { RESULTS_CSV_HEADER, resultsToCsv } from './results-csv';
+export type { ExportRow } from './results-csv';
 export type { CsvDelimiter, CsvRow } from './csv';
 export {
   IMPORT_ERRORS_CAP,

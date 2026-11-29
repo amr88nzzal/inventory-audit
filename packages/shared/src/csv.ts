@@ -85,3 +85,16 @@ export const parseCsv = (input: string, delimiter?: CsvDelimiter): CsvRow[] => {
   if (field !== '' || cells.length > 0 || wasQuoted) endRow();
   return rows;
 };
+
+// كاتب CSV: يقتبس الحقل عند وجود فاصل أو اقتباس أو سطر جديد، وCRLF بين الأسطر، وBOM لتفتحه Excel بالعربية سليمة.
+// A CSV writer: quotes a field holding a delimiter, quote or newline, CRLF between lines, and a BOM so Excel opens Arabic correctly.
+const BOM = String.fromCharCode(0xfeff);
+export const writeCsv = (rows: readonly (readonly string[])[]): string =>
+  `${BOM}${rows
+    .map((r) => r.map((c) => (/[",\r\n]/.test(c) ? `"${c.replaceAll('"', '""')}"` : c)).join(','))
+    .join('\r\n')}\r\n`;
+
+// حماية من حقن الصيغ: نص يبدأ بـ = + - @ أو tab أو CR يُنفَّذ كصيغة في Excel، فنسبقه بعلامة '.
+// Formula-injection guard: text starting with = + - @ tab or CR runs as a formula in Excel, so it gets a leading '.
+export const csvSafeText = (value: string): string =>
+  /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
