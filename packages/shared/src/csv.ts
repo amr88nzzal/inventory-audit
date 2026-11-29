@@ -88,8 +88,9 @@ export const parseCsv = (input: string, delimiter?: CsvDelimiter): CsvRow[] => {
 
 // كاتب CSV: يقتبس الحقل عند وجود فاصل أو اقتباس أو سطر جديد، وCRLF بين الأسطر، وBOM لتفتحه Excel بالعربية سليمة.
 // A CSV writer: quotes a field holding a delimiter, quote or newline, CRLF between lines, and a BOM so Excel opens Arabic correctly.
+const BOM = String.fromCharCode(0xfeff);
 export const writeCsv = (rows: readonly (readonly string[])[]): string =>
-  `﻿${rows
+  `${BOM}${rows
     .map((r) => r.map((c) => (/[",\r\n]/.test(c) ? `"${c.replaceAll('"', '""')}"` : c)).join(','))
     .join('\r\n')}\r\n`;
 

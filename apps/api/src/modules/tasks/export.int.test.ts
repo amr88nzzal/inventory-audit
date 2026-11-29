@@ -73,7 +73,6 @@ let emp1: { token: string; id: string };
 let adminAu: { token: string; id: string };
 let adminBu: { token: string; id: string };
 let whMain: string;
-let whOther: string;
 
 const warehouse = async (token: string, code: string): Promise<string> => {
   const res = await as(token).post('/warehouses', { code, name: `WH ${code}` });
@@ -104,7 +103,6 @@ beforeAll(async () => {
   emp1 = await makeUser(coA, 'task-a', 'emp1', ['inventory.task.read', 'inventory.task.scan']);
 
   whMain = await warehouse(adminAu.token, 'MAIN');
-  whOther = await warehouse(adminAu.token, 'OTHER');
 });
 afterAll(async () => {
   await t.cleanup();
