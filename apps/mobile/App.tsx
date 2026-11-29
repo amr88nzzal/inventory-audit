@@ -22,6 +22,8 @@ import { createApiClient } from './src/api';
 import type { Session } from './src/api';
 import { playFeedback } from './src/feedback';
 import type { FeedbackKind } from './src/feedback';
+import { findRecount, loadMyRecounts } from './src/recounts';
+import type { MyRecount } from './src/recounts';
 import { lookupFeedback } from './src/scan';
 import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
 import { addToQueue, loadQueue, runQueue } from './src/sync';
@@ -81,6 +83,8 @@ export const App = () => {
   const [tasks, setTasks] = useState<TaskLite[]>([]);
   const [task, setTask] = useState<TaskLite | null>(null);
   const [qty, setQty] = useState('1');
+  // الأصناف المطلوب إعادة عدّها من هذا المستخدم. Items this user was asked to recount.
+  const [recounts, setRecounts] = useState<MyRecount[]>([]);
 
   useEffect(() => {
     void api.isSignedIn().then(setSignedIn);
@@ -104,6 +108,13 @@ export const App = () => {
   useEffect(() => {
     if (signedIn) loadTasks().catch((e: Error) => setMessage(`تعذّر تحميل المهام: ${e.message}`));
   }, [signedIn]);
+
+  const loadRecounts = async (): Promise<void> => {
+    if (!task) return;
+    const list = await loadMyRecounts(api, task.id);
+    setRecounts(list);
+    setMessage(list.length ? `مطلوب إعادة عدّ ${list.length} صنف` : 'لا إعادة عدّ مطلوبة منك');
+  };
 
   const sync = async (): Promise<void> => {
     const r = await runQueue({
@@ -151,7 +162,8 @@ export const App = () => {
     );
     if (fb.kind === 'found') {
       feedback('success');
-      setMessage(`✔ ${fb.name} (${barcode})`);
+      const again = findRecount(recounts, barcode);
+      setMessage(`✔ ${fb.name} (${barcode})${again ? ` — إعادة عدّ، الجولة ${again.round}` : ''}`);
     } else if (fb.kind === 'unknown') {
       feedback('error');
       setMessage(`✖ باركود غير معرّف: ${barcode}`);
@@ -268,6 +280,17 @@ export const App = () => {
           sync().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
         }}
       />
+      <Button
+        title="إعادة العدّ المطلوبة"
+        onPress={() => {
+          loadRecounts().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
+        }}
+      />
+      {recounts.map((r) => (
+        <Text key={r.itemId}>
+          {r.name} ({r.barcode}) · الجولة {r.round}
+        </Text>
+      ))}
       <Button
         title="تغيير المهمة"
         onPress={() => {
