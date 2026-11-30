@@ -194,3 +194,147 @@ describe('count from the browser', () => {
     expect(await screen.findByText(/غير موجودة|غير موجود/)).toBeInTheDocument();
   });
 });
+
+describe('count screen: result card and recent entries', () => {
+  const ITEM = { 'GET /items/by-barcode/6290001': () => ok({ name: 'حليب كامل الدسم' }) };
+
+  it('shows a green result card with the item name after a saved count', async () => {
+    session(SCAN, TASK, { ...ITEM, 'POST /tasks/t1/scans': () => ok([created('e1')]) });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '6290001{Enter}');
+    const card = await screen.findByRole('status');
+    expect(card).toHaveAttribute('data-tone', 'success');
+    expect(card).toHaveTextContent('حليب كامل الدسم');
+    expect(card).toHaveTextContent('الكمية 1');
+    // الاسم يظهر في الجدول أيضاً. The name is also in the table.
+    expect(screen.getAllByText('حليب كامل الدسم').length).toBeGreaterThan(1);
+  });
+
+  it('a failed name lookup never hides the saved count (falls back to the barcode)', async () => {
+    session(SCAN, TASK, { 'POST /tasks/t1/scans': () => ok([created('e1')]) });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '555{Enter}');
+    const card = await screen.findByRole('status');
+    expect(card).toHaveAttribute('data-tone', 'success');
+    expect(card).toHaveTextContent('555');
+  });
+
+  it('an unknown barcode gives a red card and a duplicate an orange one', async () => {
+    let n = 0;
+    session(SCAN, TASK, {
+      'POST /tasks/t1/scans': () =>
+        ok([n++ === 0 ? created('a', true) : { id: 'b', status: 'duplicate' }]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    const field = await screen.findByLabelText('الباركود');
+    await u.type(field, '999{Enter}');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveAttribute('data-tone', 'error'));
+    expect(screen.getByRole('status')).toHaveTextContent('باركود غير معرّف');
+    await u.type(field, '888{Enter}');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveAttribute('data-tone', 'warning'));
+  });
+
+  it('keeps only the last 6 entries, newest first', async () => {
+    let n = 0;
+    session(SCAN, TASK, {
+      'POST /tasks/t1/scans': () => ok([created(`e${n++}`)]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    const field = await screen.findByLabelText('الباركود');
+    for (let i = 1; i <= 8; i += 1) await u.type(field, `10${i}{Enter}`);
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'تعديل الكمية' })).toHaveLength(6),
+    );
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('108');
+    expect(rows[5]).toHaveTextContent('103');
+    expect(screen.queryByText('102')).not.toBeInTheDocument();
+  });
+
+  it('editing a quantity sends one batch: void of the old entry + a new count', async () => {
+    const server = session(SCAN, TASK, {
+      'POST /tasks/t1/scans': (body) => {
+        const evs = (body as { events: { id: string }[] }).events;
+        return ok(
+          evs.length === 1 ? [created('old')] : evs.map((e) => ({ id: e.id, status: 'created' })),
+        );
+      },
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '321{Enter}');
+    await u.click(await screen.findByRole('button', { name: 'تعديل الكمية' }));
+    const input = screen.getByLabelText('الكمية الجديدة');
+    await u.clear(input);
+    await u.type(input, '4');
+    await u.click(screen.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(post(server)).toHaveLength(2));
+    const evs = (post(server)[1]!.body as { events: Record<string, unknown>[] }).events;
+    expect(evs).toHaveLength(2);
+    expect(evs[0]).toMatchObject({ kind: 'void', voidsId: 'old' });
+    expect(evs[1]).toMatchObject({ kind: 'count', barcode: '321', quantity: '4' });
+    expect(evs[1]!['id']).not.toBe('old');
+    await waitFor(() => expect(screen.queryByLabelText('الكمية الجديدة')).not.toBeInTheDocument());
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('4');
+  });
+
+  it('an unchanged or invalid edit never calls the server', async () => {
+    const server = session(SCAN, TASK, { 'POST /tasks/t1/scans': () => ok([created('old')]) });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '321{Enter}');
+    await u.click(await screen.findByRole('button', { name: 'تعديل الكمية' }));
+    await u.click(screen.getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('الكمية يجب أن تكون رقماً موجباً');
+    const input = screen.getByLabelText('الكمية الجديدة');
+    await u.clear(input);
+    await u.type(input, 'abc');
+    await u.click(screen.getByRole('button', { name: 'حفظ' }));
+    expect(post(server)).toHaveLength(1);
+  });
+
+  it('a rejected edit shows an error and keeps the old quantity', async () => {
+    session(SCAN, TASK, {
+      'POST /tasks/t1/scans': (body) => {
+        const evs = (body as { events: { id: string }[] }).events;
+        return ok(
+          evs.length === 1
+            ? [created('old')]
+            : [
+                { id: evs[0]!.id, status: 'rejected', code: 'ALREADY_VOIDED' },
+                { id: evs[1]!.id, status: 'created' },
+              ],
+        );
+      },
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '321{Enter}');
+    await u.click(await screen.findByRole('button', { name: 'تعديل الكمية' }));
+    const input = screen.getByLabelText('الكمية الجديدة');
+    await u.clear(input);
+    await u.type(input, '9');
+    await u.click(screen.getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('تعذّر تعديل الكمية');
+    expect(screen.getByLabelText('الكمية الجديدة')).toHaveValue('9');
+  });
+
+  it('a duplicate entry cannot be edited', async () => {
+    session(SCAN, TASK, { 'POST /tasks/t1/scans': () => ok([{ id: 'b', status: 'duplicate' }]) });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '888{Enter}');
+    await screen.findByText('مسجّل سابقاً');
+    expect(screen.queryByRole('button', { name: 'تعديل الكمية' })).not.toBeInTheDocument();
+  });
+
+  it('passes axe with the result card and the edit field open', async () => {
+    session(SCAN, TASK, { ...ITEM, 'POST /tasks/t1/scans': () => ok([created('e1')]) });
+    const { container } = await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '6290001{Enter}');
+    await u.click(await screen.findByRole('button', { name: 'تعديل الكمية' }));
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
