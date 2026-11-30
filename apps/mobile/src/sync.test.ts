@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
-import { addToQueue, loadQueue, runQueue } from './sync';
+import { addToQueue, discardFailedOp, loadQueue, retryFailedOps, runQueue } from './sync';
 import type { QueueStorage } from './sync';
 
 const memory = (): QueueStorage & { raw: Map<string, string> } => {
@@ -95,5 +95,38 @@ describe('runQueue', () => {
     await addToQueue(s, op('a'), 1);
     await addToQueue(s, op('a'), 2);
     expect(await loadQueue(s)).toHaveLength(1);
+  });
+});
+
+describe('manual queue actions', () => {
+  const failOne = async () => {
+    const s = memory();
+    await addToQueue(s, op('bad'), 1);
+    await addToQueue(s, op('wait'), 2);
+    await runQueue({
+      storage: s,
+      now: () => 10,
+      maxOps: 1,
+      send: async () => {
+        throw new ApiError(422, 'RECOUNT_RESTRICTED', 'x');
+      },
+    });
+    return s;
+  };
+
+  it('retryFailedOps puts failed ops back to pending with zero attempts', async () => {
+    const s = await failOne();
+    expect((await loadQueue(s)).find((q) => q.id === 'bad')!.status).toBe('failed');
+    const q = await retryFailedOps(s, 99);
+    const bad = q.find((x) => x.id === 'bad')!;
+    expect(bad).toMatchObject({ status: 'pending', attempts: 0, nextAttemptAt: 99 });
+    expect(await loadQueue(s)).toEqual(q);
+  });
+
+  it('discardFailedOp removes only a failed op, never a pending one', async () => {
+    const s = await failOne();
+    expect((await discardFailedOp(s, 'wait')).map((q) => q.id)).toEqual(['bad', 'wait']);
+    expect((await discardFailedOp(s, 'bad')).map((q) => q.id)).toEqual(['wait']);
+    expect((await loadQueue(s)).map((q) => q.id)).toEqual(['wait']);
   });
 });
