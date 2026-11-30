@@ -29,6 +29,26 @@ describe('api client', () => {
     expect(t.saved()).toEqual({ accessToken: 'a1', refreshToken: 'r1' });
   });
 
+  it('login reports mustChangePassword from the user payload', async () => {
+    const mk = (flag: unknown) =>
+      setup(async () =>
+        reply(200, { data: { ...session(1).data, user: { mustChangePassword: flag } } }),
+      );
+    expect(await mk(true).api.login({ companyCode: 'c', username: 'u', password: 'p' })).toEqual({
+      mustChangePassword: true,
+    });
+    expect(await mk(false).api.login({ companyCode: 'c', username: 'u', password: 'p' })).toEqual({
+      mustChangePassword: false,
+    });
+    expect(
+      await setup(async () => reply(200, session(1))).api.login({
+        companyCode: 'c',
+        username: 'u',
+        password: 'p',
+      }),
+    ).toEqual({ mustChangePassword: false });
+  });
+
   it('refreshes once on 401, saves the rotated token and replays the request', async () => {
     const t = setup(
       async (url, init) => {

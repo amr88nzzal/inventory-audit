@@ -22,6 +22,7 @@ import { createApiClient } from './src/api';
 import type { Session } from './src/api';
 import { playFeedback } from './src/feedback';
 import type { FeedbackKind } from './src/feedback';
+import { isPasswordChangeRequired, submitPasswordChange } from './src/password';
 import { findRecount, loadMyRecounts } from './src/recounts';
 import type { MyRecount } from './src/recounts';
 import { lookupFeedback } from './src/scan';
@@ -85,6 +86,9 @@ export const App = () => {
   const [qty, setQty] = useState('1');
   // الأصناف المطلوب إعادة عدّها من هذا المستخدم. Items this user was asked to recount.
   const [recounts, setRecounts] = useState<MyRecount[]>([]);
+  // كلمة مرور مؤقتة: شاشة تغيير إجبارية قبل أي عمل. Temporary password: a forced change screen before any work.
+  const [mustChange, setMustChange] = useState(false);
+  const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
 
   useEffect(() => {
     void api.isSignedIn().then(setSignedIn);
@@ -106,7 +110,12 @@ export const App = () => {
     await AsyncStorage.setItem(TASK_KEY, JSON.stringify(t));
   };
   useEffect(() => {
-    if (signedIn) loadTasks().catch((e: Error) => setMessage(`تعذّر تحميل المهام: ${e.message}`));
+    if (signedIn)
+      loadTasks().catch((e: unknown) => {
+        // جلسة محفوظة بكلمة مؤقتة (أُعيد فتح التطبيق) ترجع 403 هنا. A saved temp-password session gets 403 here.
+        if (isPasswordChangeRequired(e)) setMustChange(true);
+        else setMessage(`تعذّر تحميل المهام: ${e instanceof Error ? e.message : ''}`);
+      });
   }, [signedIn]);
 
   const loadRecounts = async (): Promise<void> => {
@@ -204,12 +213,69 @@ export const App = () => {
           onPress={() => {
             api
               .login(form)
-              .then(() => setSignedIn(true))
+              .then((r) => {
+                setMustChange(r.mustChangePassword);
+                setMessage('');
+                setSignedIn(true);
+              })
               .catch((e: Error) => setMessage(e.message));
           }}
         />
         <Text>{message}</Text>
         <StatusBar style="auto" />
+      </SafeAreaView>
+    );
+
+  if (mustChange)
+    return (
+      <SafeAreaView style={styles.page}>
+        <Text>كلمة المرور مؤقتة، اختر كلمة جديدة للمتابعة</Text>
+        <TextInput
+          style={styles.input}
+          value={pw.currentPassword}
+          secureTextEntry
+          onChangeText={(v) => setPw({ ...pw, currentPassword: v })}
+          placeholder="كلمة المرور الحالية"
+          accessibilityLabel="كلمة المرور الحالية"
+        />
+        <TextInput
+          style={styles.input}
+          value={pw.newPassword}
+          secureTextEntry
+          onChangeText={(v) => setPw({ ...pw, newPassword: v })}
+          placeholder="كلمة المرور الجديدة"
+          accessibilityLabel="كلمة المرور الجديدة"
+        />
+        <TextInput
+          style={styles.input}
+          value={pw.confirm}
+          secureTextEntry
+          onChangeText={(v) => setPw({ ...pw, confirm: v })}
+          placeholder="تأكيد كلمة المرور الجديدة"
+          accessibilityLabel="تأكيد كلمة المرور الجديدة"
+        />
+        <Button
+          title="تغيير كلمة المرور"
+          onPress={() => {
+            void submitPasswordChange(api, pw).then((err) => {
+              if (err) return setMessage(err);
+              setPw({ currentPassword: '', newPassword: '', confirm: '' });
+              setMessage('');
+              setMustChange(false);
+              loadTasks().catch((e: Error) => setMessage(e.message));
+            });
+          }}
+        />
+        <Button
+          title="خروج"
+          onPress={() => {
+            void api.logout().then(() => {
+              setMustChange(false);
+              setSignedIn(false);
+            });
+          }}
+        />
+        <Text>{message}</Text>
       </SafeAreaView>
     );
 
