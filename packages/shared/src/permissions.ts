@@ -35,6 +35,8 @@ export const PERMISSIONS = [
   'inventory.task.scan',
   'inventory.task.close',
   'inventory.task.recount',
+  'inventory.file.upload',
+  'inventory.file.read',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

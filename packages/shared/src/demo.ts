@@ -183,6 +183,7 @@ export const DEMO_ROLES: readonly DemoRole[] = [
       'inventory.task.balances',
       'inventory.task.close',
       'inventory.task.recount',
+      'inventory.file.read',
     ],
   },
   {
@@ -193,6 +194,8 @@ export const DEMO_ROLES: readonly DemoRole[] = [
       'inventory.item.read',
       'inventory.task.read',
       'inventory.task.scan',
+      'inventory.file.upload',
+      'inventory.file.read',
     ],
   },
 ];
