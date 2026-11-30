@@ -11,6 +11,7 @@ import {
   FlatList,
   I18nManager,
   SafeAreaView,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -27,6 +28,15 @@ import type { MyRecount } from './src/recounts';
 import { lookupFeedback } from './src/scan';
 import { IDLE_OUTCOME, outcomeFor, stepQty } from './src/scan-result';
 import type { ScanOutcome } from './src/scan-result';
+import {
+  editQueuedQuantity,
+  pushRecent,
+  replaceRecent,
+  replaceSentCount,
+  setRecentName,
+  validEdit,
+} from './src/recent-scans';
+import type { RecentScan } from './src/recent-scans';
 import { colors, toneColor } from './src/theme';
 import { Btn } from './src/ui';
 import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
@@ -101,6 +111,9 @@ export const App = () => {
   // نتيجة آخر مسح بلون كبير. The last scan outcome as a big colour.
   const [outcome, setOutcome] = useState<ScanOutcome>(IDLE_OUTCOME);
   const [scanned, setScanned] = useState(0);
+  // آخر المواد الممسوحة وتعديل كمية إحداها. The latest scans, and the quantity edit of one.
+  const [recent, setRecent] = useState<RecentScan[]>([]);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [queue, setQueue] = useState<readonly QueuedOp[]>([]);
   const [permission, requestPermission] = useCameraPermissions();
   const gate = useRef(createScanFilter());
@@ -193,6 +206,38 @@ export const App = () => {
     setMessage(`أُرسل ${r.sent} · فشل ${r.failed} · متبقٍ ${r.remaining}`);
   };
 
+  const saveEdit = async (entry: RecentScan): Promise<void> => {
+    if (!task || !editing) return;
+    const q = validEdit(editing.text, entry.quantity);
+    if (!q) {
+      setMessage('أدخل كمية صالحة تختلف عن الحالية');
+      return;
+    }
+    // ما زال في الطابور: تعديل محلي. وإلا أُرسل: إبطال وعدّ جديد (متصل). Still queued: a local edit. Otherwise sent: void + new count (online).
+    if (await editQueuedQuantity(AsyncStorage, entry.id, q)) {
+      setQueue(await loadQueue(AsyncStorage));
+      setRecent((l) => replaceRecent(l, entry.id, { quantity: q }));
+    } else {
+      const fresh = newId();
+      const err = await replaceSentCount(api, {
+        taskId: task.id,
+        oldId: entry.id,
+        barcode: entry.barcode,
+        quantity: q,
+        newId: fresh,
+        voidId: newId(),
+        now: new Date(),
+      });
+      if (err) {
+        setMessage(err);
+        return;
+      }
+      setRecent((l) => replaceRecent(l, entry.id, { id: fresh, quantity: q }));
+    }
+    setEditing(null);
+    setMessage('عُدّلت الكمية');
+  };
+
   const onScan = async (barcode: string): Promise<void> => {
     if (!gate.current(barcode, Date.now())) return;
     if (!task) {
@@ -208,11 +253,12 @@ export const App = () => {
     }
     // الحفظ في الطابور أولاً وفي كل حال؛ البحث الفوري للتغذية الراجعة فقط.
     // Queue first, always; the instant lookup is feedback only.
+    const scanId = newId();
     setQueue(
       await addToQueue(
         AsyncStorage,
         buildScanOp({
-          id: newId(),
+          id: scanId,
           taskId: task.id,
           barcode,
           quantity,
@@ -223,12 +269,14 @@ export const App = () => {
     );
     setQty('1');
     setScanned((n) => n + 1);
+    setRecent((l) => pushRecent(l, { id: scanId, barcode, name: null, quantity }));
     setOutcome({ tone: 'idle', title: 'جارٍ التسجيل…', detail: barcode });
     const fb = await lookupFeedback(() =>
       api.get<{ name: string }>(`/items/by-barcode/${barcode}`),
     );
     feedback(fb.kind === 'found' ? 'success' : fb.kind === 'unknown' ? 'error' : 'warning');
     if (fb.kind === 'unknown') setLastUnknown(barcode);
+    if (fb.kind === 'found') setRecent((l) => setRecentName(l, scanId, fb.name));
     setOutcome(outcomeFor(fb, barcode, findRecount(recounts, barcode)?.round));
   };
 
@@ -539,120 +587,171 @@ export const App = () => {
         </Text>
         <Text style={styles.stat}>{`ممسوح: ${scanned} · بانتظار الإرسال: ${queue.length}`}</Text>
       </View>
-      <View style={styles.cameraBox}>
-        {permission?.granted ? (
-          <CameraView
-            style={styles.camera}
-            barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'code128', 'qr'] }}
-            onBarcodeScanned={(r) => {
-              onScan(r.data).catch((e: Error) => setMessage(`خطأ: ${e.message}`));
-            }}
-          />
-        ) : (
-          <View style={styles.cameraOff}>
-            <Btn
-              title="السماح بالكاميرا"
-              variant="primary"
-              onPress={() => void requestPermission()}
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <View style={styles.cameraBox}>
+          {permission?.granted ? (
+            <CameraView
+              style={styles.camera}
+              barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'code128', 'qr'] }}
+              onBarcodeScanned={(r) => {
+                onScan(r.data).catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+              }}
             />
+          ) : (
+            <View style={styles.cameraOff}>
+              <Btn
+                title="السماح بالكاميرا"
+                variant="primary"
+                onPress={() => void requestPermission()}
+              />
+            </View>
+          )}
+          <View pointerEvents="none" style={styles.frame} />
+        </View>
+        <View
+          style={[styles.outcome, { backgroundColor: toneColor[outcome.tone] }]}
+          accessibilityLiveRegion="polite"
+        >
+          <Text style={styles.outcomeTitle} numberOfLines={2}>
+            {outcome.title}
+          </Text>
+          {outcome.detail ? <Text style={styles.outcomeDetail}>{outcome.detail}</Text> : null}
+        </View>
+        <View style={styles.qtyRow}>
+          <Btn title="−" onPress={() => setQty((q) => stepQty(q, -1))} />
+          <TextInput
+            style={styles.qtyInput}
+            value={qty}
+            keyboardType="decimal-pad"
+            onChangeText={setQty}
+            placeholder="الكمية"
+            accessibilityLabel="الكمية"
+          />
+          <Btn title="+" onPress={() => setQty((q) => stepQty(q, 1))} />
+        </View>
+        {recent.length > 0 && (
+          <View style={styles.recents}>
+            <Text style={styles.recountsTitle}>{`آخر ما جُرد (${recent.length})`}</Text>
+            {recent.map((r) => {
+              const queued = queue.some((q) => q.id === r.id);
+              const open = editing?.id === r.id;
+              return (
+                <View key={r.id} style={styles.recentRow}>
+                  <View style={styles.recentMain}>
+                    <Text style={styles.recentName} numberOfLines={1}>
+                      {r.name ?? r.barcode}
+                    </Text>
+                    <Text style={styles.recentSub}>
+                      {`${r.name ? `${r.barcode} · ` : ''}${queued ? 'بانتظار الإرسال' : 'أُرسل'}`}
+                    </Text>
+                  </View>
+                  {open ? (
+                    <>
+                      <TextInput
+                        style={styles.editInput}
+                        value={editing.text}
+                        keyboardType="decimal-pad"
+                        autoFocus
+                        onChangeText={(text) => setEditing({ id: r.id, text })}
+                        accessibilityLabel="الكمية الجديدة"
+                      />
+                      <Btn
+                        title="حفظ"
+                        variant="primary"
+                        onPress={() => {
+                          saveEdit(r).catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+                        }}
+                      />
+                      <Btn title="إلغاء" variant="ghost" onPress={() => setEditing(null)} />
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.recentQty}>{`× ${r.quantity}`}</Text>
+                      <Btn
+                        title="تعديل"
+                        onPress={() => setEditing({ id: r.id, text: r.quantity })}
+                      />
+                    </>
+                  )}
+                </View>
+              );
+            })}
           </View>
         )}
-        <View pointerEvents="none" style={styles.frame} />
-      </View>
-      <View
-        style={[styles.outcome, { backgroundColor: toneColor[outcome.tone] }]}
-        accessibilityLiveRegion="polite"
-      >
-        <Text style={styles.outcomeTitle} numberOfLines={2}>
-          {outcome.title}
-        </Text>
-        {outcome.detail ? <Text style={styles.outcomeDetail}>{outcome.detail}</Text> : null}
-      </View>
-      <View style={styles.qtyRow}>
-        <Btn title="−" onPress={() => setQty((q) => stepQty(q, -1))} />
-        <TextInput
-          style={styles.qtyInput}
-          value={qty}
-          keyboardType="decimal-pad"
-          onChangeText={setQty}
-          placeholder="الكمية"
-          accessibilityLabel="الكمية"
-        />
-        <Btn title="+" onPress={() => setQty((q) => stepQty(q, 1))} />
-      </View>
-      {lastUnknown && outcome.tone === 'error' && (
-        <Btn
-          title={`سجّل ${lastUnknown} كمادة جديدة`}
-          variant="primary"
-          onPress={() => {
-            setMessage('');
-            setRegistering(true);
-          }}
-        />
-      )}
-      {message ? <Text style={styles.status}>{message}</Text> : null}
-      {recounts.length > 0 && (
-        <View style={styles.recounts}>
-          <Text style={styles.recountsTitle}>{`إعادة العدّ المطلوبة (${recounts.length})`}</Text>
-          {recounts.map((r) => (
-            <Text key={r.itemId} style={styles.recountRow}>
-              {r.name} ({r.barcode}) · الجولة {r.round}
-            </Text>
-          ))}
+        {lastUnknown && outcome.tone === 'error' && (
+          <Btn
+            title={`سجّل ${lastUnknown} كمادة جديدة`}
+            variant="primary"
+            onPress={() => {
+              setMessage('');
+              setRegistering(true);
+            }}
+          />
+        )}
+        {message ? <Text style={styles.status}>{message}</Text> : null}
+        {recounts.length > 0 && (
+          <View style={styles.recounts}>
+            <Text style={styles.recountsTitle}>{`إعادة العدّ المطلوبة (${recounts.length})`}</Text>
+            {recounts.map((r) => (
+              <Text key={r.itemId} style={styles.recountRow}>
+                {r.name} ({r.barcode}) · الجولة {r.round}
+              </Text>
+            ))}
+          </View>
+        )}
+        <View style={styles.row2}>
+          <Btn
+            flex
+            title={`مزامنة (${queue.length})`}
+            onPress={() => {
+              sync().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+            }}
+          />
+          <Btn flex title="الطابور" onPress={() => setShowQueue(true)} />
         </View>
-      )}
-      <View style={styles.row2}>
-        <Btn
-          flex
-          title={`مزامنة (${queue.length})`}
-          onPress={() => {
-            sync().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
-          }}
-        />
-        <Btn flex title="الطابور" onPress={() => setShowQueue(true)} />
-      </View>
-      <View style={styles.row2}>
-        <Btn
-          flex
-          title="عدّاتي"
-          onPress={() => {
-            setMessage('');
-            setShowMine(true);
-            loadMine().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
-          }}
-        />
-        <Btn
-          flex
-          title="إعادة العدّ"
-          onPress={() => {
-            loadRecounts().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
-          }}
-        />
-      </View>
-      <View style={styles.row2}>
-        <Btn
-          flex
-          variant="ghost"
-          title="تغيير المهمة"
-          onPress={() => {
-            setTask(null);
-            void AsyncStorage.removeItem(TASK_KEY);
-            loadTasks().catch((e: Error) => setMessage(e.message));
-          }}
-        />
-        <Btn
-          flex
-          variant="ghost"
-          title="خروج"
-          onPress={() => {
-            void api.logout().then(() => {
+        <View style={styles.row2}>
+          <Btn
+            flex
+            title="عدّاتي"
+            onPress={() => {
+              setMessage('');
+              setShowMine(true);
+              loadMine().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
+            }}
+          />
+          <Btn
+            flex
+            title="إعادة العدّ"
+            onPress={() => {
+              loadRecounts().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
+            }}
+          />
+        </View>
+        <View style={styles.row2}>
+          <Btn
+            flex
+            variant="ghost"
+            title="تغيير المهمة"
+            onPress={() => {
               setTask(null);
               void AsyncStorage.removeItem(TASK_KEY);
-              setSignedIn(false);
-            });
-          }}
-        />
-      </View>
+              loadTasks().catch((e: Error) => setMessage(e.message));
+            }}
+          />
+          <Btn
+            flex
+            variant="ghost"
+            title="خروج"
+            onPress={() => {
+              void api.logout().then(() => {
+                setTask(null);
+                void AsyncStorage.removeItem(TASK_KEY);
+                setSignedIn(false);
+              });
+            }}
+          />
+        </View>
+      </ScrollView>
       <StatusBar style="auto" />
     </SafeAreaView>
   );
@@ -701,4 +800,20 @@ const styles = StyleSheet.create({
   recountsTitle: { fontWeight: '700', color: colors.text },
   recountRow: { color: colors.text },
   row2: { flexDirection: 'row', gap: 8 },
+  scroll: { gap: 10, paddingBottom: 24 },
+  recents: { backgroundColor: colors.surface, borderRadius: 12, padding: 10, gap: 8 },
+  recentRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  recentMain: { flex: 1, gap: 2 },
+  recentName: { fontSize: 16, fontWeight: '600', color: colors.text },
+  recentSub: { fontSize: 12, color: colors.muted },
+  recentQty: { fontSize: 18, fontWeight: '700', color: colors.text },
+  editInput: {
+    width: 72,
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    textAlign: 'center',
+    fontSize: 18,
+  },
 });
