@@ -166,3 +166,17 @@ export {
   imageExtension,
 } from './files';
 export type { FilePurpose, ImageMime } from './files';
+export {
+  approvePendingItemSchema,
+  createPendingItemSchema,
+  PENDING_STATUSES,
+  pendingItemListQuerySchema,
+  rejectPendingItemSchema,
+} from './pending-items';
+export type {
+  ApprovePendingItemInput,
+  CreatePendingItemInput,
+  PendingItemListQuery,
+  PendingStatus,
+  RejectPendingItemInput,
+} from './pending-items';

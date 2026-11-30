@@ -1,6 +1,7 @@
 import { createItemsModule } from './modules/items';
 import { createTasksModule } from './modules/tasks';
 import { createFilesModule } from './modules/files';
+import { createPendingItemsModule } from './modules/pending-items';
 import { createUsersModule } from './modules/users';
 import { createWarehousesModule } from './modules/warehouses';
 import { randomUUID } from 'node:crypto';
@@ -161,6 +162,9 @@ export const createApp = (deps: AppDeps): Express => {
   );
   api.use(createItemsModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);
   api.use(createFilesModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);
+  api.use(
+    createPendingItemsModule({ db: deps.db, requirePermission: rbac.requirePermission }).router,
+  );
   api.use(
     createTasksModule({
       db: deps.db,

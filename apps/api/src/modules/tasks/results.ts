@@ -33,20 +33,31 @@ export interface ResultsMeta extends PageMeta {
   };
 }
 
+// الصنف الفعلي للسجل: المحفوظ وقت المسح، وإلا الصنف الحي الذي يحمل الباركود الآن. بهذا يلتحق عدّ مجهول
+// بصنف أُنشئ لاحقاً (باعتماد مادة جديدة) دون تعديل السجل (إضافة فقط). يُجمَّد عند الإغلاق كسائر النتائج.
+// The record's effective item: the one saved at scan time, else the live item carrying the barcode now. A count of an
+// unknown barcode thus joins an item created later (by approving a new item) without editing the record (append-only).
+// Frozen at close like every other result.
+const resolvedItem = (alias: string) =>
+  sql<string | null>`coalesce(${sql.raw(alias)}.item_id, (
+    select i.id from items i
+    where i.barcode = ${sql.raw(alias)}.barcode and i.deleted_at is null and i.active
+  ))`;
+
 // العدّات السارية: سجلات count التي لم يلغها سجل void، مجمّعة حسب الصنف والموقع في قاعدة البيانات.
 // Effective counts: count records not voided, grouped by item and location inside the database.
 const effectiveCounts = (trx: Trx, taskId: string) =>
   trx
     .selectFrom('audit_records as r')
     .select([
-      'r.item_id',
+      resolvedItem('r').as('item_id'),
       'r.location_id',
       sql<string>`sum(r.base_quantity)`.as('quantity'),
       sql<number>`max(r.round)`.as('round'),
     ])
     .where('r.task_id', '=', taskId)
     .where('r.kind', '=', 'count')
-    .where('r.item_id', 'is not', null)
+    .where(sql<boolean>`${resolvedItem('r')} is not null`)
     .where((eb) =>
       eb.not(
         eb.exists(
@@ -59,11 +70,11 @@ const effectiveCounts = (trx: Trx, taskId: string) =>
     .where(
       sql<boolean>`r.round = (
         select max(r2.round) from audit_records r2
-        where r2.task_id = r.task_id and r2.item_id = r.item_id and r2.kind = 'count'
+        where r2.task_id = r.task_id and ${resolvedItem('r2')} = ${resolvedItem('r')} and r2.kind = 'count'
           and not exists (select 1 from audit_records v2 where v2.voids_id = r2.id)
       )`,
     )
-    .groupBy(['r.item_id', 'r.location_id']);
+    .groupBy([resolvedItem('r'), 'r.location_id']);
 
 // أصناف طُلبت إعادة عدّها ولم يصل عدّ الجولة الجديدة بعد. Items with a recount requested whose new-round count has not arrived yet.
 export const pendingRecounts = async (trx: Trx, taskId: string): Promise<Set<string>> => {
@@ -89,7 +100,7 @@ const unknownRows = async (trx: Trx, taskId: string): Promise<UnknownView[]> => 
     ])
     .where('r.task_id', '=', taskId)
     .where('r.kind', '=', 'count')
-    .where('r.item_id', 'is', null)
+    .where(sql<boolean>`${resolvedItem('r')} is null`)
     .where((eb) =>
       eb.not(
         eb.exists(
