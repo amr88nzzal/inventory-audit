@@ -409,6 +409,21 @@
     "lastAdmin": "The company must keep at least one active admin.",
     "escalation": "You cannot manage a user holding permissions you lack.",
     "useChangePassword": "Use Change password for your own password.",
-    "notFound": "User not found"
+    "notFound": "User not found",
+    "rolesTitle": "Roles",
+    "noRoles": "No roles",
+    "rolesHint": "The user gets the union of their roles' permissions. Only grant roles whose permissions you hold.",
+    "saveRoles": "Save roles",
+    "rolesNeedRead": "You lack the permission to view roles, so you cannot edit them.",
+    "scopeTitle": "Warehouse scope",
+    "scopeAll": "Unrestricted: sees all warehouses.",
+    "scopeLimited": "Restricted to {{count}} warehouse(s); sees no others.",
+    "scopeWarehouses": "Allowed warehouses",
+    "scopeHint": "Leave empty to let them see all warehouses.",
+    "saveScope": "Save scope",
+    "scopeWidenTitle": "Remove the warehouse restriction",
+    "scopeWidenImpact": "{{name}} will be able to see and work on every warehouse of the company, having been restricted. Continue?",
+    "scopeWidenConfirm": "Remove restriction",
+    "scopeRestricted": "Your own scope is restricted; only grant warehouses inside it."
   }
 }
