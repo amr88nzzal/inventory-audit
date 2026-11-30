@@ -35,8 +35,17 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN: 'لا تملك صلاحية تسجيل المواد أو رفع الصور',
   NETWORK: 'لا اتصال بالخادم، حاول مرة أخرى',
 };
-export const registerErrorMessage = (e: unknown): string =>
-  e instanceof ApiError ? (MESSAGES[e.code] ?? 'تعذّر إرسال المادة') : 'تعذّر إرسال المادة';
+// عند خطأ غير معروف نُظهر السبب التقني (الرمز والحالة أو نص الاستثناء) ليسهل تشخيصه من الجهاز.
+// For an unknown failure we show the technical cause (code and status, or the exception text) so it can be diagnosed on the device.
+export const registerErrorMessage = (e: unknown): string => {
+  const base = 'تعذّر إرسال المادة';
+  if (e instanceof ApiError) {
+    const known = MESSAGES[e.code];
+    if (known) return known;
+    return `${base} (${e.code}${e.status ? ` ${e.status}` : ''}: ${e.message})`;
+  }
+  return e instanceof Error && e.message ? `${base} (${e.message})` : base;
+};
 
 const upload = async (deps: RegisterDeps, photo: Photo, purpose: FilePurpose): Promise<string> => {
   const known = deps.uploaded.get(photo.uri);

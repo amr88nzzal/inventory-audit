@@ -104,7 +104,8 @@ describe('submitUnknownItem', () => {
     expect(e('ITEM_EXISTS')).toMatch(/صنف معرّف/);
     expect(e('FORBIDDEN')).toMatch(/صلاحية/);
     expect(e('NETWORK')).toMatch(/اتصال/);
-    expect(e('WHATEVER')).toMatch(/تعذّر/);
-    expect(registerErrorMessage(new Error('x'))).toMatch(/تعذّر/);
+    expect(e('WHATEVER')).toBe('تعذّر إرسال المادة (WHATEVER 409: m)');
+    expect(registerErrorMessage(new Error('x'))).toBe('تعذّر إرسال المادة (x)');
+    expect(registerErrorMessage('str')).toBe('تعذّر إرسال المادة');
   });
 });
