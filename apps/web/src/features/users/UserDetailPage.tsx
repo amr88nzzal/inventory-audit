@@ -22,6 +22,7 @@ import { errorKey } from '../../api/errors';
 import { useAuth, usePermission } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { formatDateTime } from '../../format';
+import { UserRolesCard, UserScopeCard } from './UserAccessCards';
 import { TemporaryPasswordModal } from './TemporaryPasswordModal';
 import { parseUserSearch, USER_ERRORS } from './types';
 import type { User, UserSecret } from './types';
@@ -121,9 +122,6 @@ export const UserDetailPage = ({ id }: { id: string }) => {
             <b>{t('users.displayName')}:</b> {u.displayName}
           </Text>
           <Text>
-            <b>{t('users.roles')}:</b> {u.roles.map((r) => r.name).join('، ') || '—'}
-          </Text>
-          <Text>
             <b>{t('users.lastLogin')}:</b>{' '}
             {u.lastLoginAt ? formatDateTime(u.lastLoginAt, i18n.language) : t('users.never')}
           </Text>
@@ -134,6 +132,9 @@ export const UserDetailPage = ({ id }: { id: string }) => {
           )}
         </Stack>
       </Card>
+
+      <UserRolesCard user={u} />
+      <UserScopeCard user={u} />
 
       <Group>
         {canUpdate && (
