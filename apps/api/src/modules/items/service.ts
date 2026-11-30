@@ -127,41 +127,51 @@ const writeUnits = async (
   }
 };
 
+// الإدخال داخل معاملة قائمة (تستعمله وحدات أخرى عبر index كي ينجح معه تغيير آخر أو يفشل معاً).
+// Insert inside an existing transaction (other modules use it via index so another change succeeds or fails with it).
+export const insertItemInTrx = async (
+  trx: Trx,
+  actor: Actor,
+  input: CreateItemInput,
+): Promise<string> => {
+  const id = newId();
+  try {
+    await trx
+      .insertInto('items')
+      .values({
+        id,
+        company_id: actor.companyId,
+        barcode: input.barcode,
+        sku: input.sku ?? null,
+        name: input.name,
+        search_text: searchTextOf(input),
+        price: input.price ?? null,
+        supplier: input.supplier ?? null,
+        category: input.category ?? null,
+        account_no: input.accountNo ?? null,
+        base_unit: input.baseUnit,
+        tolerance_pct: input.tolerancePct ?? null,
+        created_by: actor.userId,
+        updated_by: actor.userId,
+        deleted_at: null,
+      })
+      .execute();
+  } catch (err) {
+    return mapUnique(err);
+  }
+  await writeUnits(trx, actor, id, input.units);
+  return id;
+};
+
 export const createItem = async (
   deps: ItemDeps,
   actor: Actor,
   input: CreateItemInput,
-): Promise<ItemView> => {
-  const id = newId();
-  try {
-    return await withTenant(deps.db, actor, async ({ trx }) => {
-      await trx
-        .insertInto('items')
-        .values({
-          id,
-          company_id: actor.companyId,
-          barcode: input.barcode,
-          sku: input.sku ?? null,
-          name: input.name,
-          search_text: searchTextOf(input),
-          price: input.price ?? null,
-          supplier: input.supplier ?? null,
-          category: input.category ?? null,
-          account_no: input.accountNo ?? null,
-          base_unit: input.baseUnit,
-          tolerance_pct: input.tolerancePct ?? null,
-          created_by: actor.userId,
-          updated_by: actor.userId,
-          deleted_at: null,
-        })
-        .execute();
-      await writeUnits(trx, actor, id, input.units);
-      return (await toViews(trx, await loadRows(trx, [id])))[0]!;
-    });
-  } catch (err) {
-    return mapUnique(err);
-  }
-};
+): Promise<ItemView> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const id = await insertItemInTrx(trx, actor, input);
+    return (await toViews(trx, await loadRows(trx, [id])))[0]!;
+  });
 
 export const getItem = (deps: ItemDeps, actor: Actor, id: string): Promise<ItemView> =>
   withTenant(deps.db, actor, async ({ trx }) => {

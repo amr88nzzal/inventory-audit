@@ -196,6 +196,22 @@ export interface FilesTable {
   created_by: string;
 }
 
+export interface PendingItemsTable extends AuditColumns {
+  id: string;
+  company_id: string;
+  barcode: string;
+  name: string;
+  price: string | null;
+  note: string | null;
+  product_photo_id: string | null;
+  barcode_photo_id: string | null;
+  status: Generated<string>;
+  item_id: string | null;
+  review_note: string | null;
+  reviewed_by: string | null;
+  reviewed_at: Date | null;
+}
+
 export interface AuditRecordsTable {
   id: string;
   company_id: string;
@@ -306,6 +322,7 @@ export interface Database {
   audit_task_unknown: AuditTaskUnknownTable;
   idempotency_keys: IdempotencyKeysTable;
   files: FilesTable;
+  pending_items: PendingItemsTable;
   platform_admins: PlatformAdminsTable;
 }
 

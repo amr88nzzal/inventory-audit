@@ -247,6 +247,42 @@ describe('task results (variance)', () => {
     expect(unk.body.data).toEqual([{ barcode: 'GHOST', quantity: '5', records: 2 }]);
   });
 
+  it('a count of an unknown barcode joins the item once it is approved, without editing records', async () => {
+    const tk = await running('barcode,quantity\nR-A,10\n');
+    await send(emp1.token, tk.id, [count('LATE-1', '4'), count('LATE-1', '3'), count('R-A', '10')]);
+    const before = await as(managerA.token).get(`/tasks/${tk.id}/results`);
+    expect((before.body.data as Row[]).find((r) => r.barcode === 'LATE-1')).toBeUndefined();
+    expect(before.body.meta.summary).toMatchObject({ unknownBarcodes: 1, unknownQuantity: '7' });
+
+    const reg = await as(adminAu.token).post('/pending-items', {
+      barcode: 'LATE-1',
+      name: 'مادة متأخرة',
+    });
+    expect(reg.status, JSON.stringify(reg.body)).toBe(201);
+    const ok = await as(adminAu.token).post(`/pending-items/${reg.body.data.id}/approve`, {
+      version: reg.body.data.version,
+    });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+
+    const after = await as(managerA.token).get(`/tasks/${tk.id}/results`);
+    expect(byBarcode(after.body.data as Row[], 'LATE-1')).toMatchObject({
+      counted: '7',
+      theoretical: '0',
+      status: 'over',
+    });
+    expect(after.body.meta.summary).toMatchObject({ unknownBarcodes: 0, unknownQuantity: '0' });
+    const unk = await as(managerA.token).get(`/tasks/${tk.id}/results/unknown`);
+    expect(unk.body.data).toEqual([]);
+    // السجلات الأصلية لم تُمسّ: ما زالت بلا صنف. The original records are untouched: still without an item.
+    const raw = await t.db
+      .selectFrom('audit_records')
+      .select('item_id')
+      .where('task_id', '=', tk.id)
+      .where('barcode', '=', 'LATE-1')
+      .execute();
+    expect(raw.map((r) => r.item_id)).toEqual([null, null]);
+  });
+
   it('an item outside the snapshot has theoretical 0 and is flagged', async () => {
     const tk = await running('barcode,quantity\nR-A,10\n');
     await send(emp1.token, tk.id, [count('R-C', '2')]);

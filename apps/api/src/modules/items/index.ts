@@ -6,6 +6,8 @@ import type { Database } from '../../db';
 import type { RequirePermission } from '../rbac';
 import { createItemRouter } from './routes';
 
+export { insertItemInTrx } from './service';
+
 export const createItemsModule = (deps: {
   db: Kysely<Database>;
   requirePermission: RequirePermission;
