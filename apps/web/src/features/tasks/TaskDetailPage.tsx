@@ -33,6 +33,7 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
   const canStart = usePermission('inventory.task.start');
   const canCancel = usePermission('inventory.task.cancel');
   const seeAll = usePermission('inventory.task.read_all');
+  const canScan = usePermission('inventory.task.scan');
   const [editing, editCtl] = useDisclosure();
   const [starting, startCtl] = useDisclosure();
   const [cancelling, cancelCtl] = useDisclosure();
@@ -135,6 +136,11 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
       <Link to="/tasks/$id/scans" params={{ id }} search={parseScansSearch({})}>
         {t('tasks.scansLink')}
       </Link>
+      {canScan && k.status === 'in_progress' && (
+        <Link to="/tasks/$id/count" params={{ id }}>
+          {t('tasks.countLink')}
+        </Link>
+      )}
       {seeAll && k.status !== 'draft' && k.status !== 'cancelled' && (
         <Link to="/tasks/$id/results" params={{ id }} search={parseResultsSearch({})}>
           {t('tasks.resultsLink')}
