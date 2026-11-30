@@ -22,6 +22,22 @@ const setup = (
 const session = (n: number) => ({ data: { accessToken: `a${n}`, refreshToken: `r${n}` } });
 
 describe('api client', () => {
+  it('upload sends the raw body with its own content type and the bearer token', async () => {
+    const t = setup(async () => reply(200, { data: { id: 'f1' } }), {
+      accessToken: 'a1',
+      refreshToken: 'r1',
+    });
+    const body = new Uint8Array([1, 2, 3]);
+    expect(await t.api.upload('/files?purpose=product_photo', body, 'image/jpeg')).toEqual({
+      id: 'f1',
+    });
+    const c = t.calls[0]!;
+    expect(c.url).toBe('https://x.test/api/v1/files?purpose=product_photo');
+    expect(c.init.body).toBe(body);
+    expect(c.init.headers['Content-Type']).toBe('image/jpeg');
+    expect(c.init.headers['Authorization']).toBe('Bearer a1');
+  });
+
   it('login sends X-Client: mobile and stores both tokens', async () => {
     const t = setup(async () => reply(200, session(1)));
     await t.api.login({ companyCode: 'demo', username: 'u', password: 'p' });
