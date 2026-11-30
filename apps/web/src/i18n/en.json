@@ -138,7 +138,17 @@
     "versionConflict": "Someone else changed this item. Reopen it and try again.",
     "unitsInvalid": "Check the units: no duplicate names and none equal to the base unit",
     "deleteTitle": "Delete item",
-    "deleteMessage": "Item \"{{name}}\" ({{barcode}}) will be removed from lists. This cannot be undone."
+    "deleteMessage": "Item \"{{name}}\" ({{barcode}}) will be removed from lists. This cannot be undone.",
+    "aliasesTitle": "Alternative barcodes",
+    "aliasesHint": "Scanning any of them counts on this same item (old packaging, another supplier).",
+    "noAliases": "No alternative barcodes",
+    "aliasNew": "New alternative barcode",
+    "aliasAdd": "Add",
+    "aliasInvalid": "The barcode is not valid (no spaces, up to 64 characters).",
+    "aliasRemove": "Remove alternative barcode {{barcode}}",
+    "aliasRemoveTitle": "Remove an alternative barcode",
+    "aliasRemoveImpact": "Barcode {{barcode}} will no longer resolve to this item: new counts become unknown (and earlier ones detach from it in live results). It can be added again.",
+    "aliasNotFound": "Alternative barcode not found."
   },
   "import": {
     "open": "Import from CSV",
@@ -501,7 +511,17 @@
     "photoTooBig": "The photo is larger than 5 MB.",
     "invalidForm": "Check the name and price (positive numbers).",
     "needUpload": "You need the photo-upload permission to attach photos.",
-    "choosePhoto": "Choose a photo"
+    "choosePhoto": "Choose a photo",
+    "linkTitle": "Or link it to an existing item",
+    "linkHint": "If this is an existing item with another barcode, its barcode becomes an alias of that item and its counts apply to it, without creating a new item.",
+    "linkItem": "Item",
+    "linkSearch": "Search by name or barcode",
+    "linkType": "Type at least two characters",
+    "linkNone": "No matching items",
+    "link": "Link to item",
+    "linkConfirmTitle": "Link to an existing item",
+    "linkImpact": "Barcode {{barcode}} will become an alternative barcode of {{item}}, its counts will apply to that item, and the request closes. The request decision is final (the alias can be removed from the item screen).",
+    "itemNotFound": "The item or the request was not found."
   },
   "perm": {
     "module": {

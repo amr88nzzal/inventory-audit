@@ -19,6 +19,7 @@ import { errorKey } from '../../api/errors';
 import { usePermission } from '../../auth/AuthProvider';
 import { AuthImage } from '../../components/AuthImage';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { LinkItemSection } from './LinkItemSection';
 import { PENDING_ERRORS } from './types';
 import type { PendingItem } from './types';
 
@@ -35,6 +36,7 @@ export const PendingReviewModal = ({
   const qc = useQueryClient();
   const canReview = usePermission('inventory.pending_item.review');
   const canCreateItem = usePermission('inventory.item.create');
+  const canLink = usePermission('inventory.item.update');
   const decided = item.status !== 'pending';
   const [form, setForm] = useState({
     name: item.name,
@@ -184,6 +186,7 @@ export const PendingReviewModal = ({
                   {t('pending.approve')}
                 </Button>
               </Group>
+              {canLink && <LinkItemSection pending={item} onDone={onClose} />}
             </Stack>
           ) : (
             <Text c="dimmed">{t('pending.readOnly')}</Text>

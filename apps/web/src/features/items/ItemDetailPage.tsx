@@ -20,6 +20,7 @@ import { api, ApiError } from '../../api/client';
 import { errorKey } from '../../api/errors';
 import { usePermission } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ItemAliasesCard } from './ItemAliasesCard';
 import { ItemFormModal } from './ItemFormModal';
 import { parseItemSearch } from './types';
 import type { Item } from './types';
@@ -148,6 +149,8 @@ export const ItemDetailPage = ({ id }: { id: string }) => {
           )}
         </Stack>
       </Card>
+
+      <ItemAliasesCard item={i} />
 
       <ItemFormModal
         opened={editing}
