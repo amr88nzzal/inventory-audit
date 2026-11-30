@@ -27,7 +27,8 @@ import { findRecount, loadMyRecounts } from './src/recounts';
 import type { MyRecount } from './src/recounts';
 import { lookupFeedback } from './src/scan';
 import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
-import { addToQueue, loadQueue, runQueue } from './src/sync';
+import { describeQueue } from './src/queue-view';
+import { addToQueue, discardFailedOp, loadQueue, retryFailedOps, runQueue } from './src/sync';
 
 // مسبار (س-1): شاشتان فقط للتحقق من الكاميرا والطابور والمزامنة على جهاز حقيقي، لا واجهة نهائية.
 // Spike (س-1): two screens only, to verify camera, queue and sync on a real device; not the final UI.
@@ -87,6 +88,7 @@ export const App = () => {
   // الأصناف المطلوب إعادة عدّها من هذا المستخدم. Items this user was asked to recount.
   const [recounts, setRecounts] = useState<MyRecount[]>([]);
   // كلمة مرور مؤقتة: شاشة تغيير إجبارية قبل أي عمل. Temporary password: a forced change screen before any work.
+  const [showQueue, setShowQueue] = useState(false);
   const [mustChange, setMustChange] = useState(false);
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
 
@@ -279,6 +281,48 @@ export const App = () => {
       </SafeAreaView>
     );
 
+  if (showQueue)
+    return (
+      <SafeAreaView style={styles.page}>
+        <Text>{`الطابور: ${queue.length} عملية`}</Text>
+        <FlatList
+          data={describeQueue(queue)}
+          keyExtractor={(r) => r.id}
+          ListEmptyComponent={<Text>لا عمليات معلّقة</Text>}
+          renderItem={({ item: r }) => (
+            <View style={styles.row}>
+              <Text>
+                {r.barcode} × {r.quantity} · {r.state === 'failed' ? 'فشل' : 'بانتظار الإرسال'}
+                {r.reason ? ` (${r.reason})` : ''}
+              </Text>
+              {r.state === 'failed' && (
+                <Button
+                  title="تجاهل"
+                  onPress={() => {
+                    void discardFailedOp(AsyncStorage, r.id).then(setQueue);
+                  }}
+                />
+              )}
+            </View>
+          )}
+        />
+        <Button
+          title="مزامنة"
+          onPress={() => {
+            sync().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+          }}
+        />
+        <Button
+          title="إعادة محاولة الفاشل"
+          onPress={() => {
+            void retryFailedOps(AsyncStorage, Date.now()).then(setQueue);
+          }}
+        />
+        <Text>{message}</Text>
+        <Button title="رجوع" onPress={() => setShowQueue(false)} />
+      </SafeAreaView>
+    );
+
   if (!task)
     return (
       <SafeAreaView style={styles.page}>
@@ -327,25 +371,13 @@ export const App = () => {
         <Button title="السماح بالكاميرا" onPress={() => void requestPermission()} />
       )}
       <Text>{message}</Text>
-      <FlatList
-        data={[...queue].reverse()}
-        keyExtractor={(q) => q.id}
-        renderItem={({ item }) => (
-          <View>
-            <Text>
-              {(item.payload as { barcode: string }).barcode} ×
-              {(item.payload as { quantity: string }).quantity} · {item.status}
-              {item.lastError ? ` (${item.lastError})` : ''}
-            </Text>
-          </View>
-        )}
-      />
       <Button
         title={`مزامنة (${queue.length})`}
         onPress={() => {
           sync().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
         }}
       />
+      <Button title={`الطابور (${queue.length})`} onPress={() => setShowQueue(true)} />
       <Button
         title="إعادة العدّ المطلوبة"
         onPress={() => {
@@ -385,4 +417,5 @@ const styles = StyleSheet.create({
   center: { flex: 1, textAlign: 'center', marginTop: 80 },
   input: { borderWidth: 1, borderRadius: 6, padding: 10 },
   camera: { height: 300 },
+  row: { paddingVertical: 6, gap: 4 },
 });

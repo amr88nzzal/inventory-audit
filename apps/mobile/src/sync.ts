@@ -1,4 +1,4 @@
-import { enqueue, markFailed, markSent, nextDue } from '@inventory/shared';
+import { enqueue, markFailed, markSent, nextDue, retryFailed } from '@inventory/shared';
 import type { OfflineQueue, QueuedOp } from '@inventory/shared';
 import { ApiError } from './api';
 
@@ -62,6 +62,21 @@ export const addToQueue = async (
   now: number,
 ): Promise<OfflineQueue> => {
   const queue = enqueue(await loadQueue(storage), op, now);
+  await saveQueue(storage, queue);
+  return queue;
+};
+
+// إعادة محاولة الفاشل يدوياً: يعود معلّقاً بمحاولات صفرية. Manual retry: failed ops go back to pending with zero attempts.
+export const retryFailedOps = async (storage: QueueStorage, now: number): Promise<OfflineQueue> => {
+  const queue = retryFailed(await loadQueue(storage), now);
+  await saveQueue(storage, queue);
+  return queue;
+};
+
+// التجاهل للفاشل فقط: العملية المعلّقة عدّ حقيقي لم يصل بعد فلا تُحذف من الواجهة بنقرة.
+// Discard is for failed ops only: a pending op is a real count not yet delivered, never dropped by a tap.
+export const discardFailedOp = async (storage: QueueStorage, id: string): Promise<OfflineQueue> => {
+  const queue = (await loadQueue(storage)).filter((q) => !(q.id === id && q.status === 'failed'));
   await saveQueue(storage, queue);
   return queue;
 };
