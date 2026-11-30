@@ -12,6 +12,7 @@ export interface Item {
   active: boolean;
   version: number;
   units: { name: string; factor: string }[];
+  barcodes: { id: string; barcode: string }[];
   createdAt: string;
 }
 export interface ItemSearch {
