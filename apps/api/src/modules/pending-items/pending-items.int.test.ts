@@ -15,6 +15,7 @@ let adminA: string;
 let adminB: string;
 let auditorA: string;
 let reviewerNoItemA: string;
+let linkerA: string;
 let readerA: string;
 let plainA: string;
 
@@ -94,6 +95,12 @@ beforeAll(async () => {
   reviewerNoItemA = await makeUser(coA, 'pend-a', 'rev', [
     'inventory.pending_item.review',
     'inventory.pending_item.read',
+  ]);
+  linkerA = await makeUser(coA, 'pend-a', 'lnk', [
+    'inventory.pending_item.review',
+    'inventory.pending_item.read',
+    'inventory.item.update',
+    'inventory.item.read',
   ]);
   readerA = await makeUser(coA, 'pend-a', 'rd', ['inventory.pending_item.read']);
   plainA = await makeUser(coA, 'pend-a', 'plain', []);
@@ -367,5 +374,110 @@ describe('isolation', () => {
       (await as(adminB).post('/pending-items', { barcode: p.barcode, name: 'عندنا' })).status,
     ).toBe(201);
     expect((await as(adminA).get('/pending-items/not-a-uuid')).status).toBe(404);
+  });
+});
+
+describe('link to an existing item', () => {
+  const mkItem = async (token: string): Promise<string> => {
+    const barcode = bc();
+    const res = await as(token).post('/items', {
+      barcode,
+      name: `صنف ${barcode}`,
+      baseUnit: 'قطعة',
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    return res.body.data.id as string;
+  };
+
+  it('needs review AND item.update', async () => {
+    const p = await register(auditorA);
+    const itemId = await mkItem(adminA);
+    const body = { version: p.version, itemId };
+    expect((await as(auditorA).post(`/pending-items/${p.id}/link`, body)).status).toBe(403);
+    expect((await as(reviewerNoItemA).post(`/pending-items/${p.id}/link`, body)).status).toBe(403);
+    expect((await as(plainA).post(`/pending-items/${p.id}/link`, body)).status).toBe(403);
+    expect((await as(linkerA).post(`/pending-items/${p.id}/link`, body)).status).toBe(200);
+  });
+
+  it('makes the barcode an alias of the item and closes the request as approved', async () => {
+    const p = await register(auditorA);
+    const itemId = await mkItem(adminA);
+    const res = await as(linkerA).post(`/pending-items/${p.id}/link`, {
+      version: p.version,
+      itemId,
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data).toMatchObject({ status: 'approved', itemId, version: p.version + 1 });
+    const it1 = await as(adminA).get(`/items/${itemId}`);
+    expect(it1.body.data.barcodes.map((b: { barcode: string }) => b.barcode)).toEqual([p.barcode]);
+    expect((await as(adminA).get(`/items/by-barcode/${p.barcode}`)).body.data.id).toBe(itemId);
+    // لا يُنشأ صنف جديد بهذا الباركود. No new item is created with it.
+    const created = await t.db
+      .selectFrom('items')
+      .select('id')
+      .where('barcode', '=', p.barcode)
+      .execute();
+    expect(created).toEqual([]);
+  });
+
+  it('is final, version-checked, and validates the item', async () => {
+    const p = await register(auditorA);
+    const itemId = await mkItem(adminA);
+    const url = `/pending-items/${p.id}/link`;
+    const stale = await as(linkerA).post(url, { version: p.version + 5, itemId });
+    expect([stale.status, stale.body.error.code]).toEqual([409, 'VERSION_CONFLICT']);
+    expect((await as(linkerA).post(url, { version: p.version, itemId: 'nope' })).status).toBe(400);
+    expect(
+      (
+        await as(linkerA).post(url, {
+          version: p.version,
+          itemId: '00000000-0000-4000-8000-000000000000',
+        })
+      ).status,
+    ).toBe(404);
+    expect((await as(linkerA).post(url, { version: p.version, itemId })).status).toBe(200);
+    const again = await as(linkerA).post(url, { version: p.version + 1, itemId });
+    expect([again.status, again.body.error.code]).toEqual([409, 'ALREADY_REVIEWED']);
+  });
+
+  it('a failed link changes nothing (the request stays pending)', async () => {
+    const p = await register(auditorA);
+    const taken = await mkItem(adminA);
+    const takenBarcode = (await as(adminA).get(`/items/${taken}`)).body.data.barcode as string;
+    // باركود الطلب صار صنفاً بعد التسجيل. The request barcode became an item after registration.
+    await t.db.updateTable('items').set({ barcode: p.barcode }).where('id', '=', taken).execute();
+    const target = await mkItem(adminA);
+    const res = await as(linkerA).post(`/pending-items/${p.id}/link`, {
+      version: p.version,
+      itemId: target,
+    });
+    expect([res.status, res.body.error.code]).toEqual([409, 'BARCODE_TAKEN']);
+    const row = await as(readerA).get(`/pending-items/${p.id}`);
+    expect(row.body.data).toMatchObject({ status: 'pending', itemId: null, version: p.version });
+    expect(takenBarcode).not.toBe(p.barcode);
+  });
+
+  it('registering a barcode that is already an alias is refused (ITEM_EXISTS)', async () => {
+    const itemId = await mkItem(adminA);
+    const alias = bc();
+    expect((await as(adminA).post(`/items/${itemId}/barcodes`, { barcode: alias })).status).toBe(
+      201,
+    );
+    const res = await as(auditorA).post('/pending-items', { barcode: alias, name: 'x' });
+    expect([res.status, res.body.error.code]).toEqual([409, 'ITEM_EXISTS']);
+  });
+
+  it('does not cross companies', async () => {
+    const p = await register(auditorA);
+    const foreignItem = await mkItem(adminB);
+    const res = await as(linkerA).post(`/pending-items/${p.id}/link`, {
+      version: p.version,
+      itemId: foreignItem,
+    });
+    expect(res.status).toBe(404);
+    expect(
+      (await as(adminB).post(`/pending-items/${p.id}/link`, { version: 1, itemId: foreignItem }))
+        .status,
+    ).toBe(404);
   });
 });

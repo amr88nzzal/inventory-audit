@@ -88,7 +88,21 @@ const handleEvent = async (
     const item = await trx
       .selectFrom('items')
       .select('id')
-      .where('barcode', '=', e.barcode)
+      // الباركود الأصلي أو بديل حيّ للصنف. The item's own barcode, or a live alias of it.
+      .where((eb) =>
+        eb.or([
+          eb('barcode', '=', e.barcode),
+          eb(
+            'id',
+            'in',
+            eb
+              .selectFrom('item_barcodes')
+              .select('item_id')
+              .where('barcode', '=', e.barcode)
+              .where('deleted_at', 'is', null),
+          ),
+        ]),
+      )
       .where('deleted_at', 'is', null)
       .where('active', '=', true)
       .executeTakeFirst();

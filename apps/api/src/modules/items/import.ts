@@ -83,6 +83,18 @@ export const importItems = async (
       for (const f of found) existing.set(f.barcode, f);
     }
 
+    // باركود صنف جديد يجب ألا يكون بديلاً حيّاً لصنف آخر. A new item's barcode must not be a live alias of another item.
+    const aliasTaken = new Set<string>();
+    for (const part of chunks(parsed.rows.map((r) => r.barcode))) {
+      const found = await trx
+        .selectFrom('item_barcodes')
+        .select('barcode')
+        .where('barcode', 'in', part)
+        .where('deleted_at', 'is', null)
+        .execute();
+      for (const f of found) aliasTaken.add(f.barcode);
+    }
+
     // الرمز يجب ألا يخص صنفاً آخر. A code must not belong to a different item.
     const skuOwner = new Map<string, string>();
     for (const part of chunks(parsed.rows.flatMap((r) => (r.sku ? [r.sku.toLowerCase()] : [])))) {
@@ -113,6 +125,15 @@ export const importItems = async (
     let unchanged = 0;
     for (const row of parsed.rows) {
       const cur = existing.get(row.barcode);
+      if (aliasTaken.has(row.barcode) && !cur) {
+        dbErrors.push({
+          line: row.line,
+          field: 'barcode',
+          code: 'BARCODE_TAKEN',
+          message: 'This barcode is an alternative barcode of another item',
+        });
+        continue;
+      }
       const owner = row.sku ? skuOwner.get(row.sku.toLowerCase()) : undefined;
       if (owner !== undefined && owner !== row.barcode) {
         dbErrors.push({

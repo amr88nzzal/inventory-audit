@@ -29,6 +29,8 @@ export interface ItemView {
   active: boolean;
   version: number;
   units: { name: string; factor: string }[];
+  // باركودات بديلة. Alternative barcodes.
+  barcodes: { id: string; barcode: string }[];
   createdAt: string;
 }
 
@@ -63,6 +65,17 @@ const toViews = async (trx: Trx, rows: ItemRow[]): Promise<ItemView[]> => {
     )
     .orderBy('factor')
     .execute();
+  const aliases = await trx
+    .selectFrom('item_barcodes')
+    .select(['id', 'item_id', 'barcode'])
+    .where(
+      'item_id',
+      'in',
+      rows.map((r) => r.id),
+    )
+    .where('deleted_at', 'is', null)
+    .orderBy('created_at')
+    .execute();
   return rows.map((r) => ({
     id: r.id,
     barcode: r.barcode,
@@ -79,6 +92,9 @@ const toViews = async (trx: Trx, rows: ItemRow[]): Promise<ItemView[]> => {
     units: units
       .filter((u) => u.item_id === r.id)
       .map((u) => ({ name: u.name, factor: dec(u.factor)! })),
+    barcodes: aliases
+      .filter((a) => a.item_id === r.id)
+      .map((a) => ({ id: a.id, barcode: a.barcode })),
     createdAt: new Date(r.created_at).toISOString(),
   }));
 };
@@ -102,6 +118,117 @@ const mapUnique = (err: unknown): never => {
     throw new AppError('SKU_TAKEN', 409, 'An item with this code already exists');
   throw err;
 };
+
+// هل الباركود مستعمل: صنف حيّ أو باركود بديل حيّ (يُستثنى صنف بعينه عند تعديل باركوده).
+// Is the barcode in use: a live item or a live alias (one item can be excluded when it edits its own barcode).
+export const barcodeInUse = async (
+  trx: Trx,
+  barcode: string,
+  exceptItemId?: string,
+): Promise<boolean> => {
+  let items = trx
+    .selectFrom('items')
+    .select('id')
+    .where('barcode', '=', barcode)
+    .where('deleted_at', 'is', null);
+  if (exceptItemId) items = items.where('id', '!=', exceptItemId);
+  if (await items.executeTakeFirst()) return true;
+  return !!(await trx
+    .selectFrom('item_barcodes')
+    .select('id')
+    .where('barcode', '=', barcode)
+    .where('deleted_at', 'is', null)
+    .executeTakeFirst());
+};
+
+// معرّف الصنف الحيّ صاحب الباركود (أصلياً أو بديلاً)، أو null. The live item owning the barcode (own or alias), or null.
+export const itemIdByBarcode = async (trx: Trx, barcode: string): Promise<string | null> => {
+  const own = await trx
+    .selectFrom('items')
+    .select('id')
+    .where('barcode', '=', barcode)
+    .where('deleted_at', 'is', null)
+    .executeTakeFirst();
+  if (own) return own.id;
+  const alias = await trx
+    .selectFrom('item_barcodes')
+    .select('item_id')
+    .where('barcode', '=', barcode)
+    .where('deleted_at', 'is', null)
+    .executeTakeFirst();
+  return alias?.item_id ?? null;
+};
+
+const barcodeTaken = (): AppError =>
+  new AppError('BARCODE_TAKEN', 409, 'This barcode is already used by an item or an alias');
+
+// يضيف باركوداً بديلاً لصنف حيّ (داخل معاملة قائمة). Adds an alternative barcode to a live item (inside an existing transaction).
+export const addAliasInTrx = async (
+  trx: Trx,
+  actor: Actor,
+  itemId: string,
+  barcode: string,
+): Promise<{ id: string }> => {
+  const item = await trx
+    .selectFrom('items')
+    .select('id')
+    .where('id', '=', itemId)
+    .where('deleted_at', 'is', null)
+    .executeTakeFirst();
+  if (!item) throw notFound();
+  if (await barcodeInUse(trx, barcode)) throw barcodeTaken();
+  const id = newId();
+  try {
+    await trx
+      .insertInto('item_barcodes')
+      .values({
+        id,
+        company_id: actor.companyId,
+        item_id: itemId,
+        barcode,
+        created_by: actor.userId,
+        updated_by: actor.userId,
+        deleted_at: null,
+      })
+      .execute();
+  } catch (err) {
+    if (isUnique(err)?.constraint === 'item_barcodes_company_barcode_uq') throw barcodeTaken();
+    throw err;
+  }
+  return { id };
+};
+
+export const addItemBarcode = (
+  deps: ItemDeps,
+  actor: Actor,
+  itemId: string,
+  barcode: string,
+): Promise<ItemView> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    await addAliasInTrx(trx, actor, itemId, barcode);
+    return (await toViews(trx, await loadRows(trx, [itemId])))[0]!;
+  });
+
+export const removeItemBarcode = (
+  deps: ItemDeps,
+  actor: Actor,
+  itemId: string,
+  barcodeId: string,
+): Promise<ItemView> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const done = await trx
+      .updateTable('item_barcodes')
+      .set({ deleted_at: new Date(), updated_at: new Date(), updated_by: actor.userId })
+      .where('id', '=', barcodeId)
+      .where('item_id', '=', itemId)
+      .where('deleted_at', 'is', null)
+      .returning('id')
+      .executeTakeFirst();
+    if (!done) throw notFound();
+    const view = (await toViews(trx, await loadRows(trx, [itemId])))[0];
+    if (!view) throw notFound();
+    return view;
+  });
 
 const writeUnits = async (
   trx: Trx,
@@ -134,6 +261,7 @@ export const insertItemInTrx = async (
   actor: Actor,
   input: CreateItemInput,
 ): Promise<string> => {
+  if (await barcodeInUse(trx, input.barcode)) throw barcodeTaken();
   const id = newId();
   try {
     await trx
@@ -187,10 +315,24 @@ export const getItemByBarcode = (
   barcode: string,
 ): Promise<ItemView> =>
   withTenant(deps.db, actor, async ({ trx }) => {
+    // الباركود الأصلي أو بديل حيّ. The item's own barcode, or a live alias.
     const row = await trx
       .selectFrom('items')
       .selectAll()
-      .where('barcode', '=', barcode)
+      .where((eb) =>
+        eb.or([
+          eb('barcode', '=', barcode),
+          eb(
+            'id',
+            'in',
+            eb
+              .selectFrom('item_barcodes')
+              .select('item_id')
+              .where('barcode', '=', barcode)
+              .where('deleted_at', 'is', null),
+          ),
+        ]),
+      )
       .where('deleted_at', 'is', null)
       .executeTakeFirst();
     if (!row) throw notFound();
@@ -243,6 +385,8 @@ export const updateItem = async (
         .where('deleted_at', 'is', null)
         .executeTakeFirst();
       if (!current) throw notFound();
+      if (input.barcode !== undefined && input.barcode !== current.barcode)
+        if (await barcodeInUse(trx, input.barcode, id)) throw barcodeTaken();
       const merged = {
         barcode: input.barcode ?? current.barcode,
         sku: input.sku === undefined ? current.sku : input.sku,

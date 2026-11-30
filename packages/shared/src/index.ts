@@ -80,6 +80,7 @@ export { createUserSchema, updateUserSchema, USER_SORTS, userListQuerySchema } f
 export type { CreateUserInput, UpdateUserInput, UserListQuery } from './users';
 export { toBaseQuantity, DECIMAL_PATTERN } from './units';
 export {
+  addItemBarcodeSchema,
   BARCODE_PATTERN,
   createItemSchema,
   ITEM_SORTS,
@@ -87,7 +88,13 @@ export {
   itemUnitSchema,
   updateItemSchema,
 } from './items';
-export type { CreateItemInput, ItemListQuery, ItemUnitInput, UpdateItemInput } from './items';
+export type {
+  AddItemBarcodeInput,
+  CreateItemInput,
+  ItemListQuery,
+  ItemUnitInput,
+  UpdateItemInput,
+} from './items';
 export { CsvError, csvSafeText, detectDelimiter, parseCsv, writeCsv } from './csv';
 export { RESULTS_CSV_HEADER, resultsToCsv } from './results-csv';
 export type { ExportRow } from './results-csv';
@@ -169,6 +176,7 @@ export type { FilePurpose, ImageMime } from './files';
 export {
   approvePendingItemSchema,
   createPendingItemSchema,
+  linkPendingItemSchema,
   PENDING_STATUSES,
   pendingItemListQuerySchema,
   rejectPendingItemSchema,
@@ -176,6 +184,7 @@ export {
 export type {
   ApprovePendingItemInput,
   CreatePendingItemInput,
+  LinkPendingItemInput,
   PendingItemListQuery,
   PendingStatus,
   RejectPendingItemInput,

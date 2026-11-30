@@ -41,7 +41,13 @@ export interface ResultsMeta extends PageMeta {
 const resolvedItem = (alias: string) =>
   sql<string | null>`coalesce(${sql.raw(alias)}.item_id, (
     select i.id from items i
-    where i.barcode = ${sql.raw(alias)}.barcode and i.deleted_at is null and i.active
+    where i.deleted_at is null and i.active and (
+      i.barcode = ${sql.raw(alias)}.barcode
+      or i.id in (
+        select b.item_id from item_barcodes b
+        where b.barcode = ${sql.raw(alias)}.barcode and b.deleted_at is null
+      )
+    )
   ))`;
 
 // العدّات السارية: سجلات count التي لم يلغها سجل void، مجمّعة حسب الصنف والموقع في قاعدة البيانات.

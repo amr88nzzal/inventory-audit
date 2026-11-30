@@ -34,6 +34,13 @@ export const approvePendingItemSchema = z
   .strict();
 export type ApprovePendingItemInput = z.infer<typeof approvePendingItemSchema>;
 
+// الربط: الباركود المجهول يصير باركوداً بديلاً لصنف قائم بدل إنشاء صنف جديد.
+// Link: the unknown barcode becomes an alternative barcode of an existing item instead of creating a new item.
+export const linkPendingItemSchema = z
+  .object({ version: z.number().int().min(1), itemId: z.uuid() })
+  .strict();
+export type LinkPendingItemInput = z.infer<typeof linkPendingItemSchema>;
+
 export const rejectPendingItemSchema = z
   .object({ version: z.number().int().min(1), reason: noteSchema })
   .strict();
