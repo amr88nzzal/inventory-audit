@@ -89,6 +89,8 @@ export interface RequestOptions {
   auth?: boolean;
   // تنزيل نص خام (مثل CSV): data = النص، وmeta.filename من Content-Disposition. Download raw text (e.g. CSV): data = the text, meta.filename from Content-Disposition.
   raw?: boolean;
+  // ملف ثنائي (صورة): data = Blob. A binary file (an image): data = a Blob.
+  blob?: boolean;
 }
 
 export const request = async <T>(
@@ -96,7 +98,15 @@ export const request = async <T>(
   options: RequestOptions = {},
   retried = false,
 ): Promise<Envelope<T>> => {
-  const { method = 'GET', body, text, headers = {}, auth = true, raw = false } = options;
+  const {
+    method = 'GET',
+    body,
+    text,
+    headers = {},
+    auth = true,
+    raw = false,
+    blob = false,
+  } = options;
   const h: Record<string, string> = { ...headers };
   if (body !== undefined) h['content-type'] = 'application/json';
   if (text) h['content-type'] = text.type;
@@ -121,6 +131,7 @@ export const request = async <T>(
     const name = /filename="?([^";]+)"?/.exec(res.headers.get('content-disposition') ?? '')?.[1];
     return { data: (await res.text()) as T, meta: { filename: name ?? 'download.csv' } };
   }
+  if (blob && res.ok) return { data: (await res.blob()) as T, meta: {} };
   const parsed = await parse(res);
   if (!res.ok) throw toError(res.status, parsed);
   return (parsed ?? { data: null, meta: {} }) as Envelope<T>;
@@ -129,6 +140,9 @@ export const request = async <T>(
 export const api = {
   get: <T>(path: string) => request<T>(path),
   download: (path: string) => request<string>(path, { raw: true }),
+  // الصور خلف التوكن فلا تصلح <img src> مباشرة؛ نجلبها بالتوكن ونعرضها برابط محلي.
+  // Images sit behind the token so a plain <img src> cannot load them; fetch with the token and show a local URL.
+  blob: (path: string) => request<Blob>(path, { blob: true }),
   post: <T>(path: string, body?: unknown, options: RequestOptions = {}) =>
     request<T>(path, { ...options, method: 'POST', body: body ?? {} }),
   postText: <T>(path: string, content: string, type = 'text/csv') =>

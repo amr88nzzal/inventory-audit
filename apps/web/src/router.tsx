@@ -24,6 +24,8 @@ import { ItemDetailPage } from './features/items/ItemDetailPage';
 import { ItemsImportPage } from './features/items/ItemsImportPage';
 import { ItemsPage } from './features/items/ItemsPage';
 import { parseItemSearch } from './features/items/types';
+import { PendingItemsPage } from './features/pending-items/PendingItemsPage';
+import { parsePendingSearch } from './features/pending-items/types';
 import { TaskCountPage } from './features/tasks/TaskCountPage';
 import { TaskResultsPage, parseResultsSearch } from './features/tasks/TaskResultsPage';
 import { TaskScansPage, parseScansSearch } from './features/tasks/TaskScansPage';
@@ -122,6 +124,21 @@ const users = createRoute({
     const navigate = useNavigate({ from: '/users' });
     return (
       <UsersPage
+        search={search}
+        onSearch={(next) => void navigate({ search: (prev) => ({ ...prev, ...next }) })}
+      />
+    );
+  },
+});
+const pendingItems = createRoute({
+  getParentRoute: () => authed,
+  path: '/pending-items',
+  validateSearch: parsePendingSearch,
+  component: function PendingItems() {
+    const search = useSearch({ from: '/authed/pending-items' });
+    const navigate = useNavigate({ from: '/pending-items' });
+    return (
+      <PendingItemsPage
         search={search}
         onSearch={(next) => void navigate({ search: (prev) => ({ ...prev, ...next }) })}
       />
@@ -277,6 +294,7 @@ export const routeTree = root.addChildren([
     items,
     itemsImport,
     itemDetail,
+    pendingItems,
     tasks,
     taskDetail,
     taskBalances,
