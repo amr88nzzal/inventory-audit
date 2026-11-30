@@ -66,7 +66,8 @@
     "warehouses": "Warehouses",
     "items": "Items",
     "tasks": "Count tasks",
-    "users": "Users"
+    "users": "Users",
+    "pendingItems": "Unknown items"
   },
   "entity": {
     "code": "Code",
@@ -445,5 +446,44 @@
     "errBarcode": "Enter a barcode (no spaces).",
     "errQuantity": "Quantity must be a positive number.",
     "errGeneric": "Could not save the count, try again."
+  },
+  "pending": {
+    "title": "Unknown items",
+    "review": "Review item",
+    "status": {
+      "pending": "Awaiting decision",
+      "approved": "Approved",
+      "rejected": "Rejected"
+    },
+    "barcode": "Barcode",
+    "name": "Name",
+    "price": "Price",
+    "by": "Registered by",
+    "empty": "No items in this state",
+    "registeredBy": "Registered by {{name}}",
+    "productPhoto": "Product photo",
+    "barcodePhoto": "Barcode photo",
+    "noPhoto": "No photo",
+    "photoFailed": "Could not load the photo",
+    "category": "Category",
+    "supplier": "Supplier",
+    "reason": "Rejection reason",
+    "reasonHint": "Required only when rejecting",
+    "approve": "Approve and create item",
+    "reject": "Reject",
+    "approveTitle": "Approve item",
+    "approveImpact": "A new item with barcode {{barcode}} will be created and counts of this barcode in running tasks will be attributed to it. This cannot be undone.",
+    "rejectTitle": "Reject item",
+    "rejectImpact": "Barcode {{barcode}} stays unknown in the results and can be registered again later. This cannot be undone.",
+    "rejectReason": "Rejection reason: {{reason}}",
+    "final": "The decision is final.",
+    "readOnly": "You cannot decide on this item.",
+    "needItemCreate": "Approval creates an item, so you also need permission to create items.",
+    "invalid": "Check the name and price (positive numbers).",
+    "reasonRequired": "Write the rejection reason.",
+    "alreadyReviewed": "This item was already decided.",
+    "versionConflict": "Someone else changed this item, reopen it.",
+    "barcodeTaken": "This barcode now has an item, so it cannot be approved. Reject it or review the item.",
+    "notFound": "Item not found."
   }
 }
