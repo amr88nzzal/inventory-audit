@@ -91,6 +91,8 @@ export interface RequestOptions {
   raw?: boolean;
   // ملف ثنائي (صورة): data = Blob. A binary file (an image): data = a Blob.
   blob?: boolean;
+  // جسم ثنائي خام (رفع صورة). A raw binary body (an image upload).
+  file?: Blob;
 }
 
 export const request = async <T>(
@@ -106,10 +108,12 @@ export const request = async <T>(
     auth = true,
     raw = false,
     blob = false,
+    file,
   } = options;
   const h: Record<string, string> = { ...headers };
   if (body !== undefined) h['content-type'] = 'application/json';
   if (text) h['content-type'] = text.type;
+  if (file) h['content-type'] = file.type;
   if (auth && accessToken) h['authorization'] = `Bearer ${accessToken}`;
   let res: Response;
   try {
@@ -117,7 +121,13 @@ export const request = async <T>(
       method,
       credentials: 'include',
       headers: h,
-      ...(text ? { body: text.content } : body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(file
+        ? { body: file }
+        : text
+          ? { body: text.content }
+          : body !== undefined
+            ? { body: JSON.stringify(body) }
+            : {}),
     });
   } catch {
     throw new ApiError(0, 'NETWORK', 'Network error');
@@ -147,6 +157,7 @@ export const api = {
     request<T>(path, { ...options, method: 'POST', body: body ?? {} }),
   postText: <T>(path: string, content: string, type = 'text/csv') =>
     request<T>(path, { method: 'POST', text: { content, type } }),
+  upload: <T>(path: string, file: Blob) => request<T>(path, { method: 'POST', file }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body }),
   put: <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body }),
   del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),

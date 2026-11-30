@@ -36,5 +36,9 @@ export const PENDING_ERRORS = {
   VERSION_CONFLICT: 'pending.versionConflict',
   BARCODE_TAKEN: 'pending.barcodeTaken',
   NOT_FOUND: 'pending.notFound',
+  PENDING_EXISTS: 'pending.pendingExists',
+  ITEM_EXISTS: 'pending.itemExists',
+  INVALID_PHOTO: 'pending.invalidPhoto',
+  PAYLOAD_TOO_LARGE: 'pending.photoTooBig',
   FORBIDDEN: 'common.forbidden',
 };

@@ -445,7 +445,8 @@
     "notRunning": "The task is not running; counting is unavailable.",
     "errBarcode": "Enter a barcode (no spaces).",
     "errQuantity": "Quantity must be a positive number.",
-    "errGeneric": "Could not save the count, try again."
+    "errGeneric": "Could not save the count, try again.",
+    "actions": "Actions"
   },
   "pending": {
     "title": "Unknown items",
@@ -484,6 +485,21 @@
     "alreadyReviewed": "This item was already decided.",
     "versionConflict": "Someone else changed this item, reopen it.",
     "barcodeTaken": "This barcode now has an item, so it cannot be approved. Reject it or review the item.",
-    "notFound": "Item not found."
+    "notFound": "Item not found.",
+    "register": "Register as new item",
+    "registerTitle": "Register an unknown item",
+    "registerHint": "Sent for review; once approved, its counts are applied to the new item.",
+    "note": "Note",
+    "photoProduct": "Product photo (optional)",
+    "photoBarcode": "Barcode photo (optional)",
+    "submit": "Send for review",
+    "registered": "Item {{barcode}} was sent for review.",
+    "pendingExists": "This barcode is already registered and awaiting review.",
+    "itemExists": "This barcode already has an item.",
+    "invalidPhoto": "The photo is not valid (JPEG, PNG or WEBP).",
+    "photoTooBig": "The photo is larger than 5 MB.",
+    "invalidForm": "Check the name and price (positive numbers).",
+    "needUpload": "You need the photo-upload permission to attach photos.",
+    "choosePhoto": "Choose a photo"
   }
 }
