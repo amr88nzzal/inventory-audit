@@ -36,6 +36,9 @@ const unitsSchema = z
     message: 'Duplicate unit names',
   });
 
+export const addItemBarcodeSchema = z.object({ barcode: barcodeSchema }).strict();
+export type AddItemBarcodeInput = z.infer<typeof addItemBarcodeSchema>;
+
 export const createItemSchema = z
   .object({
     barcode: barcodeSchema,

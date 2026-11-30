@@ -3,6 +3,7 @@ import {
   IMPORT_MAX_BYTES,
   ImportFileError,
   ITEMS_IMPORT_TEMPLATE,
+  addItemBarcodeSchema,
   createItemSchema,
   itemListQuerySchema,
   updateItemSchema,
@@ -15,11 +16,13 @@ import { parseInput } from '../../validation';
 import type { RequirePermission } from '../rbac';
 import { importItems } from './import';
 import {
+  addItemBarcode,
   createItem,
   deleteItem,
   getItem,
   getItemByBarcode,
   listItems,
+  removeItemBarcode,
   updateItem,
 } from './service';
 import type { Actor, ItemDeps } from './service';
@@ -110,6 +113,31 @@ export const createItemRouter = (deps: ItemDeps, requirePermission: RequirePermi
     const input = parseInput(updateItemSchema, req.body);
     res.json({ data: await updateItem(deps, actorOf(req), idParam(req), input), meta: {} });
   });
+
+  router.post(
+    '/items/:id/barcodes',
+    requirePermission('inventory.item.update'),
+    async (req, res) => {
+      const input = parseInput(addItemBarcodeSchema, req.body);
+      res.status(201).json({
+        data: await addItemBarcode(deps, actorOf(req), idParam(req), input.barcode),
+        meta: {},
+      });
+    },
+  );
+
+  router.delete(
+    '/items/:id/barcodes/:barcodeId',
+    requirePermission('inventory.item.update'),
+    async (req, res) => {
+      const barcodeId = z.uuid().safeParse(req.params['barcodeId']);
+      if (!barcodeId.success) throw new AppError('NOT_FOUND', 404, 'Item not found');
+      res.json({
+        data: await removeItemBarcode(deps, actorOf(req), idParam(req), barcodeId.data),
+        meta: {},
+      });
+    },
+  );
 
   router.delete('/items/:id', requirePermission('inventory.item.delete'), async (req, res) => {
     await deleteItem(deps, actorOf(req), idParam(req));

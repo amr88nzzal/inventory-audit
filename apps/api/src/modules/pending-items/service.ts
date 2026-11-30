@@ -2,6 +2,7 @@ import { offsetOf, pageMeta } from '@inventory/shared';
 import type {
   ApprovePendingItemInput,
   CreatePendingItemInput,
+  LinkPendingItemInput,
   PageMeta,
   PendingItemListQuery,
   RejectPendingItemInput,
@@ -11,7 +12,7 @@ import type { Kysely, Transaction } from 'kysely';
 import { newId, withTenant } from '../../db';
 import type { Database } from '../../db';
 import { AppError } from '../../errors';
-import { insertItemInTrx } from '../items';
+import { addAliasInTrx, insertItemInTrx, itemIdByBarcode } from '../items';
 
 export interface PendingDeps {
   db: Kysely<Database>;
@@ -105,15 +106,10 @@ export const createPendingItem = (
   input: CreatePendingItemInput,
 ): Promise<PendingItemView> =>
   withTenant(deps.db, actor, async ({ trx }) => {
-    const item = await trx
-      .selectFrom('items')
-      .select('id')
-      .where('barcode', '=', input.barcode)
-      .where('deleted_at', 'is', null)
-      .executeTakeFirst();
-    if (item)
+    const owner = await itemIdByBarcode(trx, input.barcode);
+    if (owner)
       throw new AppError('ITEM_EXISTS', 409, 'An item with this barcode already exists', {
-        itemId: item.id,
+        itemId: owner,
       });
     const existing = await trx
       .selectFrom('pending_items')
@@ -241,6 +237,34 @@ export const approvePendingItem = (
       .where('id', '=', id)
       .execute();
     return { pending: await loadView(trx, id), itemId };
+  });
+
+// الربط بصنف قائم: يصير الباركود بديلاً له، فتُحتسب عدّاته عليه (النتائج الحية تحلّ الباركود)، ويُغلق الطلب معتمداً.
+// Link to an existing item: the barcode becomes its alias, so earlier counts apply to it (live results resolve the barcode),
+// and the request closes as approved.
+export const linkPendingItem = (
+  deps: PendingDeps,
+  actor: Actor,
+  id: string,
+  input: LinkPendingItemInput,
+): Promise<PendingItemView> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const row = await lockPending(trx, id, input.version);
+    await addAliasInTrx(trx, actor, input.itemId, row.barcode);
+    await trx
+      .updateTable('pending_items')
+      .set((eb) => ({
+        status: 'approved',
+        item_id: input.itemId,
+        reviewed_by: actor.userId,
+        reviewed_at: new Date(),
+        version: eb('version', '+', 1),
+        updated_at: new Date(),
+        updated_by: actor.userId,
+      }))
+      .where('id', '=', id)
+      .execute();
+    return loadView(trx, id);
   });
 
 export const rejectPendingItem = (

@@ -1,6 +1,7 @@
 import {
   approvePendingItemSchema,
   createPendingItemSchema,
+  linkPendingItemSchema,
   pendingItemListQuerySchema,
   rejectPendingItemSchema,
 } from '@inventory/shared';
@@ -14,6 +15,7 @@ import {
   approvePendingItem,
   createPendingItem,
   getPendingItem,
+  linkPendingItem,
   listPendingItems,
   rejectPendingItem,
 } from './service';
@@ -72,6 +74,16 @@ export const createPendingItemRouter = (
       const input = parseInput(approvePendingItemSchema, req.body);
       const r = await approvePendingItem(deps, actorOf(req), idParam(req), input);
       res.json({ data: r.pending, meta: { itemId: r.itemId } });
+    },
+  );
+
+  // الربط يضيف باركوداً بديلاً لصنف قائم فيلزم تعديل الأصناف مع المراجعة. Linking adds an alias to an existing item, so item update is required too.
+  router.post(
+    '/pending-items/:id/link',
+    requirePermission('inventory.pending_item.review', 'inventory.item.update'),
+    async (req, res) => {
+      const input = parseInput(linkPendingItemSchema, req.body);
+      res.json({ data: await linkPendingItem(deps, actorOf(req), idParam(req), input), meta: {} });
     },
   );
 

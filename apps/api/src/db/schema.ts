@@ -212,6 +212,13 @@ export interface PendingItemsTable extends AuditColumns {
   reviewed_at: Date | null;
 }
 
+export interface ItemBarcodesTable extends AuditColumns {
+  id: string;
+  company_id: string;
+  item_id: string;
+  barcode: string;
+}
+
 export interface AuditRecordsTable {
   id: string;
   company_id: string;
@@ -323,6 +330,7 @@ export interface Database {
   idempotency_keys: IdempotencyKeysTable;
   files: FilesTable;
   pending_items: PendingItemsTable;
+  item_barcodes: ItemBarcodesTable;
   platform_admins: PlatformAdminsTable;
 }
 

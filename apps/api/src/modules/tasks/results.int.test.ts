@@ -283,6 +283,30 @@ describe('task results (variance)', () => {
     expect(raw.map((r) => r.item_id)).toEqual([null, null]);
   });
 
+  it('a scan of an alias counts on its item; an unknown count joins it once linked', async () => {
+    const itemId = await item(adminAu.token, 'AL-BASE');
+    const tk = await running('barcode,quantity\nAL-BASE,10\n');
+    const add = await as(adminAu.token).post(`/items/${itemId}/barcodes`, { barcode: 'AL-OLD' });
+    expect(add.status, JSON.stringify(add.body)).toBe(201);
+    // مسح عبر البديل يُعرَف صنفاً لحظة المسح. A scan by alias is recognised at scan time.
+    const sent = await send(emp1.token, tk.id, [count('AL-OLD', '6'), count('AL-LATE', '2')]);
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    const flags = (sent.body.data as { unknownItem: boolean }[]).map((r) => r.unknownItem);
+    expect(flags).toEqual([false, true]);
+    const mid = await as(managerA.token).get(`/tasks/${tk.id}/results`);
+    expect(byBarcode(mid.body.data as Row[], 'AL-BASE')).toMatchObject({ counted: '6' });
+    // الباركود المجهول يُربط لاحقاً ببديل فينضم عدّه. The unknown barcode is linked later and its count joins.
+    const reg = await as(adminAu.token).post('/pending-items', { barcode: 'AL-LATE', name: 'x' });
+    const link = await as(adminAu.token).post(`/pending-items/${reg.body.data.id}/link`, {
+      version: reg.body.data.version,
+      itemId,
+    });
+    expect(link.status, JSON.stringify(link.body)).toBe(200);
+    const after = await as(managerA.token).get(`/tasks/${tk.id}/results`);
+    expect(byBarcode(after.body.data as Row[], 'AL-BASE')).toMatchObject({ counted: '8' });
+    expect(after.body.meta.summary).toMatchObject({ unknownBarcodes: 0 });
+  });
+
   it('an item outside the snapshot has theoretical 0 and is flagged', async () => {
     const tk = await running('barcode,quantity\nR-A,10\n');
     await send(emp1.token, tk.id, [count('R-C', '2')]);
