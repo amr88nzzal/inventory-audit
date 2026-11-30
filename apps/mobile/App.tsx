@@ -28,6 +28,8 @@ import type { MyRecount } from './src/recounts';
 import { lookupFeedback } from './src/scan';
 import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
 import { describeQueue } from './src/queue-view';
+import { submitUnknownItem } from './src/register-unknown';
+import type { Photo } from './src/register-unknown';
 import { addToQueue, discardFailedOp, loadQueue, retryFailedOps, runQueue } from './src/sync';
 
 // مسبار (س-1): شاشتان فقط للتحقق من الكاميرا والطابور والمزامنة على جهاز حقيقي، لا واجهة نهائية.
@@ -68,7 +70,8 @@ const TASK_KEY = 'inventory.task.current';
 
 export const App = () => {
   const api = useMemo(
-    () => createApiClient({ baseUrl: BASE_URL, fetch: (u, i) => fetch(u, i), store }),
+    () =>
+      createApiClient({ baseUrl: BASE_URL, fetch: (u, i) => fetch(u, i as RequestInit), store }),
     [],
   );
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
@@ -90,6 +93,17 @@ export const App = () => {
   // كلمة مرور مؤقتة: شاشة تغيير إجبارية قبل أي عمل. Temporary password: a forced change screen before any work.
   const [showQueue, setShowQueue] = useState(false);
   const [mustChange, setMustChange] = useState(false);
+  // تسجيل مادة غير معرّفة: آخر باركود مجهول، ونموذج التسجيل وصورتاه. Registering an unknown item: the last unknown barcode, the form and its photos.
+  const [lastUnknown, setLastUnknown] = useState<string | null>(null);
+  const [registering, setRegistering] = useState(false);
+  const [reg, setReg] = useState({ name: '', price: '', note: '' });
+  const [photos, setPhotos] = useState<{ product: Photo | null; barcode: Photo | null }>({
+    product: null,
+    barcode: null,
+  });
+  const [sending, setSending] = useState(false);
+  const shotCamera = useRef<CameraView>(null);
+  const uploaded = useRef(new Map<string, string>());
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
 
   useEffect(() => {
@@ -177,6 +191,7 @@ export const App = () => {
       setMessage(`✔ ${fb.name} (${barcode})${again ? ` — إعادة عدّ، الجولة ${again.round}` : ''}`);
     } else if (fb.kind === 'unknown') {
       feedback('error');
+      setLastUnknown(barcode);
       setMessage(`✖ باركود غير معرّف: ${barcode}`);
     } else {
       feedback('warning');
@@ -281,6 +296,91 @@ export const App = () => {
       </SafeAreaView>
     );
 
+  const capture = async (which: 'product' | 'barcode'): Promise<void> => {
+    const shot = await shotCamera.current?.takePictureAsync({ quality: 0.6 });
+    if (shot) setPhotos((p) => ({ ...p, [which]: { uri: shot.uri, mime: 'image/jpeg' } }));
+  };
+  const sendUnknown = async (): Promise<void> => {
+    if (!lastUnknown || sending) return;
+    setSending(true);
+    const err = await submitUnknownItem(
+      {
+        api,
+        // الصورة تُقرأ كـ Blob من مسارها المحلي. The photo is read as a Blob from its local path.
+        load: async (uri) => {
+          const blob = await (await fetch(uri)).blob();
+          return { content: blob, size: blob.size };
+        },
+        uploaded: uploaded.current,
+      },
+      {
+        barcode: lastUnknown,
+        ...reg,
+        product: photos.product,
+        barcodePhoto: photos.barcode,
+      },
+    );
+    setSending(false);
+    if (err) return setMessage(err);
+    setMessage(`أُرسلت المادة ${lastUnknown} للمراجعة`);
+    setRegistering(false);
+    setLastUnknown(null);
+    setReg({ name: '', price: '', note: '' });
+    setPhotos({ product: null, barcode: null });
+    uploaded.current.clear();
+  };
+
+  if (registering && lastUnknown)
+    return (
+      <SafeAreaView style={styles.page}>
+        <Text>{`تسجيل مادة غير معرّفة: ${lastUnknown}`}</Text>
+        <TextInput
+          style={styles.input}
+          value={reg.name}
+          onChangeText={(v) => setReg({ ...reg, name: v })}
+          placeholder="الاسم"
+          accessibilityLabel="الاسم"
+        />
+        <TextInput
+          style={styles.input}
+          value={reg.price}
+          keyboardType="decimal-pad"
+          onChangeText={(v) => setReg({ ...reg, price: v })}
+          placeholder="السعر (اختياري)"
+          accessibilityLabel="السعر"
+        />
+        <TextInput
+          style={styles.input}
+          value={reg.note}
+          onChangeText={(v) => setReg({ ...reg, note: v })}
+          placeholder="ملاحظة (اختياري)"
+          accessibilityLabel="ملاحظة"
+        />
+        {permission?.granted && <CameraView ref={shotCamera} style={styles.photo} />}
+        <Button
+          title={photos.product ? 'صورة المنتج ✔ (أعد الالتقاط)' : 'التقاط صورة المنتج'}
+          onPress={() => {
+            capture('product').catch((e: Error) => setMessage(e.message));
+          }}
+        />
+        <Button
+          title={photos.barcode ? 'صورة الباركود ✔ (أعد الالتقاط)' : 'التقاط صورة الباركود'}
+          onPress={() => {
+            capture('barcode').catch((e: Error) => setMessage(e.message));
+          }}
+        />
+        <Button
+          title={sending ? 'جارٍ الإرسال…' : 'إرسال للمراجعة'}
+          disabled={sending}
+          onPress={() => {
+            sendUnknown().catch((e: Error) => setMessage(e.message));
+          }}
+        />
+        <Text>{message}</Text>
+        <Button title="رجوع" onPress={() => setRegistering(false)} />
+      </SafeAreaView>
+    );
+
   if (showQueue)
     return (
       <SafeAreaView style={styles.page}>
@@ -371,6 +471,15 @@ export const App = () => {
         <Button title="السماح بالكاميرا" onPress={() => void requestPermission()} />
       )}
       <Text>{message}</Text>
+      {lastUnknown && (
+        <Button
+          title={`سجّل ${lastUnknown} كمادة جديدة`}
+          onPress={() => {
+            setMessage('');
+            setRegistering(true);
+          }}
+        />
+      )}
       <Button
         title={`مزامنة (${queue.length})`}
         onPress={() => {
@@ -417,5 +526,6 @@ const styles = StyleSheet.create({
   center: { flex: 1, textAlign: 'center', marginTop: 80 },
   input: { borderWidth: 1, borderRadius: 6, padding: 10 },
   camera: { height: 300 },
+  photo: { height: 220 },
   row: { paddingVertical: 6, gap: 4 },
 });

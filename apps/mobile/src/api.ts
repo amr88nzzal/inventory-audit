@@ -14,7 +14,7 @@ export interface SessionStore {
 }
 export type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string },
+  init: { method: string; headers: Record<string, string>; body?: unknown },
 ) => Promise<{ status: number; json: () => Promise<unknown> }>;
 
 export class ApiError extends Error {
@@ -48,12 +48,18 @@ export const createApiClient = (deps: {
   const raw = async (
     method: string,
     path: string,
-    opts: { body?: unknown; auth?: boolean; headers?: Record<string, string> } = {},
+    opts: {
+      body?: unknown;
+      binary?: { content: unknown; type: string };
+      auth?: boolean;
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<{ status: number; body: Envelope }> => {
     const headers: Record<string, string> = {
       'X-Client': 'mobile',
       Accept: 'application/json',
       ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(opts.binary ? { 'Content-Type': opts.binary.type } : {}),
       ...opts.headers,
     };
     if (opts.auth && session) headers['Authorization'] = `Bearer ${session.accessToken}`;
@@ -62,7 +68,11 @@ export const createApiClient = (deps: {
       res = await deps.fetch(`${deps.baseUrl}/api/v1${path}`, {
         method,
         headers,
-        ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+        ...(opts.binary
+          ? { body: opts.binary.content }
+          : opts.body !== undefined
+            ? { body: JSON.stringify(opts.body) }
+            : {}),
       });
     } catch {
       throw new ApiError(null, 'NETWORK', 'Network request failed');
@@ -114,7 +124,11 @@ export const createApiClient = (deps: {
   const request = async <T>(
     method: string,
     path: string,
-    opts: { body?: unknown; headers?: Record<string, string> } = {},
+    opts: {
+      body?: unknown;
+      binary?: { content: unknown; type: string };
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<T> => {
     session ??= await deps.store.load();
     let r = await raw(method, path, { ...opts, auth: true });
@@ -157,6 +171,9 @@ export const createApiClient = (deps: {
     },
     isSignedIn: async () => (session ??= await deps.store.load()) !== null,
     get: <T>(path: string) => request<T>('GET', path),
+    // رفع ملف خام (صورة) بنوعه. Upload a raw file (an image) with its type.
+    upload: <T>(path: string, content: unknown, type: string) =>
+      request<T>('POST', path, { binary: { content, type } }),
     post: <T>(path: string, body: unknown, headers?: Record<string, string>) =>
       request<T>('POST', path, { body, ...(headers ? { headers } : {}) }),
   };
