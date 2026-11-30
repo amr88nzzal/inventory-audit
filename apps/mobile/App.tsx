@@ -2,7 +2,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createScanFilter } from '@inventory/shared';
 import type { QueuedOp } from '@inventory/shared';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
@@ -29,6 +28,7 @@ import { lookupFeedback } from './src/scan';
 import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
 import { describeQueue } from './src/queue-view';
 import { submitUnknownItem } from './src/register-unknown';
+import { makeUuid } from './src/uuid';
 import type { Photo } from './src/register-unknown';
 import { addToQueue, discardFailedOp, loadQueue, retryFailedOps, runQueue } from './src/sync';
 
@@ -48,6 +48,13 @@ const store = {
     else await SecureStore.deleteItemAsync(SESSION_KEY);
   },
 };
+
+// ExpoCrypto يُحمَّل عند أول استعمال فقط، فغيابه في Expo Go لا يُسقط التطبيق. ExpoCrypto loads on first use only, so its absence in Expo Go cannot crash the app.
+const newId = makeUuid({
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  native: () => (require('expo-crypto') as { randomUUID: () => string }).randomUUID(),
+  web: () => globalThis.crypto.randomUUID(),
+});
 
 const HAPTIC_TYPE = {
   success: Haptics.NotificationFeedbackType.Success,
@@ -171,7 +178,7 @@ export const App = () => {
       await addToQueue(
         AsyncStorage,
         buildScanOp({
-          id: Crypto.randomUUID(),
+          id: newId(),
           taskId: task.id,
           barcode,
           quantity,
