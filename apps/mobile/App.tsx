@@ -27,6 +27,8 @@ import type { MyRecount } from './src/recounts';
 import { lookupFeedback } from './src/scan';
 import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
 import { describeQueue } from './src/queue-view';
+import { buildVoidEvent, describeMyCounts, loadMyCounts, voidMyCount } from './src/my-counts';
+import type { MyCount } from './src/my-counts';
 import { submitUnknownItem } from './src/register-unknown';
 import { makeUuid } from './src/uuid';
 import type { Photo } from './src/register-unknown';
@@ -99,6 +101,10 @@ export const App = () => {
   const [recounts, setRecounts] = useState<MyRecount[]>([]);
   // كلمة مرور مؤقتة: شاشة تغيير إجبارية قبل أي عمل. Temporary password: a forced change screen before any work.
   const [showQueue, setShowQueue] = useState(false);
+  const [showMine, setShowMine] = useState(false);
+  const [mine, setMine] = useState<MyCount[]>([]);
+  // العدّة المطلوب تأكيد إبطالها (خطوة تأكيد ثانية). The count awaiting void confirmation (a second step).
+  const [confirmVoid, setConfirmVoid] = useState<string | null>(null);
   const [mustChange, setMustChange] = useState(false);
   // تسجيل مادة غير معرّفة: آخر باركود مجهول، ونموذج التسجيل وصورتاه. Registering an unknown item: the last unknown barcode, the form and its photos.
   const [lastUnknown, setLastUnknown] = useState<string | null>(null);
@@ -146,6 +152,22 @@ export const App = () => {
     const list = await loadMyRecounts(api, task.id);
     setRecounts(list);
     setMessage(list.length ? `مطلوب إعادة عدّ ${list.length} صنف` : 'لا إعادة عدّ مطلوبة منك');
+  };
+
+  const loadMine = async (): Promise<void> => {
+    if (!task) return;
+    setMine(await loadMyCounts(api, task.id));
+  };
+  const doVoid = async (id: string): Promise<void> => {
+    if (!task) return;
+    const err = await voidMyCount(
+      api,
+      task.id,
+      buildVoidEvent(id, newId, () => new Date()),
+    );
+    setConfirmVoid(null);
+    setMessage(err ?? 'أُبطلت العدّة');
+    await loadMine().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
   };
 
   const sync = async (): Promise<void> => {
@@ -388,6 +410,50 @@ export const App = () => {
       </SafeAreaView>
     );
 
+  if (showMine)
+    return (
+      <SafeAreaView style={styles.page}>
+        <Text>{`عدّاتي: ${mine.length}`}</Text>
+        <FlatList
+          data={describeMyCounts(mine)}
+          keyExtractor={(r) => r.id}
+          ListEmptyComponent={<Text>لا عدّات لك في هذه المهمة</Text>}
+          renderItem={({ item: r }) => (
+            <View style={styles.row}>
+              <Text>
+                {r.itemName ?? r.barcode} × {r.quantity}
+                {r.unitName ? ` ${r.unitName}` : ''}
+                {r.voided ? ' · مُبطَلة' : ''}
+              </Text>
+              {r.canVoid && confirmVoid !== r.id && (
+                <Button title="إبطال" onPress={() => setConfirmVoid(r.id)} />
+              )}
+              {r.canVoid && confirmVoid === r.id && (
+                <>
+                  <Text>تأكيد إبطال هذه العدّة؟</Text>
+                  <Button
+                    title="نعم، أبطل"
+                    onPress={() => {
+                      void doVoid(r.id);
+                    }}
+                  />
+                  <Button title="تراجع" onPress={() => setConfirmVoid(null)} />
+                </>
+              )}
+            </View>
+          )}
+        />
+        <Text>{message}</Text>
+        <Button
+          title="رجوع"
+          onPress={() => {
+            setConfirmVoid(null);
+            setShowMine(false);
+          }}
+        />
+      </SafeAreaView>
+    );
+
   if (showQueue)
     return (
       <SafeAreaView style={styles.page}>
@@ -494,6 +560,14 @@ export const App = () => {
         }}
       />
       <Button title={`الطابور (${queue.length})`} onPress={() => setShowQueue(true)} />
+      <Button
+        title="عدّاتي"
+        onPress={() => {
+          setMessage('');
+          setShowMine(true);
+          loadMine().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
+        }}
+      />
       <Button
         title="إعادة العدّ المطلوبة"
         onPress={() => {
