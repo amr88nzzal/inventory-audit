@@ -24,6 +24,7 @@ import { ItemDetailPage } from './features/items/ItemDetailPage';
 import { ItemsImportPage } from './features/items/ItemsImportPage';
 import { ItemsPage } from './features/items/ItemsPage';
 import { parseItemSearch } from './features/items/types';
+import { TaskCountPage } from './features/tasks/TaskCountPage';
 import { TaskResultsPage, parseResultsSearch } from './features/tasks/TaskResultsPage';
 import { TaskScansPage, parseScansSearch } from './features/tasks/TaskScansPage';
 import { TaskBalancesPage, parseBalancesSearch } from './features/tasks/TaskBalancesPage';
@@ -231,6 +232,15 @@ const taskScans = createRoute({
   },
 });
 
+const taskCount = createRoute({
+  getParentRoute: () => authed,
+  path: '/tasks/$id/count',
+  component: function TaskCount() {
+    const { id } = useParams({ from: '/authed/tasks/$id/count' });
+    return <TaskCountPage id={id} />;
+  },
+});
+
 const taskResults = createRoute({
   getParentRoute: () => authed,
   path: '/tasks/$id/results',
@@ -271,6 +281,7 @@ export const routeTree = root.addChildren([
     taskDetail,
     taskBalances,
     taskScans,
+    taskCount,
     taskResults,
   ]),
   notFound,

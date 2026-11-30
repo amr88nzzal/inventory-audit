@@ -250,7 +250,8 @@
     "backToTask": "Back to the task",
     "balancesLink": "Balance snapshot",
     "scansLink": "Scan log",
-    "resultsLink": "Results and variances"
+    "resultsLink": "Results and variances",
+    "countLink": "Count from the browser"
   },
   "balances": {
     "intro": "Upload a CSV of barcode and quantity (in the base unit). An upload replaces the previous snapshot entirely, and it freezes when the task starts.",
@@ -425,5 +426,24 @@
     "scopeWidenImpact": "{{name}} will be able to see and work on every warehouse of the company, having been restricted. Continue?",
     "scopeWidenConfirm": "Remove restriction",
     "scopeRestricted": "Your own scope is restricted; only grant warehouses inside it."
+  },
+  "count": {
+    "title": "Count from the browser",
+    "back": "Back to the task",
+    "barcode": "Barcode",
+    "barcodeHint": "Scan with a USB reader or type, then Enter",
+    "quantity": "Quantity",
+    "add": "Add",
+    "recent": "Counted in this session",
+    "none": "Nothing counted yet",
+    "state": "Status",
+    "saved": "Saved",
+    "unknown": "Saved (unknown barcode)",
+    "duplicate": "Already saved",
+    "toLog": "Scan log (to void)",
+    "notRunning": "The task is not running; counting is unavailable.",
+    "errBarcode": "Enter a barcode (no spaces).",
+    "errQuantity": "Quantity must be a positive number.",
+    "errGeneric": "Could not save the count, try again."
   }
 }
