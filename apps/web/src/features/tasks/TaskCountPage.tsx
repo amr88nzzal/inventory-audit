@@ -9,6 +9,7 @@ import {
   Text,
   TextInput,
   Title,
+  VisuallyHidden,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -17,6 +18,8 @@ import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { errorKey } from '../../api/errors';
+import { usePermission } from '../../auth/AuthProvider';
+import { RegisterUnknownModal } from '../pending-items/RegisterUnknownModal';
 import { parseScansSearch } from './TaskScansPage';
 import type { Task } from './types';
 
@@ -52,6 +55,9 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
+  const canRegister = usePermission('inventory.pending_item.create');
+  const [registering, setRegistering] = useState<string | null>(null);
+  const [registered, setRegistered] = useState<string | null>(null);
   const barcodeRef = useRef<HTMLInputElement>(null);
   // معرّف الحدث المعلّق بعد فشل شبكة. The id of an event left pending by a network failure.
   const pending = useRef<{ key: string; id: string } | null>(null);
@@ -171,6 +177,19 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           </Button>
         </Group>
       </form>
+      {registered && (
+        <Alert color="green">{t('pending.registered', { barcode: registered })}</Alert>
+      )}
+      {registering && (
+        <RegisterUnknownModal
+          barcode={registering}
+          onClose={() => setRegistering(null)}
+          onDone={() => {
+            setRegistered(registering);
+            setRegistering(null);
+          }}
+        />
+      )}
       {error && (
         <Alert color="red" role="alert">
           {t(error)}
@@ -188,6 +207,9 @@ export const TaskCountPage = ({ id }: { id: string }) => {
               <Table.Th>{t('count.barcode')}</Table.Th>
               <Table.Th>{t('count.quantity')}</Table.Th>
               <Table.Th>{t('count.state')}</Table.Th>
+              <Table.Th>
+                <VisuallyHidden>{t('count.actions')}</VisuallyHidden>
+              </Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -201,6 +223,13 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                     : e.unknownItem
                       ? t('count.unknown')
                       : t('count.saved')}
+                </Table.Td>
+                <Table.Td>
+                  {e.unknownItem && canRegister && (
+                    <Button size="xs" variant="light" onClick={() => setRegistering(e.barcode)}>
+                      {t('pending.register')}
+                    </Button>
+                  )}
                 </Table.Td>
               </Table.Tr>
             ))}
