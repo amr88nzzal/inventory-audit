@@ -18,4 +18,5 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   { to: '/tasks', labelKey: 'nav.tasks', permission: 'inventory.task.read' },
   { to: '/users', labelKey: 'nav.users', permission: 'identity.user.read' },
+  { to: '/roles', labelKey: 'nav.roles', permission: 'identity.role.read' },
 ];

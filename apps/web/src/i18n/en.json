@@ -67,7 +67,8 @@
     "items": "Items",
     "tasks": "Count tasks",
     "users": "Users",
-    "pendingItems": "Unknown items"
+    "pendingItems": "Unknown items",
+    "roles": "Roles"
   },
   "entity": {
     "code": "Code",
@@ -501,5 +502,131 @@
     "invalidForm": "Check the name and price (positive numbers).",
     "needUpload": "You need the photo-upload permission to attach photos.",
     "choosePhoto": "Choose a photo"
+  },
+  "perm": {
+    "module": {
+      "identity": "Identity & access",
+      "inventory": "Inventory"
+    },
+    "resource": {
+      "role": "Roles",
+      "user": "Users",
+      "warehouse": "Warehouses",
+      "item": "Items",
+      "task": "Audit tasks",
+      "file": "Photos & files",
+      "pending_item": "Unknown items"
+    },
+    "action": {
+      "read": "View",
+      "create": "Create",
+      "update": "Edit",
+      "delete": "Delete",
+      "reset_password": "Reset password",
+      "assign_role": "Assign roles",
+      "assign_warehouse": "Assign warehouses",
+      "import": "Import",
+      "read_all": "View all tasks",
+      "start": "Start",
+      "cancel": "Cancel",
+      "balances": "Upload theoretical balances",
+      "scan": "Scan & count",
+      "close": "Close",
+      "recount": "Request recount",
+      "upload": "Upload",
+      "review": "Review"
+    },
+    "desc": {
+      "identity": {
+        "role": {
+          "read": "Sees the roles and their permissions.",
+          "create": "Creates new roles.",
+          "update": "Changes a role's name and permissions.",
+          "delete": "Deletes an unused role."
+        },
+        "user": {
+          "read": "Sees the users and their details.",
+          "create": "Adds a user with a temporary password.",
+          "update": "Edits a user and activates or deactivates them.",
+          "reset_password": "Generates a new temporary password for a user.",
+          "assign_role": "Sets a user's roles.",
+          "assign_warehouse": "Sets the warehouses a user works on."
+        }
+      },
+      "inventory": {
+        "warehouse": {
+          "read": "Sees warehouses and their locations.",
+          "create": "Creates warehouses and locations.",
+          "update": "Edits warehouses and locations.",
+          "delete": "Deletes warehouses and locations."
+        },
+        "item": {
+          "read": "Sees items.",
+          "create": "Creates new items.",
+          "update": "Edits items and their alternative barcodes.",
+          "delete": "Deletes items.",
+          "import": "Imports items from a CSV file."
+        },
+        "task": {
+          "read": "Sees the tasks assigned to them.",
+          "read_all": "Sees every task and the variance results (supervisor).",
+          "create": "Creates audit tasks.",
+          "update": "Edits a task before it starts.",
+          "start": "Starts a task.",
+          "cancel": "Cancels a task.",
+          "balances": "Uploads a task's theoretical balances.",
+          "scan": "Scans and counts in tasks assigned to them.",
+          "close": "Closes a task and freezes its results.",
+          "recount": "Requests a recount of items with variances."
+        },
+        "file": {
+          "upload": "Uploads item photos.",
+          "read": "Views uploaded item photos."
+        },
+        "pending_item": {
+          "create": "Registers an unknown item with two photos.",
+          "read": "Sees unknown items.",
+          "review": "Approves, rejects or links an unknown item (approving needs item create; linking needs item edit)."
+        }
+      }
+    }
+  },
+  "roles": {
+    "title": "Roles & permissions",
+    "nav": "Roles",
+    "add": "New role",
+    "create": "Create",
+    "name": "Role name",
+    "description": "Description",
+    "permissions": "Permissions",
+    "users": "Users",
+    "system": "System role",
+    "count": "{{n}} of {{total}}",
+    "empty": "No roles",
+    "back": "Back to roles",
+    "createHint": "The role is created without permissions; you pick them on the next screen.",
+    "invalid": "Check the role name (up to 64 characters).",
+    "systemNote": "System role: holds every permission and cannot be edited or deleted.",
+    "readOnlyNote": "Permissions are read-only; editing them needs the \"Edit roles\" permission.",
+    "selectAll": "Select all",
+    "clearAll": "Clear all",
+    "moduleAll": "All {{module}} permissions",
+    "notHeld": "You do not hold this permission, so you cannot grant it.",
+    "missingRead": "Heads-up: this role grants permissions on \"{{resource}}\" without \"View\"; its holders will not see the screen.",
+    "save": "Save changes",
+    "saved": "Role saved.",
+    "delete": "Delete role",
+    "deleteTitle": "Delete role",
+    "deleteMessage": "The role \"{{name}}\" will be deleted permanently.",
+    "deleteBlocked": "A role assigned to {{n}} users cannot be deleted; remove it from them first.",
+    "saveTitle": "Confirm permission change",
+    "saveImpact": "{{n}} users hold this role: {{added}} permissions are added and {{removed}} removed (effective for them within moments).",
+    "confirmSave": "Confirm and save",
+    "nameTaken": "A role with this name already exists.",
+    "immutable": "System roles cannot be edited or deleted.",
+    "inUse": "The role is assigned to users; remove it from them first.",
+    "versionConflict": "Someone changed this role before you; reload the page and try again.",
+    "escalation": "You cannot grant permissions you do not hold.",
+    "notFound": "Role not found."
   }
 }

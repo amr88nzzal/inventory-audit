@@ -14,6 +14,8 @@ import { useAuth } from './auth/AuthProvider';
 import type { AuthState } from './auth/AuthProvider';
 import { AppLayout } from './layout/AppLayout';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
+import { RoleDetailPage } from './features/roles/RoleDetailPage';
+import { RolesPage } from './features/roles/RolesPage';
 import { UserDetailPage } from './features/users/UserDetailPage';
 import { UsersPage } from './features/users/UsersPage';
 import { parseUserSearch } from './features/users/types';
@@ -128,6 +130,19 @@ const users = createRoute({
         onSearch={(next) => void navigate({ search: (prev) => ({ ...prev, ...next }) })}
       />
     );
+  },
+});
+const roles = createRoute({
+  getParentRoute: () => authed,
+  path: '/roles',
+  component: RolesPage,
+});
+const roleDetail = createRoute({
+  getParentRoute: () => authed,
+  path: '/roles/$id',
+  component: function RoleDetail() {
+    const { id } = useParams({ from: '/authed/roles/$id' });
+    return <RoleDetailPage id={id} />;
   },
 });
 const pendingItems = createRoute({
@@ -290,6 +305,8 @@ export const routeTree = root.addChildren([
     warehouses,
     warehouseDetail,
     users,
+    roles,
+    roleDetail,
     userDetail,
     items,
     itemsImport,
