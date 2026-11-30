@@ -30,6 +30,7 @@ import { describeQueue } from './src/queue-view';
 import { buildVoidEvent, describeMyCounts, loadMyCounts, voidMyCount } from './src/my-counts';
 import type { MyCount } from './src/my-counts';
 import { submitUnknownItem } from './src/register-unknown';
+import { decodeBase64 } from './src/base64';
 import { makeUuid } from './src/uuid';
 import type { Photo } from './src/register-unknown';
 import { addToQueue, discardFailedOp, loadQueue, retryFailedOps, runQueue } from './src/sync';
@@ -51,11 +52,14 @@ const store = {
   },
 };
 
-// ExpoCrypto يُحمَّل عند أول استعمال فقط، فغيابه في Expo Go لا يُسقط التطبيق. ExpoCrypto loads on first use only, so its absence in Expo Go cannot crash the app.
+// لا نحمّل ExpoCrypto إطلاقاً: فشل تحميل الوحدة يُبلَّغ كخطأ فادح في Metro حتى لو التُقط. crypto.randomUUID إن وُجد، وإلا عشوائي محلي.
+// We never load ExpoCrypto: a failed native-module load is reported by Metro as a fatal error even when caught. crypto.randomUUID if present, else a local random fallback.
 const newId = makeUuid({
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  native: () => (require('expo-crypto') as { randomUUID: () => string }).randomUUID(),
-  web: () => globalThis.crypto.randomUUID(),
+  native: () => {
+    const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+    if (!c?.randomUUID) throw new Error('NO_RANDOM_UUID');
+    return c.randomUUID();
+  },
 });
 
 const HAPTIC_TYPE = {
@@ -114,6 +118,7 @@ export const App = () => {
     product: null,
     barcode: null,
   });
+  const photoData = useRef(new Map<string, string>());
   const [sending, setSending] = useState(false);
   const shotCamera = useRef<CameraView>(null);
   const uploaded = useRef(new Map<string, string>());
@@ -326,7 +331,10 @@ export const App = () => {
     );
 
   const capture = async (which: 'product' | 'barcode'): Promise<void> => {
-    const shot = await shotCamera.current?.takePictureAsync({ quality: 0.6 });
+    // base64 يعطينا البايتات الفعلية فنرسلها كما هي (إرسال Blob من المسار أنتج ملفاً مرفوضاً 415 على الجهاز).
+    // base64 gives us the real bytes to send as-is (sending a Blob from the path produced a file rejected with 415 on the device).
+    const shot = await shotCamera.current?.takePictureAsync({ quality: 0.6, base64: true });
+    if (shot?.base64) photoData.current.set(shot.uri, shot.base64);
     if (shot) setPhotos((p) => ({ ...p, [which]: { uri: shot.uri, mime: 'image/jpeg' } }));
   };
   const sendUnknown = async (): Promise<void> => {
@@ -337,6 +345,11 @@ export const App = () => {
         api,
         // الصورة تُقرأ كـ Blob من مسارها المحلي. The photo is read as a Blob from its local path.
         load: async (uri) => {
+          const b64 = photoData.current.get(uri);
+          if (b64) {
+            const bytes = decodeBase64(b64);
+            return { content: bytes, size: bytes.length };
+          }
           const blob = await (await fetch(uri)).blob();
           return { content: blob, size: blob.size };
         },
