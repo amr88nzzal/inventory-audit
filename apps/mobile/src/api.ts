@@ -129,7 +129,11 @@ export const createApiClient = (deps: {
   };
 
   return {
-    login: async (input: { companyCode: string; username: string; password: string }) => {
+    login: async (input: {
+      companyCode: string;
+      username: string;
+      password: string;
+    }): Promise<{ mustChangePassword: boolean }> => {
       const r = await raw('POST', '/auth/login', { body: input });
       if (r.status !== 200)
         throw new ApiError(
@@ -138,6 +142,9 @@ export const createApiClient = (deps: {
           r.body.error?.message ?? 'Sign-in failed',
         );
       await adopt(r.body.data);
+      // كلمة مرور مؤقتة = يلزم تغييرها قبل أي عمل. A temporary password must be changed before any work.
+      const user = r.body.data?.['user'] as { mustChangePassword?: unknown } | undefined;
+      return { mustChangePassword: user?.mustChangePassword === true };
     },
     logout: async () => {
       session ??= await deps.store.load();
