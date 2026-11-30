@@ -25,6 +25,10 @@ import { isPasswordChangeRequired, submitPasswordChange } from './src/password';
 import { findRecount, loadMyRecounts } from './src/recounts';
 import type { MyRecount } from './src/recounts';
 import { lookupFeedback } from './src/scan';
+import { IDLE_OUTCOME, outcomeFor, stepQty } from './src/scan-result';
+import type { ScanOutcome } from './src/scan-result';
+import { colors, toneColor } from './src/theme';
+import { Btn } from './src/ui';
 import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
 import { describeQueue } from './src/queue-view';
 import { buildVoidEvent, describeMyCounts, loadMyCounts, voidMyCount } from './src/my-counts';
@@ -94,6 +98,9 @@ export const App = () => {
     password: '',
   });
   const [message, setMessage] = useState('');
+  // نتيجة آخر مسح بلون كبير. The last scan outcome as a big colour.
+  const [outcome, setOutcome] = useState<ScanOutcome>(IDLE_OUTCOME);
+  const [scanned, setScanned] = useState(0);
   const [queue, setQueue] = useState<readonly QueuedOp[]>([]);
   const [permission, requestPermission] = useCameraPermissions();
   const gate = useRef(createScanFilter());
@@ -190,13 +197,13 @@ export const App = () => {
     if (!gate.current(barcode, Date.now())) return;
     if (!task) {
       feedback('warning');
-      setMessage('اختر مهمة أولاً');
+      setOutcome({ tone: 'warning', title: 'اختر مهمة أولاً', detail: '' });
       return;
     }
     const quantity = parseQuantity(qty);
     if (!quantity) {
       feedback('warning');
-      setMessage('كمية غير صالحة');
+      setOutcome({ tone: 'warning', title: 'كمية غير صالحة', detail: 'صحّح الكمية ثم أعد المسح' });
       return;
     }
     // الحفظ في الطابور أولاً وفي كل حال؛ البحث الفوري للتغذية الراجعة فقط.
@@ -215,22 +222,14 @@ export const App = () => {
       ),
     );
     setQty('1');
-    setMessage(`سُجّل ${barcode} …`);
+    setScanned((n) => n + 1);
+    setOutcome({ tone: 'idle', title: 'جارٍ التسجيل…', detail: barcode });
     const fb = await lookupFeedback(() =>
       api.get<{ name: string }>(`/items/by-barcode/${barcode}`),
     );
-    if (fb.kind === 'found') {
-      feedback('success');
-      const again = findRecount(recounts, barcode);
-      setMessage(`✔ ${fb.name} (${barcode})${again ? ` — إعادة عدّ، الجولة ${again.round}` : ''}`);
-    } else if (fb.kind === 'unknown') {
-      feedback('error');
-      setLastUnknown(barcode);
-      setMessage(`✖ باركود غير معرّف: ${barcode}`);
-    } else {
-      feedback('warning');
-      setMessage(`حُفظ دون اتصال: ${barcode}`);
-    }
+    feedback(fb.kind === 'found' ? 'success' : fb.kind === 'unknown' ? 'error' : 'warning');
+    if (fb.kind === 'unknown') setLastUnknown(barcode);
+    setOutcome(outcomeFor(fb, barcode, findRecount(recounts, barcode)?.round));
   };
 
   if (signedIn === null) return <Text style={styles.center}>…</Text>;
@@ -533,83 +532,127 @@ export const App = () => {
     );
 
   return (
-    <SafeAreaView style={styles.page}>
-      <Text>
-        #{task.taskNo} {task.title}
-      </Text>
-      <TextInput
-        style={styles.input}
-        value={qty}
-        keyboardType="decimal-pad"
-        onChangeText={setQty}
-        placeholder="الكمية"
-        accessibilityLabel="الكمية"
-      />
-      {permission?.granted ? (
-        <CameraView
-          style={styles.camera}
-          barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'code128', 'qr'] }}
-          onBarcodeScanned={(r) => {
-            onScan(r.data).catch((e: Error) => setMessage(`خطأ: ${e.message}`));
-          }}
+    <SafeAreaView style={styles.screen}>
+      <View style={styles.header}>
+        <Text style={styles.taskTitle} numberOfLines={1}>
+          #{task.taskNo} {task.title}
+        </Text>
+        <Text style={styles.stat}>{`ممسوح: ${scanned} · بانتظار الإرسال: ${queue.length}`}</Text>
+      </View>
+      <View style={styles.cameraBox}>
+        {permission?.granted ? (
+          <CameraView
+            style={styles.camera}
+            barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'code128', 'qr'] }}
+            onBarcodeScanned={(r) => {
+              onScan(r.data).catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+            }}
+          />
+        ) : (
+          <View style={styles.cameraOff}>
+            <Btn
+              title="السماح بالكاميرا"
+              variant="primary"
+              onPress={() => void requestPermission()}
+            />
+          </View>
+        )}
+        <View pointerEvents="none" style={styles.frame} />
+      </View>
+      <View
+        style={[styles.outcome, { backgroundColor: toneColor[outcome.tone] }]}
+        accessibilityLiveRegion="polite"
+      >
+        <Text style={styles.outcomeTitle} numberOfLines={2}>
+          {outcome.title}
+        </Text>
+        {outcome.detail ? <Text style={styles.outcomeDetail}>{outcome.detail}</Text> : null}
+      </View>
+      <View style={styles.qtyRow}>
+        <Btn title="−" onPress={() => setQty((q) => stepQty(q, -1))} />
+        <TextInput
+          style={styles.qtyInput}
+          value={qty}
+          keyboardType="decimal-pad"
+          onChangeText={setQty}
+          placeholder="الكمية"
+          accessibilityLabel="الكمية"
         />
-      ) : (
-        <Button title="السماح بالكاميرا" onPress={() => void requestPermission()} />
-      )}
-      <Text>{message}</Text>
-      {lastUnknown && (
-        <Button
+        <Btn title="+" onPress={() => setQty((q) => stepQty(q, 1))} />
+      </View>
+      {lastUnknown && outcome.tone === 'error' && (
+        <Btn
           title={`سجّل ${lastUnknown} كمادة جديدة`}
+          variant="primary"
           onPress={() => {
             setMessage('');
             setRegistering(true);
           }}
         />
       )}
-      <Button
-        title={`مزامنة (${queue.length})`}
-        onPress={() => {
-          sync().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
-        }}
-      />
-      <Button title={`الطابور (${queue.length})`} onPress={() => setShowQueue(true)} />
-      <Button
-        title="عدّاتي"
-        onPress={() => {
-          setMessage('');
-          setShowMine(true);
-          loadMine().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
-        }}
-      />
-      <Button
-        title="إعادة العدّ المطلوبة"
-        onPress={() => {
-          loadRecounts().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
-        }}
-      />
-      {recounts.map((r) => (
-        <Text key={r.itemId}>
-          {r.name} ({r.barcode}) · الجولة {r.round}
-        </Text>
-      ))}
-      <Button
-        title="تغيير المهمة"
-        onPress={() => {
-          setTask(null);
-          void AsyncStorage.removeItem(TASK_KEY);
-          loadTasks().catch((e: Error) => setMessage(e.message));
-        }}
-      />
-      <Button
-        title="خروج"
-        onPress={() => {
-          void api.logout().then(() => {
+      {message ? <Text style={styles.status}>{message}</Text> : null}
+      {recounts.length > 0 && (
+        <View style={styles.recounts}>
+          <Text style={styles.recountsTitle}>{`إعادة العدّ المطلوبة (${recounts.length})`}</Text>
+          {recounts.map((r) => (
+            <Text key={r.itemId} style={styles.recountRow}>
+              {r.name} ({r.barcode}) · الجولة {r.round}
+            </Text>
+          ))}
+        </View>
+      )}
+      <View style={styles.row2}>
+        <Btn
+          flex
+          title={`مزامنة (${queue.length})`}
+          onPress={() => {
+            sync().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+          }}
+        />
+        <Btn flex title="الطابور" onPress={() => setShowQueue(true)} />
+      </View>
+      <View style={styles.row2}>
+        <Btn
+          flex
+          title="عدّاتي"
+          onPress={() => {
+            setMessage('');
+            setShowMine(true);
+            loadMine().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
+          }}
+        />
+        <Btn
+          flex
+          title="إعادة العدّ"
+          onPress={() => {
+            loadRecounts().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
+          }}
+        />
+      </View>
+      <View style={styles.row2}>
+        <Btn
+          flex
+          variant="ghost"
+          title="تغيير المهمة"
+          onPress={() => {
             setTask(null);
             void AsyncStorage.removeItem(TASK_KEY);
-            setSignedIn(false);
-          });
-        }}
-      />
+            loadTasks().catch((e: Error) => setMessage(e.message));
+          }}
+        />
+        <Btn
+          flex
+          variant="ghost"
+          title="خروج"
+          onPress={() => {
+            void api.logout().then(() => {
+              setTask(null);
+              void AsyncStorage.removeItem(TASK_KEY);
+              setSignedIn(false);
+            });
+          }}
+        />
+      </View>
       <StatusBar style="auto" />
     </SafeAreaView>
   );
@@ -622,4 +665,40 @@ const styles = StyleSheet.create({
   camera: { height: 300 },
   photo: { height: 220 },
   row: { paddingVertical: 6, gap: 4 },
+  screen: { flex: 1, padding: 12, gap: 10, backgroundColor: colors.page },
+  header: { gap: 2 },
+  taskTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
+  stat: { fontSize: 14, color: colors.muted },
+  cameraBox: { height: 260, borderRadius: 16, overflow: 'hidden', backgroundColor: '#000' },
+  cameraOff: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
+  frame: {
+    position: 'absolute',
+    top: '20%',
+    bottom: '20%',
+    start: '10%',
+    end: '10%',
+    borderWidth: 3,
+    borderColor: '#ffffffcc',
+    borderRadius: 14,
+  },
+  outcome: { borderRadius: 16, padding: 14, minHeight: 84, justifyContent: 'center', gap: 2 },
+  outcomeTitle: { fontSize: 24, fontWeight: '800', color: '#ffffff' },
+  outcomeDetail: { fontSize: 16, color: '#ffffff' },
+  qtyRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  qtyInput: {
+    flex: 1,
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    textAlign: 'center',
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  status: { color: colors.muted },
+  recounts: { backgroundColor: colors.surface, borderRadius: 12, padding: 10, gap: 4 },
+  recountsTitle: { fontWeight: '700', color: colors.text },
+  recountRow: { color: colors.text },
+  row2: { flexDirection: 'row', gap: 8 },
 });

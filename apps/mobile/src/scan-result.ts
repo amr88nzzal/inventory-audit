@@ -1,0 +1,44 @@
+import type { LookupFeedback } from './scan';
+import { parseQuantity } from './scan-events';
+
+// نتيجة المسح الظاهرة بلون كبير: أخضر نجاح، أحمر غير معرّف، برتقالي تحذير/دون اتصال، رمادي انتظار. دالة نقية فتُختبر.
+// The scan outcome shown as a big colour: green success, red unknown, orange warning/offline, grey idle. A pure function, so it is tested.
+export type Tone = 'idle' | 'success' | 'error' | 'warning';
+export interface ScanOutcome {
+  tone: Tone;
+  title: string;
+  detail: string;
+}
+
+export const IDLE_OUTCOME: ScanOutcome = {
+  tone: 'idle',
+  title: 'جاهز للمسح',
+  detail: 'وجّه الكاميرا نحو الباركود',
+};
+
+export const outcomeFor = (
+  fb: LookupFeedback,
+  barcode: string,
+  recountRound?: number,
+): ScanOutcome => {
+  if (fb.kind === 'found')
+    return {
+      tone: 'success',
+      title: fb.name,
+      detail:
+        recountRound === undefined
+          ? `سُجّل · ${barcode}`
+          : `سُجّل · ${barcode} · إعادة عدّ، الجولة ${recountRound}`,
+    };
+  if (fb.kind === 'unknown') return { tone: 'error', title: 'باركود غير معرّف', detail: barcode };
+  return { tone: 'warning', title: 'حُفظ دون اتصال', detail: barcode };
+};
+
+// زر + و−: خطوة بعدد صحيح، لا ينزل عن 1، ويحافظ على الكسور (حتى 3 منازل) ويقبل الأرقام العربية.
+// The + / − stepper: whole steps, never below 1, keeps fractions (up to 3 decimals) and accepts Arabic digits.
+export const stepQty = (current: string, delta: 1 | -1): string => {
+  const parsed = parseQuantity(current);
+  const base = parsed === null ? 1 : Number(parsed);
+  const next = Math.max(1, Math.round((base + delta) * 1000) / 1000);
+  return String(next);
+};
