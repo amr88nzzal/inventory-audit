@@ -7,8 +7,6 @@ import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button,
-  FlatList,
   I18nManager,
   SafeAreaView,
   ScrollView,
@@ -38,7 +36,7 @@ import {
 } from './src/recent-scans';
 import type { RecentScan } from './src/recent-scans';
 import { colors, toneColor } from './src/theme';
-import { Btn } from './src/ui';
+import { Btn, Card, Field, Notice, Screen } from './src/ui';
 import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
 import { describeQueue } from './src/queue-view';
 import { buildVoidEvent, describeMyCounts, loadMyCounts, voidMyCount } from './src/my-counts';
@@ -284,30 +282,28 @@ export const App = () => {
 
   if (!signedIn)
     return (
-      <SafeAreaView style={styles.page}>
-        <TextInput
-          style={styles.input}
+      <Screen title="جرد المخزون" subtitle="سجّل الدخول للمتابعة">
+        <Field
+          label="رمز الشركة"
           value={form.companyCode}
           autoCapitalize="none"
           onChangeText={(v) => setForm({ ...form, companyCode: v })}
-          placeholder="رمز الشركة"
         />
-        <TextInput
-          style={styles.input}
+        <Field
+          label="اسم المستخدم"
           value={form.username}
           autoCapitalize="none"
           onChangeText={(v) => setForm({ ...form, username: v })}
-          placeholder="اسم المستخدم"
         />
-        <TextInput
-          style={styles.input}
+        <Field
+          label="كلمة المرور"
           value={form.password}
           secureTextEntry
           onChangeText={(v) => setForm({ ...form, password: v })}
-          placeholder="كلمة المرور"
         />
-        <Button
+        <Btn
           title="دخول"
+          variant="primary"
           onPress={() => {
             api
               .login(form)
@@ -319,41 +315,35 @@ export const App = () => {
               .catch((e: Error) => setMessage(e.message));
           }}
         />
-        <Text>{message}</Text>
+        <Notice tone="error" text={message} />
         <StatusBar style="auto" />
-      </SafeAreaView>
+      </Screen>
     );
 
   if (mustChange)
     return (
-      <SafeAreaView style={styles.page}>
-        <Text>كلمة المرور مؤقتة، اختر كلمة جديدة للمتابعة</Text>
-        <TextInput
-          style={styles.input}
+      <Screen title="تغيير كلمة المرور" subtitle="كلمة المرور مؤقتة، اختر كلمة جديدة للمتابعة">
+        <Field
+          label="كلمة المرور الحالية"
           value={pw.currentPassword}
           secureTextEntry
           onChangeText={(v) => setPw({ ...pw, currentPassword: v })}
-          placeholder="كلمة المرور الحالية"
-          accessibilityLabel="كلمة المرور الحالية"
         />
-        <TextInput
-          style={styles.input}
+        <Field
+          label="كلمة المرور الجديدة"
           value={pw.newPassword}
           secureTextEntry
           onChangeText={(v) => setPw({ ...pw, newPassword: v })}
-          placeholder="كلمة المرور الجديدة"
-          accessibilityLabel="كلمة المرور الجديدة"
         />
-        <TextInput
-          style={styles.input}
+        <Field
+          label="تأكيد كلمة المرور الجديدة"
           value={pw.confirm}
           secureTextEntry
           onChangeText={(v) => setPw({ ...pw, confirm: v })}
-          placeholder="تأكيد كلمة المرور الجديدة"
-          accessibilityLabel="تأكيد كلمة المرور الجديدة"
         />
-        <Button
+        <Btn
           title="تغيير كلمة المرور"
+          variant="primary"
           onPress={() => {
             void submitPasswordChange(api, pw).then((err) => {
               if (err) return setMessage(err);
@@ -364,8 +354,9 @@ export const App = () => {
             });
           }}
         />
-        <Button
+        <Btn
           title="خروج"
+          variant="ghost"
           onPress={() => {
             void api.logout().then(() => {
               setMustChange(false);
@@ -373,8 +364,8 @@ export const App = () => {
             });
           }}
         />
-        <Text>{message}</Text>
-      </SafeAreaView>
+        <Notice tone="error" text={message} />
+      </Screen>
     );
 
   const capture = async (which: 'product' | 'barcode'): Promise<void> => {
@@ -421,147 +412,138 @@ export const App = () => {
 
   if (registering && lastUnknown)
     return (
-      <SafeAreaView style={styles.page}>
-        <Text>{`تسجيل مادة غير معرّفة: ${lastUnknown}`}</Text>
-        <TextInput
-          style={styles.input}
-          value={reg.name}
-          onChangeText={(v) => setReg({ ...reg, name: v })}
-          placeholder="الاسم"
-          accessibilityLabel="الاسم"
-        />
-        <TextInput
-          style={styles.input}
+      <Screen title="تسجيل مادة جديدة" subtitle={`الباركود: ${lastUnknown}`}>
+        <Field label="الاسم" value={reg.name} onChangeText={(v) => setReg({ ...reg, name: v })} />
+        <Field
+          label="السعر (اختياري)"
           value={reg.price}
           keyboardType="decimal-pad"
           onChangeText={(v) => setReg({ ...reg, price: v })}
-          placeholder="السعر (اختياري)"
-          accessibilityLabel="السعر"
         />
-        <TextInput
-          style={styles.input}
+        <Field
+          label="ملاحظة (اختياري)"
           value={reg.note}
           onChangeText={(v) => setReg({ ...reg, note: v })}
-          placeholder="ملاحظة (اختياري)"
-          accessibilityLabel="ملاحظة"
         />
         {permission?.granted && <CameraView ref={shotCamera} style={styles.photo} />}
-        <Button
+        <Btn
           title={photos.product ? 'صورة المنتج ✔ (أعد الالتقاط)' : 'التقاط صورة المنتج'}
           onPress={() => {
             capture('product').catch((e: Error) => setMessage(e.message));
           }}
         />
-        <Button
+        <Btn
           title={photos.barcode ? 'صورة الباركود ✔ (أعد الالتقاط)' : 'التقاط صورة الباركود'}
           onPress={() => {
             capture('barcode').catch((e: Error) => setMessage(e.message));
           }}
         />
-        <Button
+        <Btn
           title={sending ? 'جارٍ الإرسال…' : 'إرسال للمراجعة'}
+          variant="primary"
           disabled={sending}
           onPress={() => {
             sendUnknown().catch((e: Error) => setMessage(e.message));
           }}
         />
-        <Text>{message}</Text>
-        <Button title="رجوع" onPress={() => setRegistering(false)} />
-      </SafeAreaView>
+        <Notice tone="error" text={message} />
+        <Btn title="رجوع" variant="ghost" onPress={() => setRegistering(false)} />
+      </Screen>
     );
 
   if (showMine)
     return (
-      <SafeAreaView style={styles.page}>
-        <Text>{`عدّاتي: ${mine.length}`}</Text>
-        <FlatList
-          data={describeMyCounts(mine)}
-          keyExtractor={(r) => r.id}
-          ListEmptyComponent={<Text>لا عدّات لك في هذه المهمة</Text>}
-          renderItem={({ item: r }) => (
-            <View style={styles.row}>
-              <Text>
-                {r.itemName ?? r.barcode} × {r.quantity}
-                {r.unitName ? ` ${r.unitName}` : ''}
-                {r.voided ? ' · مُبطَلة' : ''}
-              </Text>
-              {r.canVoid && confirmVoid !== r.id && (
-                <Button title="إبطال" onPress={() => setConfirmVoid(r.id)} />
-              )}
-              {r.canVoid && confirmVoid === r.id && (
-                <>
-                  <Text>تأكيد إبطال هذه العدّة؟</Text>
-                  <Button
+      <Screen title="عدّاتي" subtitle={`${mine.length} عدّة في هذه المهمة`}>
+        {mine.length === 0 && <Notice text="لا عدّات لك في هذه المهمة" />}
+        {describeMyCounts(mine).map((r) => (
+          <Card key={r.id}>
+            <Text style={[styles.itemName, r.voided ? styles.struck : null]}>
+              {r.itemName ?? r.barcode}
+            </Text>
+            <Text style={styles.itemSub}>
+              {`× ${r.quantity}${r.unitName ? ` ${r.unitName}` : ''}${r.voided ? ' · مُبطَلة' : ''}`}
+            </Text>
+            {r.canVoid && confirmVoid !== r.id && (
+              <Btn title="إبطال" onPress={() => setConfirmVoid(r.id)} />
+            )}
+            {r.canVoid && confirmVoid === r.id && (
+              <>
+                <Notice tone="warning" text="تأكيد إبطال هذه العدّة؟" />
+                <View style={styles.row2}>
+                  <Btn
+                    flex
                     title="نعم، أبطل"
+                    variant="danger"
                     onPress={() => {
                       void doVoid(r.id);
                     }}
                   />
-                  <Button title="تراجع" onPress={() => setConfirmVoid(null)} />
-                </>
-              )}
-            </View>
-          )}
-        />
-        <Text>{message}</Text>
-        <Button
+                  <Btn flex title="تراجع" onPress={() => setConfirmVoid(null)} />
+                </View>
+              </>
+            )}
+          </Card>
+        ))}
+        <Notice text={message} />
+        <Btn
           title="رجوع"
+          variant="ghost"
           onPress={() => {
             setConfirmVoid(null);
             setShowMine(false);
           }}
         />
-      </SafeAreaView>
+      </Screen>
     );
 
   if (showQueue)
     return (
-      <SafeAreaView style={styles.page}>
-        <Text>{`الطابور: ${queue.length} عملية`}</Text>
-        <FlatList
-          data={describeQueue(queue)}
-          keyExtractor={(r) => r.id}
-          ListEmptyComponent={<Text>لا عمليات معلّقة</Text>}
-          renderItem={({ item: r }) => (
-            <View style={styles.row}>
-              <Text>
-                {r.barcode} × {r.quantity} · {r.state === 'failed' ? 'فشل' : 'بانتظار الإرسال'}
-                {r.reason ? ` (${r.reason})` : ''}
-              </Text>
-              {r.state === 'failed' && (
-                <Button
-                  title="تجاهل"
-                  onPress={() => {
-                    void discardFailedOp(AsyncStorage, r.id).then(setQueue);
-                  }}
-                />
-              )}
-            </View>
-          )}
-        />
-        <Button
-          title="مزامنة"
-          onPress={() => {
-            sync().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
-          }}
-        />
-        <Button
-          title="إعادة محاولة الفاشل"
-          onPress={() => {
-            void retryFailedOps(AsyncStorage, Date.now()).then(setQueue);
-          }}
-        />
-        <Text>{message}</Text>
-        <Button title="رجوع" onPress={() => setShowQueue(false)} />
-      </SafeAreaView>
+      <Screen title="الطابور" subtitle={`${queue.length} عملية`}>
+        {queue.length === 0 && <Notice text="لا عمليات معلّقة" />}
+        {describeQueue(queue).map((r) => (
+          <Card key={r.id}>
+            <Text style={styles.itemName}>{`${r.barcode} × ${r.quantity}`}</Text>
+            <Notice
+              tone={r.state === 'failed' ? 'error' : 'warning'}
+              text={`${r.state === 'failed' ? 'فشل' : 'بانتظار الإرسال'}${r.reason ? ` (${r.reason})` : ''}`}
+            />
+            {r.state === 'failed' && (
+              <Btn
+                title="تجاهل"
+                onPress={() => {
+                  void discardFailedOp(AsyncStorage, r.id).then(setQueue);
+                }}
+              />
+            )}
+          </Card>
+        ))}
+        <View style={styles.row2}>
+          <Btn
+            flex
+            title="مزامنة"
+            variant="primary"
+            onPress={() => {
+              sync().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+            }}
+          />
+          <Btn
+            flex
+            title="إعادة محاولة الفاشل"
+            onPress={() => {
+              void retryFailedOps(AsyncStorage, Date.now()).then(setQueue);
+            }}
+          />
+        </View>
+        <Notice text={message} />
+        <Btn title="رجوع" variant="ghost" onPress={() => setShowQueue(false)} />
+      </Screen>
     );
 
   if (!task)
     return (
-      <SafeAreaView style={styles.page}>
-        <Text>اختر مهمة الجرد</Text>
+      <Screen title="اختر مهمة الجرد" subtitle="المهام الجارية المسندة إليك">
         {tasks.map((t) => (
-          <Button
+          <Btn
             key={t.id}
             title={`#${t.taskNo} ${t.title}`}
             onPress={() => {
@@ -569,14 +551,15 @@ export const App = () => {
             }}
           />
         ))}
-        <Button
+        <Btn
           title="تحديث"
+          variant="ghost"
           onPress={() => {
             loadTasks().catch((e: Error) => setMessage(e.message));
           }}
         />
-        <Text>{message}</Text>
-      </SafeAreaView>
+        <Notice text={message} />
+      </Screen>
     );
 
   return (
@@ -758,9 +741,7 @@ export const App = () => {
 };
 
 const styles = StyleSheet.create({
-  page: { flex: 1, padding: 16, gap: 8 },
   center: { flex: 1, textAlign: 'center', marginTop: 80 },
-  input: { borderWidth: 1, borderRadius: 6, padding: 10 },
   camera: { height: 300 },
   photo: { height: 220 },
   row: { paddingVertical: 6, gap: 4 },
@@ -801,6 +782,9 @@ const styles = StyleSheet.create({
   recountRow: { color: colors.text },
   row2: { flexDirection: 'row', gap: 8 },
   scroll: { gap: 10, paddingBottom: 24 },
+  itemName: { fontSize: 17, fontWeight: '700', color: colors.text },
+  itemSub: { fontSize: 15, color: colors.muted },
+  struck: { textDecorationLine: 'line-through', color: colors.muted },
   recents: { backgroundColor: colors.surface, borderRadius: 12, padding: 10, gap: 8 },
   recentRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   recentMain: { flex: 1, gap: 2 },
