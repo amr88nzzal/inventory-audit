@@ -184,6 +184,18 @@ export interface IdempotencyKeysTable {
   created_at: DefaultedTimestamp;
 }
 
+export interface FilesTable {
+  id: string;
+  company_id: string;
+  purpose: string;
+  mime: string;
+  size_bytes: number;
+  sha256: string;
+  content: Buffer;
+  created_at: DefaultedTimestamp;
+  created_by: string;
+}
+
 export interface AuditRecordsTable {
   id: string;
   company_id: string;
@@ -293,6 +305,7 @@ export interface Database {
   audit_recounts: AuditRecountsTable;
   audit_task_unknown: AuditTaskUnknownTable;
   idempotency_keys: IdempotencyKeysTable;
+  files: FilesTable;
   platform_admins: PlatformAdminsTable;
 }
 

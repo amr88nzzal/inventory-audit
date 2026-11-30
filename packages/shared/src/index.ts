@@ -157,3 +157,12 @@ export type {
   TheoreticalLine,
   VarianceStatus,
 } from './variance-report';
+export {
+  detectImageType,
+  FILE_MAX_BYTES,
+  FILE_PURPOSES,
+  fileUploadQuerySchema,
+  IMAGE_MIME_TYPES,
+  imageExtension,
+} from './files';
+export type { FilePurpose, ImageMime } from './files';
