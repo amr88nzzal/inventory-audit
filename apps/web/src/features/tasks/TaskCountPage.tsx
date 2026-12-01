@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Group,
+  Paper,
   Skeleton,
   Stack,
   Table,
@@ -32,6 +33,8 @@ interface ScanResult {
 interface Entry {
   id: string;
   barcode: string;
+  // اسم الصنف إن عُرف (بحث بعد التسجيل، لا يمنعه). The item name if known (a lookup after saving, never blocking it).
+  name: string | null;
   quantity: string;
   status: 'created' | 'duplicate';
   unknownItem: boolean;
@@ -42,7 +45,20 @@ const REJECT_ERRORS: Record<string, string> = {
   INVALID_LOCATION: 'count.errGeneric',
   IDEMPOTENCY_KEY_REUSED: 'count.errGeneric',
 };
-const KEEP = 10;
+// آخر 6 إدخالات تكفي للتأكد دون إطالة الصفحة. The last 6 entries are enough to double-check without a long page.
+const KEEP = 6;
+type Tone = 'success' | 'error' | 'warning';
+interface Outcome {
+  tone: Tone;
+  title: string;
+  detail: string;
+}
+// ألوان الحالة من متغيرات ثيم Mantine (لا ألوان يدوية). Status colours from Mantine theme variables (no hand-written colours).
+const TONE_BG: Record<Tone, string> = {
+  success: 'var(--mantine-color-green-filled)',
+  error: 'var(--mantine-color-red-filled)',
+  warning: 'var(--mantine-color-orange-filled)',
+};
 
 // العدّ من المتصفح: حقل الباركود يستقبل قارئ USB (يكتب ثم Enter) أو الإدخال اليدوي. كل إدخال حدث واحد
 // بمعرّف ثابت عند إعادة المحاولة بعد انقطاع الشبكة، فلا يتكرر العدّ.
@@ -55,6 +71,10 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // تعديل كمية إدخال: معرّفه والنص الجديد. Editing an entry's quantity: its id and the new text.
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
   const canRegister = usePermission('inventory.pending_item.create');
   const [registering, setRegistering] = useState<string | null>(null);
   const [registered, setRegistered] = useState<string | null>(null);
@@ -102,12 +122,31 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         setError(REJECT_ERRORS[res?.code ?? ''] ?? 'count.errGeneric');
         return;
       }
+      const unknownItem = res.unknownItem === true;
+      let name: string | null = null;
+      if (!unknownItem && res.status !== 'duplicate') {
+        // الاسم للتأكد فقط؛ فشل البحث (صلاحية أو شبكة) لا يمسّ العدّ المسجَّل. For confirmation only; a failed lookup never touches the saved count.
+        try {
+          name = (await api.get<{ name: string }>(`/items/by-barcode/${encodeURIComponent(code)}`))
+            .data.name;
+        } catch {
+          name = null;
+        }
+      }
+      setOutcome(
+        res.status === 'duplicate'
+          ? { tone: 'warning', title: code, detail: t('count.resultDuplicate') }
+          : unknownItem
+            ? { tone: 'error', title: t('count.resultUnknown'), detail: code }
+            : { tone: 'success', title: name ?? code, detail: t('count.resultSaved', { qty }) },
+      );
       const entry: Entry = {
         id: res.id,
         barcode: code,
+        name,
         quantity: qty,
         status: res.status === 'duplicate' ? 'duplicate' : 'created',
-        unknownItem: res.unknownItem === true,
+        unknownItem,
       };
       setEntries((prev) => [entry, ...prev].slice(0, KEEP));
       setBarcode('');
@@ -126,6 +165,45 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     } finally {
       setBusy(false);
       barcodeRef.current?.focus();
+    }
+  };
+
+  // تعديل الكمية: السجل للإضافة فقط، فنُبطل الإدخال القديم ونضيف عدّاً جديداً بالكمية الصحيحة في دفعة واحدة.
+  // Quantity edit: the log is append-only, so void the old entry and add a new count with the right quantity in one batch.
+  const saveEdit = async (entry: Entry) => {
+    if (!editing) return;
+    const text = editing.text.trim();
+    const at = new Date().toISOString();
+    const newId = crypto.randomUUID();
+    const parsed = scanEventSchema.safeParse({
+      id: newId,
+      kind: 'count',
+      barcode: entry.barcode,
+      quantity: text,
+      scannedAt: at,
+    });
+    if (!parsed.success || Number(text) === Number(entry.quantity)) {
+      setEditError('count.errQuantity');
+      return;
+    }
+    setEditError(null);
+    try {
+      const r = await api.post<ScanResult[]>(`/tasks/${id}/scans`, {
+        events: [
+          { id: crypto.randomUUID(), kind: 'void', voidsId: entry.id, scannedAt: at },
+          parsed.data,
+        ],
+      });
+      if (r.data.length < 2 || r.data.some((x) => x.status === 'rejected')) {
+        setEditError('count.errEdit');
+        return;
+      }
+      setEntries((prev) =>
+        prev.map((e) => (e.id === entry.id ? { ...e, id: newId, quantity: text } : e)),
+      );
+      setEditing(null);
+    } catch {
+      setEditError('count.errEdit');
     }
   };
 
@@ -177,6 +255,23 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           </Button>
         </Group>
       </form>
+      {outcome && (
+        <Paper
+          role="status"
+          p="md"
+          radius="md"
+          c="white"
+          style={{ background: TONE_BG[outcome.tone] }}
+          data-tone={outcome.tone}
+        >
+          <Text fw={800} size="xl" c="white">
+            {outcome.title}
+          </Text>
+          <Text c="white" dir="auto">
+            {outcome.detail}
+          </Text>
+        </Paper>
+      )}
       {registered && (
         <Alert color="green">{t('pending.registered', { barcode: registered })}</Alert>
       )}
@@ -198,6 +293,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       <Title order={2} size="h4">
         {t('count.recent')}
       </Title>
+      {editError && (
+        <Alert color="red" role="alert">
+          {t(editError)}
+        </Alert>
+      )}
       {entries.length === 0 ? (
         <Text c="dimmed">{t('count.none')}</Text>
       ) : (
@@ -215,8 +315,34 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           <Table.Tbody>
             {entries.map((e) => (
               <Table.Tr key={e.id}>
-                <Table.Td dir="ltr">{e.barcode}</Table.Td>
-                <Table.Td dir="ltr">{e.quantity}</Table.Td>
+                <Table.Td dir="ltr">
+                  {e.name ? (
+                    <>
+                      <Text span fw={600} dir="auto">
+                        {e.name}
+                      </Text>
+                      <Text c="dimmed" size="xs">
+                        {e.barcode}
+                      </Text>
+                    </>
+                  ) : (
+                    e.barcode
+                  )}
+                </Table.Td>
+                <Table.Td dir="ltr">
+                  {editing?.id === e.id ? (
+                    <TextInput
+                      aria-label={t('count.newQuantity')}
+                      value={editing.text}
+                      onChange={(ev) => setEditing({ id: e.id, text: ev.currentTarget.value })}
+                      inputMode="decimal"
+                      w={90}
+                      dir="ltr"
+                    />
+                  ) : (
+                    e.quantity
+                  )}
+                </Table.Td>
                 <Table.Td>
                   {e.status === 'duplicate'
                     ? t('count.duplicate')
@@ -225,6 +351,28 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                       : t('count.saved')}
                 </Table.Td>
                 <Table.Td>
+                  {e.status !== 'duplicate' &&
+                    (editing?.id === e.id ? (
+                      <Group gap="xs" wrap="nowrap">
+                        <Button size="xs" onClick={() => void saveEdit(e)}>
+                          {t('count.saveEdit')}
+                        </Button>
+                        <Button size="xs" variant="subtle" onClick={() => setEditing(null)}>
+                          {t('count.cancelEdit')}
+                        </Button>
+                      </Group>
+                    ) : (
+                      <Button
+                        size="xs"
+                        variant="default"
+                        onClick={() => {
+                          setEditError(null);
+                          setEditing({ id: e.id, text: e.quantity });
+                        }}
+                      >
+                        {t('count.edit')}
+                      </Button>
+                    ))}
                   {e.unknownItem && canRegister && (
                     <Button size="xs" variant="light" onClick={() => setRegistering(e.barcode)}>
                       {t('pending.register')}

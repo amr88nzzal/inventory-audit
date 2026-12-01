@@ -446,7 +446,7 @@
     "barcodeHint": "Scan with a USB reader or type, then Enter",
     "quantity": "Quantity",
     "add": "Add",
-    "recent": "Counted in this session",
+    "recent": "Counted in this session (last 6)",
     "none": "Nothing counted yet",
     "state": "Status",
     "saved": "Saved",
@@ -457,7 +457,15 @@
     "errBarcode": "Enter a barcode (no spaces).",
     "errQuantity": "Quantity must be a positive number.",
     "errGeneric": "Could not save the count, try again.",
-    "actions": "Actions"
+    "actions": "Actions",
+    "resultSaved": "Count saved · quantity {{qty}}",
+    "resultUnknown": "Unknown barcode",
+    "resultDuplicate": "This entry was already saved",
+    "edit": "Edit quantity",
+    "newQuantity": "New quantity",
+    "saveEdit": "Save",
+    "cancelEdit": "Cancel",
+    "errEdit": "Could not edit the quantity, try again."
   },
   "pending": {
     "title": "Unknown items",
