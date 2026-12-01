@@ -16,6 +16,8 @@ export interface RecentScan {
   // اسم الصنف إن عُرف، وإلا null (غير معرّف أو دون اتصال). The item name if known, else null (unknown or offline).
   name: string | null;
   quantity: string;
+  // موقع العدّة إن وُجد، ليبقى عند استبدالها بتعديل الكمية. The count's location, so it survives a quantity-edit replacement.
+  locationId?: string;
 }
 
 // الأحدث أولاً وبحد أقصى. Newest first, capped.
@@ -76,6 +78,7 @@ export const replaceSentCount = async (
     newId: string;
     now: Date;
     voidId: string;
+    locationId?: string;
   },
 ): Promise<string | null> => {
   const at = input.now.toISOString();
@@ -89,6 +92,7 @@ export const replaceSentCount = async (
           barcode: input.barcode,
           quantity: input.quantity,
           scannedAt: at,
+          ...(input.locationId ? { locationId: input.locationId } : {}),
         },
       ],
     });

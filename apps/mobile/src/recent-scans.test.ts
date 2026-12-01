@@ -113,6 +113,18 @@ describe('replaceSentCount', () => {
       ],
     });
   });
+  it('keeps the location of the replaced count, and omits it when there is none', async () => {
+    const post = vi.fn().mockResolvedValue([
+      { id: 'v', status: 'created' },
+      { id: 'new', status: 'created' },
+    ]);
+    await replaceSentCount({ post }, { ...input, locationId: 'loc1' });
+    const withLoc = (post.mock.calls[0]![1] as { events: Record<string, unknown>[] }).events[1]!;
+    expect(withLoc['locationId']).toBe('loc1');
+    await replaceSentCount({ post }, input);
+    const without = (post.mock.calls[1]![1] as { events: Record<string, unknown>[] }).events[1]!;
+    expect(without).not.toHaveProperty('locationId');
+  });
   it('a duplicate is success; a rejection of either event is an error message', async () => {
     const dup = vi.fn().mockResolvedValue([
       { id: 'v', status: 'duplicate' },
