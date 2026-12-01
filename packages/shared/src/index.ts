@@ -127,6 +127,7 @@ export {
 export type { OfflineQueue, QueuedOp, ScanFilterOptions } from './offline-queue';
 export {
   RESULT_FILTERS,
+  itemSearchQuerySchema,
   closeTaskSchema,
   idempotencyKeySchema,
   recountRequestSchema,

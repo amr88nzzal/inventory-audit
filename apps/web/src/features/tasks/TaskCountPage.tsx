@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Group,
+  Modal,
   Paper,
   Select,
   SegmentedControl,
@@ -144,6 +145,25 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [unitId, setUnitId] = useState<string>('');
   const [deleting, setDeleting] = useState<string | null>(null);
   const audio = useRef<AudioContext | null>(null);
+  // بحث يدوي عن صنف حين يتعذر قراءة الباركود. Manual item search for when the barcode cannot be read.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  useEffect(() => {
+    const h = setTimeout(() => setSearchTerm(searchText.trim()), 250);
+    return () => clearTimeout(h);
+  }, [searchText]);
+  const hits = useQuery({
+    queryKey: ['count-search', id, searchTerm],
+    enabled: searchOpen && searchTerm.length >= 2,
+    queryFn: async () =>
+      (
+        await api.get<
+          { id: string; barcode: string; sku: string | null; name: string; baseUnit: string }[]
+        >(`/tasks/${id}/item-search?q=${encodeURIComponent(searchTerm)}`)
+      ).data,
+    retry: false,
+  });
   // معرّف الحدث المعلّق بعد فشل شبكة. The id of an event left pending by a network failure.
   const pending = useRef<{ key: string; id: string } | null>(null);
 
@@ -246,6 +266,23 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       setCard(null);
       return null;
     }
+  };
+  // اختيار صنف من البحث: تظهر بطاقته ثم تُؤكَّد الكمية قبل الحفظ في الوضعين.
+  // Picking an item from the search: its card shows, then the quantity is confirmed before saving, in both modes.
+  const pickHit = async (barcodeOfHit: string) => {
+    setSearchOpen(false);
+    setSearchText('');
+    setBarcode(barcodeOfHit);
+    setError(null);
+    const info = await lookup(barcodeOfHit);
+    if (info?.restricted) {
+      setError('scans.errRecount');
+      beep('error');
+      return;
+    }
+    if (info?.found) setArmed(barcodeOfHit);
+    qtyRef.current?.focus();
+    qtyRef.current?.select();
   };
   const chosenUnit = card?.item?.units.find((u) => u.id === unitId) ?? null;
 
@@ -595,6 +632,16 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           <Button type="submit" loading={busy} disabled={!running}>
             {t('count.add')}
           </Button>
+          <Button
+            variant="default"
+            disabled={!running}
+            onClick={() => {
+              setSearchText('');
+              setSearchOpen(true);
+            }}
+          >
+            {t('count.manualSearch')}
+          </Button>
         </Group>
       </form>
       {card && (
@@ -652,6 +699,52 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           </Text>
         </Paper>
       )}
+      <Modal
+        opened={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        title={t('count.manualSearch')}
+        size="lg"
+      >
+        <Stack>
+          <TextInput
+            data-autofocus
+            label={t('count.searchLabel')}
+            description={t('count.searchHint')}
+            value={searchText}
+            onChange={(e) => setSearchText(e.currentTarget.value)}
+            autoComplete="off"
+          />
+          {searchTerm.length >= 2 && hits.isPending && <Skeleton height={60} />}
+          {hits.isError && <Alert color="red">{t('count.errGeneric')}</Alert>}
+          {hits.data && hits.data.length === 0 && <Text c="dimmed">{t('count.searchEmpty')}</Text>}
+          {hits.data && hits.data.length > 0 && (
+            <Stack
+              gap="xs"
+              component="ul"
+              aria-label={t('count.searchResults')}
+              style={{ listStyle: 'none', margin: 0, padding: 0 }}
+            >
+              {hits.data.map((h) => (
+                <li key={h.id}>
+                  <Button
+                    fullWidth
+                    variant="default"
+                    justify="space-between"
+                    onClick={() => void pickHit(h.barcode)}
+                  >
+                    <Text span dir="auto" fw={600}>
+                      {h.name}
+                    </Text>
+                    <Text span size="xs" c="dimmed" dir="ltr">
+                      {[h.sku, h.barcode].filter(Boolean).join(' · ')}
+                    </Text>
+                  </Button>
+                </li>
+              ))}
+            </Stack>
+          )}
+        </Stack>
+      </Modal>
       {registered && (
         <Alert color="green">{t('pending.registered', { barcode: registered })}</Alert>
       )}

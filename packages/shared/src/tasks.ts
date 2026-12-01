@@ -86,6 +86,9 @@ export const taskResultsQuerySchema = paginationSchema.extend({
   q: z.string().trim().max(100).optional(),
   tolerancePct: z.string().regex(DECIMAL_PATTERN).default('0'),
 });
+// بحث يدوي عن صنف في شاشة العدّ (باركود تالف). Manual item search on the count screen (damaged barcode).
+export const itemSearchQuerySchema = z.object({ q: z.string().trim().max(100).default('') });
+
 export type TaskResultsQuery = z.infer<typeof taskResultsQuerySchema>;
 
 // الإغلاق: النسخة للقفل المتفائل، وتأكيد صريح إن بقيت أصناف معلَّمة. Close: the version for optimistic locking, and an explicit acknowledgement when flagged items remain.

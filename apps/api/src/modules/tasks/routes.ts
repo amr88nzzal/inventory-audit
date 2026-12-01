@@ -3,6 +3,7 @@ import {
   IMPORT_MAX_BYTES,
   ImportFileError,
   assignableUsersQuerySchema,
+  itemSearchQuerySchema,
   createTaskSchema,
   paginationSchema,
   scanBatchSchema,
@@ -25,7 +26,7 @@ import { listBalances, uploadBalances } from './balances';
 import { closeTask } from './close';
 import { listRecounts, myRecounts, requestRecounts } from './recounts';
 import { exportResults, taskResults, unknownBarcodes } from './results';
-import { lookupBarcode } from './lookup';
+import { lookupBarcode, searchItemsForCount } from './lookup';
 import { listScans, submitScans } from './scans';
 import { taskSummary } from './summary';
 import {
@@ -160,6 +161,19 @@ export const createTaskRouter = (
         String(req.params['barcode']),
       );
       res.json({ data, meta: {} });
+    },
+  );
+
+  // بحث يدوي عن صنف (باركود تالف). Manual item search (damaged barcode).
+  router.get(
+    '/tasks/:id/item-search',
+    requirePermission('inventory.task.scan'),
+    async (req, res) => {
+      const q = parseInput(itemSearchQuerySchema, req.query);
+      res.json({
+        data: await searchItemsForCount(deps, actorOf(req), idParam(req), q.q),
+        meta: {},
+      });
     },
   );
 

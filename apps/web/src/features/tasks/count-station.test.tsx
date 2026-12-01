@@ -435,3 +435,61 @@ describe('count station: delete, shortcuts, sound', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe('count station: manual item search', () => {
+  const HIT = { id: 'i1', barcode: '629', sku: 'SKU-1', name: 'حليب', baseUnit: 'حبة' };
+  const open = async (extra: Record<string, Handler> = {}) => {
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created()]),
+      ...extra,
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'بحث يدوي عن صنف' }));
+    return { server, u };
+  };
+
+  it('searches by text, picks a hit, shows the card and saves with the hit barcode', async () => {
+    const { server, u } = await open({
+      'GET /tasks/t1/item-search?q=%D8%AD%D9%84': () => ok([HIT]),
+    });
+    await u.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await u.click(screen.getByText('بتأكيد الكمية'));
+    await u.click(screen.getByRole('button', { name: 'بحث يدوي عن صنف' }));
+    await u.type(await screen.findByLabelText(/اسم الصنف أو رمزه/), 'حل');
+    await u.click(await screen.findByRole('button', { name: /حليب/ }));
+    // وضع التأكيد: البطاقة ثم تأكيد الكمية. Confirm mode: card first, then the quantity.
+    expect(await screen.findByRole('group', { name: 'بطاقة الصنف' })).toHaveTextContent('حليب');
+    const qty = screen.getByLabelText('الكمية');
+    await waitFor(() => expect(qty).toHaveFocus());
+    expect(scans(server)).toHaveLength(0);
+    await u.clear(qty);
+    await u.type(qty, '4{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+    expect(events(scans(server)[0]!)[0]).toMatchObject({ barcode: '629', quantity: '4' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('does not query for fewer than two characters and shows the empty state', async () => {
+    const { server, u } = await open({ 'GET /tasks/t1/item-search?q=%D8%B3%D8%B3': () => ok([]) });
+    const box = await screen.findByLabelText(/اسم الصنف أو رمزه/);
+    await u.type(box, 'س');
+    await new Promise((r) => setTimeout(r, 400));
+    expect(server.calls.filter((c) => c.key.includes('item-search'))).toHaveLength(0);
+    await u.type(box, 'س');
+    expect(await screen.findByText('لا أصناف مطابقة')).toBeInTheDocument();
+  });
+
+  it('a recounted item picked from the search is refused with the recount message', async () => {
+    const { server, u } = await open({
+      'GET /tasks/t1/item-search?q=%D8%AD%D9%84': () => ok([HIT]),
+      'GET /tasks/t1/lookup/629': () => ok(info({ restricted: true })),
+    });
+    await u.type(await screen.findByLabelText(/اسم الصنف أو رمزه/), 'حل');
+    await u.click(await screen.findByRole('button', { name: /حليب/ }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    expect(scans(server)).toHaveLength(0);
+  });
+});
