@@ -604,6 +604,62 @@ describe('count station: camera scanning', () => {
     expect(scans(server)).toHaveLength(1);
   });
 
+  describe('continuous mode', () => {
+    const codes = (seq: string[]) => {
+      let i = 0;
+      vi.stubGlobal(
+        'BarcodeDetector',
+        class {
+          detect = () => Promise.resolve([{ rawValue: seq[Math.min(i++, seq.length - 1)]! }]);
+        },
+      );
+    };
+    const start = async (seq: string[]) => {
+      withCamera(stream);
+      codes(seq);
+      const server = session({
+        'GET /tasks/t1/lookup/629': () => ok(info()),
+        'GET /tasks/t1/lookup/630': () => ok(info({ barcode: '630' })),
+        'POST /tasks/t1/scans': () => ok([created()]),
+      });
+      await renderApp('/tasks/t1/count');
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'مسح بالكاميرا' }));
+      return { server, u };
+    };
+
+    it('keeps the window open and saves different codes one after another', async () => {
+      // يجب تشغيل المفتاح قبل بدء الكاميرا؛ نفتح ثم نفعّل (يعيد رسم الماسح بالخاصية الجديدة).
+      const { server, u } = await start(['629', '629', '629', '629', '630']);
+      await u.click(await screen.findByRole('switch', { name: /مسح متتابع/ }));
+      await waitFor(() => expect(scans(server).length).toBeGreaterThanOrEqual(2), {
+        timeout: 5000,
+      });
+      const sent = scans(server).map((c) => events(c)[0]!.barcode);
+      expect(sent).toEqual(['629', '630']);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    }, 10000);
+
+    it('does not repeat the same code that stays in front of the camera', async () => {
+      const { server, u } = await start(['629']);
+      await u.click(await screen.findByRole('switch', { name: /مسح متتابع/ }));
+      await waitFor(() => expect(scans(server)).toHaveLength(1), { timeout: 3000 });
+      await new Promise((r) => setTimeout(r, 1200));
+      expect(scans(server)).toHaveLength(1);
+    }, 10000);
+
+    it('is not offered in confirm mode', async () => {
+      withCamera(stream);
+      session();
+      await renderApp('/tasks/t1/count');
+      const u = userEvent.setup();
+      await u.click(await screen.findByText('بتأكيد الكمية'));
+      await u.click(screen.getByRole('button', { name: 'مسح بالكاميرا' }));
+      await screen.findByText('وجّه الكاميرا إلى الباركود');
+      expect(screen.queryByRole('switch', { name: /مسح متتابع/ })).not.toBeInTheDocument();
+    });
+  });
+
   it('a denied permission shows a clear message and nothing is saved', async () => {
     withCamera(() => Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })));
     const server = session();
