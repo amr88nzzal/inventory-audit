@@ -9,26 +9,47 @@ interface Detector {
 }
 type DetectorCtor = new (opts?: { formats?: string[] }) => Detector;
 
+const MIN_GAP_MS = 800;
+const SAME_CODE_MS = 2000;
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'];
 
 // قراءة الباركود بكاميرا الجهاز: BarcodeDetector الأصلي إن وُجد وإلا مكتبة zxing (تُحمَّل عند الحاجة فقط).
 // Reads barcodes with the device camera: native BarcodeDetector when present, otherwise zxing (loaded only on demand).
-export const CameraScanner = ({ onDetect }: { onDetect: (code: string) => void }) => {
+export const CameraScanner = ({
+  onDetect,
+  continuous = false,
+}: {
+  onDetect: (code: string) => void;
+  // يبقى المسح شغّالاً بعد كل قراءة. Keep scanning after each read.
+  continuous?: boolean;
+}) => {
   const { t } = useTranslation();
   const video = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<Status>('starting');
   // مرجع للدالة كي لا تعيد الكاميرا التشغيل مع كل رسم. A ref so the camera does not restart on every render.
   const cb = useRef(onDetect);
   cb.current = onDetect;
+  const cont = useRef(continuous);
+  cont.current = continuous;
 
   useEffect(() => {
     let stopped = false;
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setInterval> | null = null;
     let stopZxing: (() => void) | null = null;
+    let last = { code: '', at: 0 };
     const done = (code: string) => {
       if (stopped || !code) return;
-      stopped = true;
+      const at = Date.now();
+      if (cont.current) {
+        // فاصل أدنى بين قراءتين، ولا يُعاد الرمز نفسه قبل ثانيتين: الكاميرا ترى الباركود عشرات المرات وهو أمامها.
+        // A minimum gap between reads, and the same code is not repeated within 2 s: the camera sees a barcode dozens of times while it stays in front.
+        if (at - last.at < MIN_GAP_MS || (code === last.code && at - last.at < SAME_CODE_MS))
+          return;
+        last = { code, at };
+      } else {
+        stopped = true;
+      }
       cb.current(code);
     };
     const run = async () => {

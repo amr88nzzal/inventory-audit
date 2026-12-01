@@ -157,6 +157,10 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const audio = useRef<AudioContext | null>(null);
   // بحث يدوي عن صنف حين يتعذر قراءة الباركود. Manual item search for when the barcode cannot be read.
   const [cameraOpen, setCameraOpen] = useState(false);
+  // مسح متتابع بالكاميرا: للوضع السريع فقط لأن وضع التأكيد يحتاج إدخال الكمية. Continuous camera scanning: quick mode only, since confirm mode needs the quantity typed.
+  const [continuousCam, setContinuousCam] = useState(
+    () => readPref('inventory.count.camContinuous', 'off') === 'on',
+  );
   const [scanned, setScanned] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -741,13 +745,40 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         size="lg"
       >
         {cameraOpen && (
-          <CameraScanner
-            onDetect={(code) => {
-              setCameraOpen(false);
-              setBarcode(code);
-              setScanned(code);
-            }}
-          />
+          <Stack>
+            {mode === 'quick' && (
+              <Switch
+                label={t('count.camera.continuous')}
+                description={t('count.camera.continuousHint')}
+                checked={continuousCam}
+                onChange={(e) => {
+                  setContinuousCam(e.currentTarget.checked);
+                  writePref(
+                    'inventory.count.camContinuous',
+                    e.currentTarget.checked ? 'on' : 'off',
+                  );
+                }}
+              />
+            )}
+            <CameraScanner
+              continuous={mode === 'quick' && continuousCam}
+              onDetect={(code) => {
+                if (!(mode === 'quick' && continuousCam)) setCameraOpen(false);
+                setBarcode(code);
+                setScanned(code);
+              }}
+            />
+            {mode === 'quick' && continuousCam && (
+              <Text role="status" fw={600} dir="auto">
+                {outcome ? `${outcome.title} · ${outcome.detail}` : t('count.camera.aim')}
+              </Text>
+            )}
+            {mode === 'quick' && continuousCam && (
+              <Text size="sm" c="dimmed">
+                {t('count.sessionEntries', { count: stats.entries })}
+              </Text>
+            )}
+          </Stack>
         )}
       </Modal>
       <Modal
