@@ -196,7 +196,16 @@ describe('count from the browser', () => {
 });
 
 describe('count screen: result card and recent entries', () => {
-  const ITEM = { 'GET /items/by-barcode/6290001': () => ok({ name: 'حليب كامل الدسم' }) };
+  const ITEM = {
+    'GET /tasks/t1/lookup/6290001': () =>
+      ok({
+        barcode: '6290001',
+        found: true,
+        item: { id: 'i1', name: 'حليب كامل الدسم', sku: null, baseUnit: 'حبة', units: [] },
+        mine: { entries: 0, baseQuantity: '0' },
+        restricted: false,
+      }),
+  };
 
   it('shows a green result card with the item name after a saved count', async () => {
     session(SCAN, TASK, { ...ITEM, 'POST /tasks/t1/scans': () => ok([created('e1')]) });

@@ -1,0 +1,437 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { axe } from 'vitest-axe';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fail, fakeServer, ok, renderApp, user } from '../../test/helpers';
+import type { Handler } from '../../test/helpers';
+
+const TASK = {
+  id: 't1',
+  taskNo: 7,
+  title: 'جرد',
+  warehouseId: 'w',
+  warehouseName: 'الرئيسي',
+  status: 'in_progress',
+  startsAt: null,
+  blindCount: false,
+  aggregateLocations: true,
+  tolerancePct: null,
+  notes: null,
+  closingNote: null,
+  startedAt: null,
+  closedAt: null,
+  cancelledAt: null,
+  balancesCount: 0,
+  balancesUploadedAt: null,
+  assignees: [{ userId: 'u1', displayName: 'أنا' }],
+  version: 3,
+  createdAt: '2026-01-01T00:00:00Z',
+};
+const U_CARTON = '00000000-0000-7000-8000-0000000000c1';
+const info = (over: Record<string, unknown> = {}) => ({
+  barcode: '629',
+  found: true,
+  item: {
+    id: 'i1',
+    name: 'حليب',
+    sku: 'SKU-1',
+    baseUnit: 'حبة',
+    units: [{ id: U_CARTON, name: 'كرتون', factor: '12.000000' }],
+  },
+  mine: { entries: 0, baseQuantity: '0' },
+  restricted: false,
+  ...over,
+});
+const created = (id = 'e1', unknownItem = false) => ({ id, status: 'created', unknownItem });
+const session = (extra: Record<string, Handler> = {}) =>
+  fakeServer({
+    'POST /auth/refresh': () => ok({ accessToken: 'tok' }),
+    'GET /auth/me': () => ok(user()),
+    'GET /permissions/mine': () =>
+      ok({ permissions: ['inventory.task.read', 'inventory.task.scan'] }),
+    'GET /tasks/t1': () => ok(TASK),
+    ...extra,
+  });
+const scans = (server: ReturnType<typeof session>) =>
+  server.calls.filter((c) => c.key === 'POST /tasks/t1/scans');
+const events = (c: { body: unknown }) => (c.body as { events: Record<string, unknown>[] }).events;
+
+const tones: number[] = [];
+beforeEach(() => {
+  tones.length = 0;
+  localStorage.clear();
+  class FakeAudio {
+    currentTime = 0;
+    destination = {};
+    createOscillator() {
+      const o = {
+        frequency: { value: 0 },
+        connect: () => undefined,
+        start: () => undefined,
+        stop: () => undefined,
+      };
+      return new Proxy(o, {
+        set(t, k, v) {
+          if (k === 'frequency') return true;
+          return Reflect.set(t, k, v);
+        },
+        get(t, k) {
+          if (k === 'frequency')
+            return new Proxy({}, { set: (_x, _y, v) => (tones.push(v as number), true) });
+          return Reflect.get(t, k);
+        },
+      });
+    }
+    createGain() {
+      return { gain: { value: 0 }, connect: () => undefined };
+    }
+  }
+  vi.stubGlobal('AudioContext', FakeAudio);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('count station: item card, units, modes', () => {
+  it('quick mode: looks the barcode up, shows the item card and saves at once', async () => {
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created()]),
+    });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    const card = await screen.findByRole('group', { name: 'بطاقة الصنف' });
+    expect(card).toHaveTextContent('حليب');
+    expect(card).toHaveTextContent('SKU-1');
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+    // ما عدّه المستخدم يتحدّث بعد الحفظ. What the user counted updates after saving.
+    expect(await screen.findByText('عددتَ منه: 1 حبة')).toBeInTheDocument();
+  });
+
+  it('confirm mode: the scan only shows the card; Enter on the quantity saves', async () => {
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info({ mine: { entries: 2, baseQuantity: '5' } })),
+      'POST /tasks/t1/scans': () => ok([created()]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByText('بتأكيد الكمية'));
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    expect(await screen.findByText('عددتَ منه: 5 حبة')).toBeInTheDocument();
+    expect(scans(server)).toHaveLength(0);
+    const qty = screen.getByLabelText('الكمية');
+    expect(qty).toHaveFocus();
+    await u.clear(qty);
+    await u.type(qty, '8{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+    expect(events(scans(server)[0]!)[0]).toMatchObject({ barcode: '629', quantity: '8' });
+    expect(await screen.findByText('عددتَ منه: 13 حبة')).toBeInTheDocument();
+  });
+
+  it('confirm mode: scanning the same barcode again asks for the quantity again', async () => {
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created()]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByText('بتأكيد الكمية'));
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    await u.type(screen.getByLabelText('الكمية'), '{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    await waitFor(() => expect(screen.getByLabelText('الكمية')).toHaveFocus());
+    expect(scans(server)).toHaveLength(1);
+  });
+
+  it('remembers the chosen mode and the sound switch', async () => {
+    session({ 'GET /tasks/t1/lookup/629': () => ok(info()) });
+    const first = await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByText('بتأكيد الكمية'));
+    await u.click(screen.getByRole('switch', { name: 'صوت النتيجة' }));
+    expect(localStorage.getItem('inventory.count.mode')).toBe('confirm');
+    expect(localStorage.getItem('inventory.count.sound')).toBe('0');
+    first.unmount();
+    session({});
+    await renderApp('/tasks/t1/count');
+    expect(await screen.findByRole('radio', { name: 'بتأكيد الكمية' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'صوت النتيجة' })).not.toBeChecked();
+  });
+
+  it('a unit choice sends unitId, shows the base equivalent and is kept on the entry', async () => {
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created('e1')]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    const bc = await screen.findByLabelText('الباركود');
+    await u.click(await screen.findByText('بتأكيد الكمية'));
+    await u.type(bc, '629{Enter}');
+    await u.click(await screen.findByRole('combobox', { name: 'الوحدة' }));
+    await u.click(
+      (await screen.findAllByRole('option', { name: 'كرتون (×12)', hidden: true }))[0]!,
+    );
+    const qty = screen.getByLabelText('الكمية');
+    await u.clear(qty);
+    await u.type(qty, '2');
+    expect(screen.getByText('2 كرتون = 24 حبة')).toBeInTheDocument();
+    await u.type(qty, '{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+    expect(events(scans(server)[0]!)[0]).toMatchObject({ quantity: '2', unitId: U_CARTON });
+    expect(await screen.findByText('عددتَ منه: 24 حبة')).toBeInTheDocument();
+    expect(screen.getAllByText('2 كرتون').length).toBeGreaterThan(0);
+  });
+
+  it('editing a unit entry keeps its unit, and the item card refreshes after an edit or delete', async () => {
+    let lookups = 0;
+    let posts = 0;
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => {
+        lookups++;
+        return ok(info());
+      },
+      'POST /tasks/t1/scans': () => {
+        posts++;
+        return ok(
+          posts === 1
+            ? [created('e1')]
+            : posts === 2
+              ? [created('v1'), created('e2')]
+              : [created('v2')],
+        );
+      },
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByText('بتأكيد الكمية'));
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    await u.click(await screen.findByRole('combobox', { name: 'الوحدة' }));
+    await u.click(
+      (await screen.findAllByRole('option', { name: 'كرتون (×12)', hidden: true }))[0]!,
+    );
+    await u.type(screen.getByLabelText('الكمية'), '{Enter}');
+    await screen.findByText('سُجّل');
+    const before = lookups;
+    await u.click(screen.getByRole('button', { name: 'تعديل الكمية' }));
+    const f = screen.getByLabelText('الكمية الجديدة');
+    await u.clear(f);
+    await u.type(f, '3');
+    await u.click(screen.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(scans(server)).toHaveLength(2));
+    expect(events(scans(server)[1]!)[1]).toMatchObject({ quantity: '3', unitId: U_CARTON });
+    await waitFor(() => expect(lookups).toBe(before + 1));
+    await u.click(screen.getByRole('button', { name: 'حذف' }));
+    await u.click(screen.getByRole('button', { name: 'تأكيد الحذف' }));
+    await waitFor(() => expect(lookups).toBe(before + 2));
+  });
+
+  it('Esc also clears the item card, and a new item resets the unit to the base unit', async () => {
+    session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'GET /tasks/t1/lookup/630': () =>
+        ok(
+          info({
+            barcode: '630',
+            item: {
+              id: 'i2',
+              name: 'سكر',
+              sku: null,
+              baseUnit: 'كيس',
+              units: [
+                { id: '00000000-0000-7000-8000-0000000000c2', name: 'شوال', factor: '50.000000' },
+              ],
+            },
+          }),
+        ),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByText('بتأكيد الكمية'));
+    const bc = screen.getByLabelText('الباركود');
+    await u.type(bc, '629{Enter}');
+    await u.click(await screen.findByRole('combobox', { name: 'الوحدة' }));
+    await u.click(
+      (await screen.findAllByRole('option', { name: 'كرتون (×12)', hidden: true }))[0]!,
+    );
+    expect(screen.getByRole('combobox', { name: 'الوحدة' })).toHaveValue('كرتون (×12)');
+    await u.type(bc, '{Escape}');
+    expect(screen.queryByRole('group', { name: 'بطاقة الصنف' })).not.toBeInTheDocument();
+    await u.type(bc, '629{Enter}');
+    await screen.findByRole('group', { name: 'بطاقة الصنف' });
+    await u.click(screen.getByRole('combobox', { name: 'الوحدة' }));
+    await u.click(
+      (await screen.findAllByRole('option', { name: 'كرتون (×12)', hidden: true }))[0]!,
+    );
+    await u.keyboard('{F2}');
+    await u.clear(bc);
+    await u.type(bc, '630{Enter}');
+    expect(await screen.findByText('سكر')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'الوحدة' })).toHaveValue('كيس');
+  });
+
+  it('an unknown barcode shows a red card with the barcode, and still saves it', async () => {
+    const server = session({
+      'GET /tasks/t1/lookup/000': () => ok(info({ barcode: '000', found: false, item: null })),
+      'POST /tasks/t1/scans': () => ok([created('e1', true)]),
+    });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '000{Enter}');
+    expect(await screen.findByText(/الباركود 000 غير معرّف/)).toBeInTheDocument();
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+  });
+
+  it('an item under recount by someone else is refused locally with the recount message', async () => {
+    const server = session({ 'GET /tasks/t1/lookup/629': () => ok(info({ restricted: true })) });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(scans(server)).toHaveLength(0);
+    expect(screen.getByLabelText('الباركود')).toHaveValue('629');
+  });
+
+  it('a failed lookup never blocks saving the count', async () => {
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => fail(500, 'INTERNAL'),
+      'POST /tasks/t1/scans': () => ok([created()]),
+    });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+  });
+
+  it('the +/− buttons change the quantity and never go below 1', async () => {
+    session();
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    const qty = await screen.findByLabelText('الكمية');
+    await u.click(screen.getByRole('button', { name: 'زيادة الكمية' }));
+    await u.click(screen.getByRole('button', { name: 'زيادة الكمية' }));
+    expect(qty).toHaveValue('3');
+    for (let i = 0; i < 5; i++) await u.click(screen.getByRole('button', { name: 'إنقاص الكمية' }));
+    expect(qty).toHaveValue('1');
+  });
+});
+
+describe('count station: delete, shortcuts, sound', () => {
+  const saved = (server = session) =>
+    server({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created('e1')]),
+    });
+
+  it('deleting an entry needs a confirmation, sends a void and removes the row', async () => {
+    const server = saved();
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    await screen.findByText('سُجّل');
+    await u.click(screen.getByRole('button', { name: 'حذف' }));
+    expect(scans(server)).toHaveLength(1);
+    await u.click(screen.getByRole('button', { name: 'تأكيد الحذف' }));
+    await waitFor(() => expect(scans(server)).toHaveLength(2));
+    expect(events(scans(server)[1]!)[0]).toMatchObject({ kind: 'void', voidsId: 'e1' });
+    await waitFor(() => expect(screen.queryByText('سُجّل')).not.toBeInTheDocument());
+    expect(screen.getByRole('status')).toHaveTextContent('حُذف الإدخال');
+  });
+
+  it('cancelling the confirmation sends nothing', async () => {
+    const server = saved();
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    await screen.findByText('سُجّل');
+    await u.click(screen.getByRole('button', { name: 'حذف' }));
+    await u.click(screen.getByRole('button', { name: 'إلغاء' }));
+    expect(scans(server)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'حذف' })).toBeInTheDocument();
+  });
+
+  it('a refused delete keeps the row and shows an error', async () => {
+    let n = 0;
+    session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () =>
+        ok(++n === 1 ? [created('e1')] : [{ id: 'v', status: 'rejected', code: 'ALREADY_VOIDED' }]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    await screen.findByText('سُجّل');
+    await u.click(screen.getByRole('button', { name: 'حذف' }));
+    await u.click(screen.getByRole('button', { name: 'تأكيد الحذف' }));
+    expect(await screen.findByText('تعذّر حذف الإدخال، حاول مرة أخرى.')).toBeInTheDocument();
+    expect(screen.getByText('سُجّل')).toBeInTheDocument();
+  });
+
+  it('Ctrl+Z deletes the last entry; Esc clears the field; F2 focuses the quantity', async () => {
+    const server = saved();
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    const bc = await screen.findByLabelText('الباركود');
+    await u.type(bc, '629{Enter}');
+    await screen.findByText('سُجّل');
+    await u.keyboard('{Control>}z{/Control}');
+    await waitFor(() => expect(scans(server)).toHaveLength(2));
+    expect(events(scans(server)[1]!)[0]).toMatchObject({ kind: 'void', voidsId: 'e1' });
+    await u.type(bc, 'abc');
+    await u.keyboard('{Escape}');
+    expect(bc).toHaveValue('');
+    expect(bc).toHaveFocus();
+    await u.keyboard('{F2}');
+    expect(screen.getByLabelText('الكمية')).toHaveFocus();
+  });
+
+  it('Ctrl+Z while a barcode is being typed does not delete anything', async () => {
+    const server = saved();
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    const bc = await screen.findByLabelText('الباركود');
+    await u.type(bc, '629{Enter}');
+    await screen.findByText('سُجّل');
+    await u.type(bc, '77');
+    await u.keyboard('{Control>}z{/Control}');
+    expect(scans(server)).toHaveLength(1);
+  });
+
+  it('plays a different tone for success, unknown and error; none when muted', async () => {
+    let n = 0;
+    session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'GET /tasks/t1/lookup/000': () => ok(info({ barcode: '000', found: false, item: null })),
+      'POST /tasks/t1/scans': () => ok([n++ === 0 ? created('e1') : created('e2', true)]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    const bc = await screen.findByLabelText('الباركود');
+    await u.type(bc, '629{Enter}');
+    await screen.findByText('سُجّل');
+    expect(tones).toEqual([880]);
+    await u.type(bc, '000{Enter}');
+    await screen.findByText('سُجّل (باركود غير معرّف)');
+    expect(tones).toEqual([880, 200]);
+  });
+
+  it('is silent when the sound switch is off', async () => {
+    session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created()]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('switch', { name: 'صوت النتيجة' }));
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    await screen.findByText('سُجّل');
+    expect(tones).toEqual([]);
+  });
+
+  it('has no accessibility violations with the card, units and entries shown', async () => {
+    session({
+      'GET /tasks/t1/lookup/629': () => ok(info({ mine: { entries: 1, baseQuantity: '3' } })),
+      'POST /tasks/t1/scans': () => ok([created()]),
+    });
+    const { container } = await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    await screen.findByText('سُجّل');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

@@ -1,12 +1,16 @@
 import { scanEventSchema } from '@inventory/shared';
 import {
+  ActionIcon,
   Alert,
+  Badge,
   Button,
   Group,
   Paper,
   Select,
+  SegmentedControl,
   Skeleton,
   Stack,
+  Switch,
   Table,
   Text,
   TextInput,
@@ -23,6 +27,7 @@ import { errorKey } from '../../api/errors';
 import { usePermission } from '../../auth/AuthProvider';
 import { RegisterUnknownModal } from '../pending-items/RegisterUnknownModal';
 import { parseScansSearch } from './TaskScansPage';
+import { formatQty, stepQty, toBase } from './count-utils';
 import type { Task } from './types';
 
 interface ScanResult {
@@ -31,9 +36,27 @@ interface ScanResult {
   code?: string;
   unknownItem?: boolean;
 }
+// بطاقة الصنف من بحث الباركود قبل الحفظ. The item card from the pre-save barcode lookup.
+interface Lookup {
+  barcode: string;
+  found: boolean;
+  item: {
+    id: string;
+    name: string;
+    sku: string | null;
+    baseUnit: string;
+    units: { id: string; name: string; factor: string }[];
+  } | null;
+  mine: { entries: number; baseQuantity: string };
+  restricted: boolean;
+}
+type Mode = 'quick' | 'confirm';
 interface Entry {
   id: string;
   barcode: string;
+  // الوحدة المختارة (إن لم تكن الأساس) لتبقى عند تعديل الكمية. The chosen unit (when not the base), kept when the quantity is edited.
+  unitId: string | null;
+  unitName: string | null;
   // موقع الإدخال: للعرض ولإبقائه عند تعديل الكمية. The entry's location: shown, and kept when the quantity is edited.
   locationId: string | null;
   locationCode: string | null;
@@ -46,11 +69,34 @@ interface Entry {
 // رفض الخادم لحدث العدّ بحسب رمزه. The server's refusal of a count event, by code.
 const REJECT_ERRORS: Record<string, string> = {
   RECOUNT_RESTRICTED: 'scans.errRecount',
+  INVALID_UNIT: 'count.errGeneric',
   INVALID_LOCATION: 'count.errGeneric',
   IDEMPOTENCY_KEY_REUSED: 'count.errGeneric',
 };
 // آخر 6 إدخالات تكفي للتأكد دون إطالة الصفحة. The last 6 entries are enough to double-check without a long page.
 const KEEP = 6;
+// تفضيلات المحطة تُحفظ في المتصفح؛ فشل التخزين لا يمنع العمل. Station preferences live in the browser; a storage failure never blocks work.
+const readPref = (key: string, fallback: string): string => {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+const writePref = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* التخزين غير متاح. Storage unavailable. */
+  }
+};
+// صوت النتيجة: نغمة قصيرة لكل حالة بلا ملفات صوت؛ يتجاهل المتصفح الذي لا يدعمها.
+// Result sound: a short tone per outcome with no audio files; silently skipped where unsupported.
+const TONES: Record<Tone, { freq: number[]; ms: number }> = {
+  success: { freq: [880], ms: 110 },
+  warning: { freq: [520, 520], ms: 120 },
+  error: { freq: [200], ms: 320 },
+};
 type Tone = 'success' | 'error' | 'warning';
 interface Outcome {
   tone: Tone;
@@ -85,6 +131,19 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [registering, setRegistering] = useState<string | null>(null);
   const [registered, setRegistered] = useState<string | null>(null);
   const barcodeRef = useRef<HTMLInputElement>(null);
+  const qtyRef = useRef<HTMLInputElement>(null);
+  // وضع المحطة: سريع (كل مسح يُسجَّل فوراً بالكمية الحالية) أو بتأكيد الكمية (مسح ثم كمية ثم Enter).
+  // Station mode: quick (every scan saves at once with the current quantity) or confirm (scan, quantity, Enter).
+  const [mode, setMode] = useState<Mode>(() =>
+    readPref('inventory.count.mode', 'quick') === 'confirm' ? 'confirm' : 'quick',
+  );
+  const [sound, setSound] = useState<boolean>(() => readPref('inventory.count.sound', '1') !== '0');
+  const [card, setCard] = useState<Lookup | null>(null);
+  // الباركود الذي أُكّد بحثه في وضع التأكيد: لا حفظ قبل أن يراه المستخدم. The barcode whose card was shown in confirm mode: no save before the user sees it.
+  const [armed, setArmed] = useState<string | null>(null);
+  const [unitId, setUnitId] = useState<string>('');
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const audio = useRef<AudioContext | null>(null);
   // معرّف الحدث المعلّق بعد فشل شبكة. The id of an event left pending by a network failure.
   const pending = useRef<{ key: string; id: string } | null>(null);
 
@@ -139,6 +198,57 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const locationCodeOf = (lid: string | null) =>
     (locations.data ?? []).find((l) => l.id === lid)?.code ?? null;
 
+  const beep = (tone: Tone) => {
+    if (!sound) return;
+    try {
+      const Ctx =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      audio.current ??= new Ctx();
+      const ctx = audio.current;
+      const { freq, ms } = TONES[tone];
+      freq.forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = f;
+        gain.gain.value = 0.15;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        const at = ctx.currentTime + (i * ms * 1.6) / 1000;
+        osc.start(at);
+        osc.stop(at + ms / 1000);
+      });
+    } catch {
+      /* لا صوت: لا يؤثر على العدّ. No sound: never affects counting. */
+    }
+  };
+  const pickMode = (m: string) => {
+    const next: Mode = m === 'confirm' ? 'confirm' : 'quick';
+    setMode(next);
+    setArmed(null);
+    writePref('inventory.count.mode', next);
+  };
+  const toggleSound = (on: boolean) => {
+    setSound(on);
+    writePref('inventory.count.sound', on ? '1' : '0');
+  };
+  // بحث الباركود؛ الفشل (شبكة أو صلاحية) = لا بطاقة ولا يمنع التسجيل. Barcode lookup; a failure (network/permission) means no card and never blocks saving.
+  const lookup = async (code: string): Promise<Lookup | null> => {
+    try {
+      const info = (await api.get<Lookup>(`/tasks/${id}/lookup/${encodeURIComponent(code)}`)).data;
+      setCard((prev) => {
+        if (prev?.item?.id !== info.item?.id) setUnitId('');
+        return info;
+      });
+      return info;
+    } catch {
+      setCard(null);
+      return null;
+    }
+  };
+  const chosenUnit = card?.item?.units.find((u) => u.id === unitId) ?? null;
+
   const running = task.data?.status === 'in_progress';
   // التركيز الأولي لتجهيز القارئ للمسح الفوري. Initial focus so a scanner can fire at once.
   useEffect(() => {
@@ -150,7 +260,26 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     if (busy) return;
     const code = barcode.trim();
     const qty = quantity.trim();
-    const key = `${code}|${qty}|${locationId ?? ''}`;
+    // الخطوة 1: بطاقة الصنف. في وضع التأكيد يقف عندها حتى يؤكّد المستخدم الكمية.
+    // Step 1: the item card. In confirm mode it stops here until the user confirms the quantity.
+    let info: Lookup | null = card?.barcode === code ? card : null;
+    if (code && /^\S+$/u.test(code) && (mode === 'quick' || armed !== code)) {
+      info = await lookup(code);
+      if (info?.restricted) {
+        setError('scans.errRecount');
+        beep('error');
+        return;
+      }
+      if (mode === 'confirm' && info) {
+        setArmed(code);
+        setError(null);
+        qtyRef.current?.focus();
+        qtyRef.current?.select();
+        return;
+      }
+    }
+    const unitFor = card?.barcode === code ? chosenUnit : null;
+    const key = `${code}|${qty}|${locationId ?? ''}|${unitFor?.id ?? ''}`;
     const eventId = pending.current?.key === key ? pending.current.id : crypto.randomUUID();
     const parsed = scanEventSchema.safeParse({
       id: eventId,
@@ -159,9 +288,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       quantity: qty,
       scannedAt: new Date().toISOString(),
       ...(locationId ? { locationId } : {}),
+      ...(unitFor ? { unitId: unitFor.id } : {}),
     });
     if (!parsed.success) {
       setError(code && /^\S+$/u.test(code) ? 'count.errQuantity' : 'count.errBarcode');
+      beep('error');
       return;
     }
     setBusy(true);
@@ -172,29 +303,44 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       const res = r.data[0];
       if (!res || res.status === 'rejected') {
         setError(REJECT_ERRORS[res?.code ?? ''] ?? 'count.errGeneric');
+        beep('error');
         return;
       }
       const unknownItem = res.unknownItem === true;
-      let name: string | null = null;
-      if (!unknownItem && res.status !== 'duplicate') {
-        // الاسم للتأكد فقط؛ فشل البحث (صلاحية أو شبكة) لا يمسّ العدّ المسجَّل. For confirmation only; a failed lookup never touches the saved count.
-        try {
-          name = (await api.get<{ name: string }>(`/items/by-barcode/${encodeURIComponent(code)}`))
-            .data.name;
-        } catch {
-          name = null;
-        }
-      }
-      setOutcome(
+      // الاسم من بطاقة البحث؛ فشل البحث لا يمسّ العدّ المسجَّل. The name comes from the lookup card; a failed lookup never touches the saved count.
+      const name = !unknownItem && res.status !== 'duplicate' ? (info?.item?.name ?? null) : null;
+      const unitLabel = unitFor ? ` ${unitFor.name}` : info?.item ? ` ${info.item.baseUnit}` : '';
+      const outcomeNext: Outcome =
         res.status === 'duplicate'
           ? { tone: 'warning', title: code, detail: t('count.resultDuplicate') }
           : unknownItem
             ? { tone: 'error', title: t('count.resultUnknown'), detail: code }
-            : { tone: 'success', title: name ?? code, detail: t('count.resultSaved', { qty }) },
-      );
+            : {
+                tone: 'success',
+                title: name ?? code,
+                detail: t('count.resultSaved', { qty: `${formatQty(qty)}${unitLabel}` }),
+              };
+      setOutcome(outcomeNext);
+      beep(outcomeNext.tone);
+      // ما عدّه المستخدم من الصنف بعد هذا الإدخال. What the user has counted of the item including this entry.
+      if (res.status !== 'duplicate' && info?.found)
+        setCard({
+          ...info,
+          mine: {
+            entries: info.mine.entries + 1,
+            baseQuantity: String(
+              Math.round(
+                (Number(info.mine.baseQuantity) + toBase(qty, unitFor?.factor ?? null)) * 1000,
+              ) / 1000,
+            ),
+          },
+        });
+      setArmed(null);
       const entry: Entry = {
         id: res.id,
         barcode: code,
+        unitId: unitFor?.id ?? null,
+        unitName: unitFor?.name ?? null,
         locationId,
         locationCode: locationCodeOf(locationId),
         name,
@@ -216,6 +362,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
             })
           : 'count.errGeneric',
       );
+      beep('error');
     } finally {
       setBusy(false);
       barcodeRef.current?.focus();
@@ -236,6 +383,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       quantity: text,
       scannedAt: at,
       ...(entry.locationId ? { locationId: entry.locationId } : {}),
+      ...(entry.unitId ? { unitId: entry.unitId } : {}),
     });
     if (!parsed.success || Number(text) === Number(entry.quantity)) {
       setEditError('count.errQuantity');
@@ -257,10 +405,77 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         prev.map((e) => (e.id === entry.id ? { ...e, id: newId, quantity: text } : e)),
       );
       setEditing(null);
+      if (card?.barcode === entry.barcode) void lookup(entry.barcode);
     } catch {
       setEditError('count.errEdit');
     }
   };
+
+  // حذف عدّة: إبطال (السجل للإضافة فقط) ثم إزالتها من القائمة وتحديث ما عدّه المستخدم.
+  // Deleting an entry: a void (the log is append-only), then drop it from the list and refresh what the user counted.
+  const voidEntry = async (entry: Entry) => {
+    setDeleting(null);
+    setEditError(null);
+    try {
+      const r = await api.post<ScanResult[]>(`/tasks/${id}/scans`, {
+        events: [
+          {
+            id: crypto.randomUUID(),
+            kind: 'void',
+            voidsId: entry.id,
+            scannedAt: new Date().toISOString(),
+          },
+        ],
+      });
+      if (r.data[0]?.status !== 'created') {
+        setEditError('count.errDelete');
+        beep('error');
+        return;
+      }
+      setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+      setOutcome({
+        tone: 'warning',
+        title: entry.name ?? entry.barcode,
+        detail: t('count.resultDeleted'),
+      });
+      beep('warning');
+      if (card?.barcode === entry.barcode) void lookup(entry.barcode);
+    } catch {
+      setEditError('count.errDelete');
+      beep('error');
+    }
+  };
+  const undoable = entries.find((e) => e.status === 'created');
+
+  // اختصارات: Esc يمسح الإدخال الحالي، F2 للكمية، Ctrl+Z يحذف آخر عدّة (ما لم يكن المستخدم يكتب نصاً).
+  // Shortcuts: Esc clears the current entry, F2 jumps to the quantity, Ctrl+Z deletes the last entry (unless the user is typing text).
+  const keys = useRef<(ev: KeyboardEvent) => void>(() => undefined);
+  keys.current = (ev) => {
+    if (!running) return;
+    if (ev.key === 'Escape') {
+      setBarcode('');
+      setQuantity('1');
+      setCard(null);
+      setArmed(null);
+      setError(null);
+      barcodeRef.current?.focus();
+    } else if (ev.key === 'F2') {
+      ev.preventDefault();
+      qtyRef.current?.focus();
+      qtyRef.current?.select();
+    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+      const el = ev.target as HTMLElement | null;
+      const typing = el instanceof HTMLInputElement && el.value !== '' && el !== barcodeRef.current;
+      if (typing || (el === barcodeRef.current && barcode !== '') || !undoable || busy) return;
+      ev.preventDefault();
+      void voidEntry(undoable);
+    }
+  };
+  useEffect(() => {
+    const fn = (ev: KeyboardEvent) => keys.current(ev);
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }, []);
 
   if (task.isError)
     return (
@@ -284,6 +499,26 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         {`${t('count.title')} — #${k.taskNo} ${k.title}`}
       </Title>
       {!running && <Alert color="orange">{t('count.notRunning')}</Alert>}
+      <Group justify="space-between" align="flex-end">
+        <SegmentedControl
+          aria-label={t('count.mode')}
+          value={mode}
+          onChange={pickMode}
+          disabled={!running}
+          data={[
+            { value: 'quick', label: t('count.modeQuick') },
+            { value: 'confirm', label: t('count.modeConfirm') },
+          ]}
+        />
+        <Switch
+          label={t('count.sound')}
+          checked={sound}
+          onChange={(e) => toggleSound(e.currentTarget.checked)}
+        />
+      </Group>
+      <Text size="sm" c="dimmed">
+        {mode === 'quick' ? t('count.modeQuickHint') : t('count.modeConfirmHint')}
+      </Text>
       {locationOptions.length > 0 && (
         <Select
           label={t('count.location')}
@@ -310,20 +545,96 @@ export const TaskCountPage = ({ id }: { id: string }) => {
             autoComplete="off"
             dir="ltr"
           />
-          <TextInput
-            label={t('count.quantity')}
-            value={quantity}
-            onChange={(e) => setQuantity(e.currentTarget.value)}
-            disabled={!running}
-            inputMode="decimal"
-            w={120}
-            dir="ltr"
-          />
+          <Group gap={4} align="flex-end" wrap="nowrap">
+            <ActionIcon
+              variant="default"
+              size="lg"
+              aria-label={t('count.minus')}
+              disabled={!running}
+              onClick={() => setQuantity((q) => stepQty(q, -1))}
+            >
+              −
+            </ActionIcon>
+            <TextInput
+              ref={qtyRef}
+              label={t('count.quantity')}
+              value={quantity}
+              onChange={(e) => setQuantity(e.currentTarget.value)}
+              disabled={!running}
+              inputMode="decimal"
+              w={110}
+              dir="ltr"
+            />
+            <ActionIcon
+              variant="default"
+              size="lg"
+              aria-label={t('count.plus')}
+              disabled={!running}
+              onClick={() => setQuantity((q) => stepQty(q, 1))}
+            >
+              +
+            </ActionIcon>
+          </Group>
+          {card?.found && card.item && card.item.units.length > 0 && (
+            <Select
+              label={t('count.unit')}
+              w={170}
+              allowDeselect={false}
+              disabled={!running}
+              data={[
+                { value: '', label: card.item.baseUnit },
+                ...card.item.units.map((u) => ({
+                  value: u.id,
+                  label: `${u.name} (×${formatQty(u.factor)})`,
+                })),
+              ]}
+              value={unitId}
+              onChange={(v) => setUnitId(v ?? '')}
+            />
+          )}
           <Button type="submit" loading={busy} disabled={!running}>
             {t('count.add')}
           </Button>
         </Group>
       </form>
+      {card && (
+        <Paper withBorder p="sm" radius="md" aria-label={t('count.itemCard')} role="group">
+          {card.found && card.item ? (
+            <Stack gap={2}>
+              <Group justify="space-between" wrap="nowrap">
+                <Text fw={700} dir="auto">
+                  {card.item.name}
+                </Text>
+                {card.mine.entries > 0 && (
+                  <Badge variant="light" color="teal">
+                    {t('count.itemMine', {
+                      qty: formatQty(card.mine.baseQuantity),
+                      unit: card.item.baseUnit,
+                    })}
+                  </Badge>
+                )}
+              </Group>
+              <Text size="sm" c="dimmed" dir="auto">
+                {[card.item.sku, card.barcode].filter(Boolean).join(' · ')}
+              </Text>
+              {chosenUnit && (
+                <Text size="sm">
+                  {t('count.unitEquivalent', {
+                    qty: formatQty(quantity || '0'),
+                    unit: chosenUnit.name,
+                    base: formatQty(toBase(quantity, chosenUnit.factor)),
+                    baseUnit: card.item.baseUnit,
+                  })}
+                </Text>
+              )}
+            </Stack>
+          ) : (
+            <Text c="red" fw={600}>
+              {t('count.cardUnknown', { barcode: card.barcode })}
+            </Text>
+          )}
+        </Paper>
+      )}
       {outcome && (
         <Paper
           role="status"
@@ -359,6 +670,9 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           {t(error)}
         </Alert>
       )}
+      <Text size="xs" c="dimmed">
+        {t('count.shortcuts')}
+      </Text>
       <Title order={2} size="h4">
         {t('count.recent')}
       </Title>
@@ -414,7 +728,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                       dir="ltr"
                     />
                   ) : (
-                    e.quantity
+                    `${formatQty(e.quantity)}${e.unitName ? ` ${e.unitName}` : ''}`
                   )}
                 </Table.Td>
                 <Table.Td>
@@ -445,6 +759,28 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                         }}
                       >
                         {t('count.edit')}
+                      </Button>
+                    ))}
+                  {e.status !== 'duplicate' &&
+                    editing?.id !== e.id &&
+                    (deleting === e.id ? (
+                      <Group gap="xs" wrap="nowrap" mt={4}>
+                        <Button size="xs" color="red" onClick={() => void voidEntry(e)}>
+                          {t('count.confirmDelete')}
+                        </Button>
+                        <Button size="xs" variant="subtle" onClick={() => setDeleting(null)}>
+                          {t('count.cancelEdit')}
+                        </Button>
+                      </Group>
+                    ) : (
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        color="red"
+                        mt={4}
+                        onClick={() => setDeleting(e.id)}
+                      >
+                        {t('count.delete')}
                       </Button>
                     ))}
                   {e.unknownItem && canRegister && (
