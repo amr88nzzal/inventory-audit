@@ -19,6 +19,8 @@ export interface ResultRowView extends ReportRow {
   barcode: string;
   name: string;
   baseUnit: string;
+  // الكمية التالفة بالوحدة الأساسية، خارج المعدود والفرق. Damaged quantity in the base unit, outside counted and the variance.
+  damaged: string;
 }
 export interface UnknownView {
   barcode: string;
@@ -30,6 +32,8 @@ export interface ResultsMeta extends PageMeta {
   summary: ReportSummary & {
     unknownBarcodes: number;
     unknownQuantity: string;
+    // مجموع التالف كله (يشمل أصنافاً بلا صف ومجهولة). All damaged quantity, including items with no row and unknown ones.
+    damagedQuantity: string;
     recountPending: number;
   };
 }
@@ -83,6 +87,27 @@ const effectiveCounts = (trx: Trx, taskId: string) =>
     )
     .groupBy([resolvedItem('r'), 'r.location_id']);
 
+// الكمية التالفة السارية (غير الملغاة) حسب الصنف؛ المفتاح null للباركود المجهول. تُقرأ حيّة دائماً لأن السجلات للإضافة فقط
+// ولا يصل مسح بعد الإغلاق، فلا حاجة لتجميدها. Effective (non-voided) damaged quantity per item; the null key is an unknown barcode.
+// Always read live: records are append-only and no scan arrives after close, so there is nothing to freeze.
+const damagedByItem = async (trx: Trx, taskId: string): Promise<Map<string | null, string>> => {
+  const rows = await trx
+    .selectFrom('audit_records as r')
+    .select([resolvedItem('r').as('item_id'), sql<string>`sum(r.base_quantity)`.as('quantity')])
+    .where('r.task_id', '=', taskId)
+    .where('r.kind', '=', 'damaged')
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb.selectFrom('audit_records as v').select('v.id').whereRef('v.voids_id', '=', 'r.id'),
+        ),
+      ),
+    )
+    .groupBy(resolvedItem('r'))
+    .execute();
+  return new Map(rows.map((r) => [r.item_id, new Decimal(r.quantity).toFixed()]));
+};
+
 // أصناف طُلبت إعادة عدّها ولم يصل عدّ الجولة الجديدة بعد. Items with a recount requested whose new-round count has not arrived yet.
 export const pendingRecounts = async (trx: Trx, taskId: string): Promise<Set<string>> => {
   const rows = await sql<{ item_id: string }>`
@@ -132,6 +157,7 @@ export interface Report {
   info: Map<string, ItemInfo>;
   rounds: Map<string, number>;
   pending: Set<string>;
+  damaged: Map<string | null, string>;
   // true = نتيجة مجمَّدة عند الإغلاق. true = the result frozen at close.
   frozen: boolean;
 }
@@ -198,6 +224,7 @@ export const liveReport = async (
     info,
     rounds,
     pending: await pendingRecounts(trx, task.id),
+    damaged: await damagedByItem(trx, task.id),
     frozen: false,
   };
 };
@@ -252,6 +279,7 @@ export const frozenReport = async (trx: Trx, taskId: string): Promise<Report> =>
     ),
     rounds: new Map(stored.map((r) => [r.item_id, r.round])),
     pending: new Set<string>(),
+    damaged: await damagedByItem(trx, taskId),
     frozen: true,
   };
 };
@@ -266,6 +294,7 @@ const buildRows = (report: Report, query: TaskResultsQuery): ResultRowView[] => 
       ...r,
       round: report.rounds.get(r.itemId) ?? 1,
       recountPending: report.pending.has(r.itemId),
+      damaged: report.damaged.get(r.itemId) ?? '0',
       barcode: i?.barcode ?? '',
       name: i?.name ?? '',
       baseUnit: i?.base_unit ?? '',
@@ -324,6 +353,9 @@ export const taskResults = (
           recountPending: report.pending.size,
           unknownBarcodes: unknown.length,
           unknownQuantity: unknownQty.toFixed(),
+          damagedQuantity: [...report.damaged.values()]
+            .reduce((a, q) => a.plus(q), new Decimal(0))
+            .toFixed(),
         },
       },
     };

@@ -27,6 +27,25 @@ const countEvent = z
   })
   .strict();
 
+// كمية تالفة: تُحسب منفصلة عن العدّ السليم والفرق، وصورة التلف (ملف damage_photo) إلزامية.
+// A damaged quantity: counted apart from the good count and the variance, and the damage photo (a damage_photo file) is mandatory.
+const damagedEvent = z
+  .object({
+    id: eventId,
+    kind: z.literal('damaged'),
+    barcode: z.string().regex(/^[^\s\p{Cc}]{1,64}$/u),
+    quantity: z
+      .string()
+      .regex(DECIMAL_PATTERN)
+      .refine((v) => Number(v) > 0, { message: 'Quantity must be positive' }),
+    unitId: z.uuid().optional(),
+    locationId: z.uuid().optional(),
+    photoFileId: z.uuid(),
+    scannedAt,
+    note: note.optional(),
+  })
+  .strict();
+
 // الإلغاء سجل جديد يشير إلى سجل عدّ سابق ولا يعدّله. A void is a new record pointing at an earlier count; it never edits it.
 const voidEvent = z
   .object({
@@ -38,7 +57,7 @@ const voidEvent = z
   })
   .strict();
 
-export const scanEventSchema = z.discriminatedUnion('kind', [countEvent, voidEvent]);
+export const scanEventSchema = z.discriminatedUnion('kind', [countEvent, damagedEvent, voidEvent]);
 export const scanBatchSchema = z
   .object({ events: z.array(scanEventSchema).min(1).max(SCAN_BATCH_MAX) })
   .strict()
@@ -47,7 +66,7 @@ export const scanBatchSchema = z
   });
 
 export const scanListQuerySchema = paginationSchema.extend({
-  kind: z.enum(['count', 'void']).optional(),
+  kind: z.enum(['count', 'void', 'damaged']).optional(),
   // فقط للمالك read_all: سجلات مستخدم بعينه. Only for read_all holders: one user's records.
   userId: z.uuid().optional(),
 });

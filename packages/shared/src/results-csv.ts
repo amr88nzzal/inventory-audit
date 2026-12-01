@@ -13,6 +13,8 @@ export interface ExportRow {
   flaggedForRecount: boolean;
   recountPending: boolean;
   round: number;
+  // الكمية التالفة بالوحدة الأساسية، منفصلة عن المعدود. The damaged quantity in the base unit, apart from counted.
+  damaged: string;
 }
 
 export const RESULTS_CSV_HEADER = [
@@ -27,6 +29,7 @@ export const RESULTS_CSV_HEADER = [
   'flagged_for_recount',
   'recount_pending',
   'round',
+  'damaged',
 ] as const;
 
 // الأرقام تبقى كما هي (السالب رقم لا صيغة)؛ النصوص الحرة (باركود، اسم، وحدة) تُحمى من حقن الصيغ.
@@ -46,5 +49,6 @@ export const resultsToCsv = (rows: readonly ExportRow[]): string =>
       r.flaggedForRecount ? 'yes' : 'no',
       r.recountPending ? 'yes' : 'no',
       String(r.round),
+      r.damaged,
     ]),
   ]);
