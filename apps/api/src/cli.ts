@@ -1,4 +1,6 @@
+import { createApp } from './app';
 import { loadConfig } from './config';
+import { seedDemoWorkflow } from './demo-workflow';
 import { createDb, provisionAppLogin, runMigrations } from './db';
 import { resetDemo, seedDemo } from './modules/demo';
 import { createPlatformAdmin, resetPlatformAdmin } from './modules/platform';
@@ -49,6 +51,19 @@ const main = async (): Promise<number> => {
         `${command === 'seed-demo' ? 'Seeded' : 'Reset'} demo company "${r.companyCode}" ` +
           `(${r.createdCompany ? 'created' : 'already existed'}): ${r.usernames.join(', ')}`,
       );
+      // بيانات سير العمل عبر خادم مؤقت داخل العملية على منفذ حرّ (لا يحتاج خادماً يعمل). Workflow data through a throwaway in-process server on a free port.
+      const server = createApp({ db, config }).listen(0, '127.0.0.1');
+      try {
+        await new Promise<void>((resolve) => server.once('listening', resolve));
+        const addr = server.address();
+        const port = typeof addr === 'object' && addr ? addr.port : 0;
+        const w = await seedDemoWorkflow(`http://127.0.0.1:${port}`);
+        console.log(
+          `Demo workflow: tasks created ${w.tasks.length}, pending items created ${w.pending.length}, skipped ${w.skipped.length}`,
+        );
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
       return 0;
     } finally {
       await db.destroy();
