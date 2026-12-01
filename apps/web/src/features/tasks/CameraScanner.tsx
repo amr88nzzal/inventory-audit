@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Stack, Text } from '@mantine/core';
+import { useTranslation } from 'react-i18next';
+
+type Status = 'starting' | 'scanning' | 'denied' | 'unsupported' | 'error';
+
+interface Detector {
+  detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]>;
+}
+type DetectorCtor = new (opts?: { formats?: string[] }) => Detector;
+
+const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'];
+
+// قراءة الباركود بكاميرا الجهاز: BarcodeDetector الأصلي إن وُجد وإلا مكتبة zxing (تُحمَّل عند الحاجة فقط).
+// Reads barcodes with the device camera: native BarcodeDetector when present, otherwise zxing (loaded only on demand).
+export const CameraScanner = ({ onDetect }: { onDetect: (code: string) => void }) => {
+  const { t } = useTranslation();
+  const video = useRef<HTMLVideoElement>(null);
+  const [status, setStatus] = useState<Status>('starting');
+  // مرجع للدالة كي لا تعيد الكاميرا التشغيل مع كل رسم. A ref so the camera does not restart on every render.
+  const cb = useRef(onDetect);
+  cb.current = onDetect;
+
+  useEffect(() => {
+    let stopped = false;
+    let stream: MediaStream | null = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let stopZxing: (() => void) | null = null;
+    const done = (code: string) => {
+      if (stopped || !code) return;
+      stopped = true;
+      cb.current(code);
+    };
+    const run = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setStatus('unsupported');
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+      } catch (e) {
+        const name = (e as { name?: string }).name;
+        setStatus(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'error');
+        return;
+      }
+      if (stopped) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+      const el = video.current;
+      if (!el) return;
+      el.srcObject = stream;
+      await el.play().catch(() => undefined);
+      setStatus('scanning');
+      const Native = (window as unknown as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
+      if (Native) {
+        const det = new Native({ formats: FORMATS });
+        timer = setInterval(() => {
+          void det
+            .detect(el)
+            .then((r) => done(r[0]?.rawValue ?? ''))
+            .catch(() => undefined);
+        }, 200);
+      } else {
+        try {
+          const { BrowserMultiFormatReader } = await import('@zxing/browser');
+          if (stopped) return;
+          const reader = new BrowserMultiFormatReader();
+          const controls = await reader.decodeFromStream(stream, el, (result) => {
+            if (result) done(result.getText());
+          });
+          stopZxing = () => controls.stop();
+        } catch {
+          setStatus('error');
+        }
+      }
+    };
+    void run();
+    return () => {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      stopZxing?.();
+      stream?.getTracks().forEach((tr) => tr.stop());
+    };
+  }, []);
+
+  if (status === 'denied' || status === 'unsupported' || status === 'error') {
+    return (
+      <Alert color="red" role="alert">
+        {t(`count.camera.${status}`)}
+      </Alert>
+    );
+  }
+  return (
+    <Stack>
+      <video
+        ref={video}
+        muted
+        playsInline
+        aria-label={t('count.camera.preview')}
+        style={{ width: '100%', maxHeight: '60vh', borderRadius: 8, background: 'black' }}
+      />
+      <Text c="dimmed" size="sm" role="status">
+        {t(status === 'starting' ? 'count.camera.starting' : 'count.camera.aim')}
+      </Text>
+    </Stack>
+  );
+};

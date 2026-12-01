@@ -27,6 +27,7 @@ import { api, ApiError } from '../../api/client';
 import { errorKey } from '../../api/errors';
 import { usePermission } from '../../auth/AuthProvider';
 import { RegisterUnknownModal } from '../pending-items/RegisterUnknownModal';
+import { CameraScanner } from './CameraScanner';
 import { parseScansSearch } from './TaskScansPage';
 import { formatQty, stepQty, toBase } from './count-utils';
 import type { Task } from './types';
@@ -146,6 +147,9 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [deleting, setDeleting] = useState<string | null>(null);
   const audio = useRef<AudioContext | null>(null);
   // بحث يدوي عن صنف حين يتعذر قراءة الباركود. Manual item search for when the barcode cannot be read.
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [scanned, setScanned] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -284,6 +288,14 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     qtyRef.current?.focus();
     qtyRef.current?.select();
   };
+  // رمز التقطته الكاميرا: يُملأ الحقل ثم يُرسَل النموذج كأن قارئاً خارجياً مسحه.
+  // A code captured by the camera: fill the field, then submit as if an external scanner read it.
+  useEffect(() => {
+    if (scanned !== null && barcode === scanned) {
+      setScanned(null);
+      formRef.current?.requestSubmit();
+    }
+  }, [scanned, barcode]);
   const chosenUnit = card?.item?.units.find((u) => u.id === unitId) ?? null;
 
   const running = task.data?.status === 'in_progress';
@@ -570,7 +582,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           maw={420}
         />
       )}
-      <form onSubmit={(e) => void submit(e)} noValidate>
+      <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Group align="flex-end">
           <TextInput
             ref={barcodeRef}
@@ -631,6 +643,9 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           )}
           <Button type="submit" loading={busy} disabled={!running}>
             {t('count.add')}
+          </Button>
+          <Button variant="default" disabled={!running} onClick={() => setCameraOpen(true)}>
+            {t('count.camera.open')}
           </Button>
           <Button
             variant="default"
@@ -699,6 +714,22 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           </Text>
         </Paper>
       )}
+      <Modal
+        opened={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        title={t('count.camera.open')}
+        size="lg"
+      >
+        {cameraOpen && (
+          <CameraScanner
+            onDetect={(code) => {
+              setCameraOpen(false);
+              setBarcode(code);
+              setScanned(code);
+            }}
+          />
+        )}
+      </Modal>
       <Modal
         opened={searchOpen}
         onClose={() => setSearchOpen(false)}

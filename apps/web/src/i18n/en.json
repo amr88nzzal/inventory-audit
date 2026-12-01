@@ -500,7 +500,16 @@
     "searchLabel": "Item name, SKU or part of the barcode",
     "searchHint": "For a damaged or unreadable barcode. Type at least 2 characters.",
     "searchEmpty": "No matching items",
-    "searchResults": "Search results"
+    "searchResults": "Search results",
+    "camera": {
+      "open": "Scan with camera",
+      "preview": "Camera preview",
+      "starting": "Starting the camera…",
+      "aim": "Point the camera at the barcode",
+      "denied": "Camera permission was denied. Allow it in the browser's site settings or use manual search.",
+      "unsupported": "This browser does not support the camera, or the page is not on HTTPS. Use an external scanner or manual search.",
+      "error": "Could not start the camera. Make sure no other app is using it, or use manual search."
+    }
   },
   "pending": {
     "title": "Unknown items",

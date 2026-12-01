@@ -493,3 +493,103 @@ describe('count station: manual item search', () => {
     expect(scans(server)).toHaveLength(0);
   });
 });
+
+describe('count station: camera scanning', () => {
+  const stopped: string[] = [];
+  const withCamera = (getUserMedia: () => Promise<unknown>, detectValue = '629') => {
+    vi.stubGlobal(
+      'BarcodeDetector',
+      class {
+        detect = () => Promise.resolve([{ rawValue: detectValue }]);
+      },
+    );
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'play', {
+      configurable: true,
+      value: () => Promise.resolve(),
+    });
+  };
+  const stream = () =>
+    Promise.resolve({ getTracks: () => [{ stop: () => stopped.push('track') }] });
+  beforeEach(() => {
+    stopped.length = 0;
+  });
+
+  it('a barcode read by the camera is submitted like a scan, and the camera is released', async () => {
+    withCamera(stream);
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created()]),
+    });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'مسح بالكاميرا' }));
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+    expect(events(scans(server)[0]!)[0]).toMatchObject({ barcode: '629' });
+    expect(stopped).toContain('track');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('several overlapping reads of the same code save only one entry', async () => {
+    withCamera(stream);
+    vi.stubGlobal(
+      'BarcodeDetector',
+      class {
+        detect = () => new Promise((r) => setTimeout(() => r([{ rawValue: '629' }]), 500));
+      },
+    );
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created()]),
+    });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'مسح بالكاميرا' }));
+    await waitFor(() => expect(scans(server)).toHaveLength(1), { timeout: 3000 });
+    await new Promise((r) => setTimeout(r, 800));
+    expect(scans(server)).toHaveLength(1);
+  });
+
+  it('a denied permission shows a clear message and nothing is saved', async () => {
+    withCamera(() => Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })));
+    const server = session();
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'مسح بالكاميرا' }));
+    expect(await screen.findByText(/رُفض إذن الكاميرا/)).toBeInTheDocument();
+    expect(scans(server)).toHaveLength(0);
+  });
+
+  it('a browser without camera support says so', async () => {
+    withCamera(stream);
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined });
+    session();
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'مسح بالكاميرا' }));
+    expect(await screen.findByText(/لا يدعم الكاميرا/)).toBeInTheDocument();
+  });
+
+  it('closing the window before a read releases the camera', async () => {
+    vi.stubGlobal(
+      'BarcodeDetector',
+      class {
+        detect = () => Promise.resolve([]);
+      },
+    );
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: stream },
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'play', {
+      configurable: true,
+      value: () => Promise.resolve(),
+    });
+    session();
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'مسح بالكاميرا' }));
+    await screen.findByText('وجّه الكاميرا إلى الباركود');
+    await u.keyboard('{Escape}');
+    await waitFor(() => expect(stopped).toContain('track'));
+  });
+});
