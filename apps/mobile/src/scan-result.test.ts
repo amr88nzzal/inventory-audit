@@ -50,3 +50,22 @@ describe('stepQty', () => {
     expect(stepQty('', -1)).toBe('1');
   });
 });
+
+describe('outcomeFor with the task lookup', () => {
+  it('shows what the user counted before, after the recount round', () => {
+    const o = outcomeFor(
+      { kind: 'found', name: 'شاي', mine: { quantity: '30', unit: 'علبة' } },
+      '629',
+      2,
+    );
+    expect(o.tone).toBe('success');
+    expect(o.detail).toBe('سُجّل · 629 · إعادة عدّ، الجولة 2 · عددتَ منه سابقاً: 30 علبة');
+  });
+  it('a restricted item is a warning with the barcode', () => {
+    expect(outcomeFor({ kind: 'restricted' }, '629')).toEqual({
+      tone: 'warning',
+      title: 'الصنف قيد إعادة عدّ لمراجع آخر',
+      detail: 'قد يُرفض عند المزامنة · 629',
+    });
+  });
+});

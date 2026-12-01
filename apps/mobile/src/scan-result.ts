@@ -21,14 +21,17 @@ export const outcomeFor = (
   barcode: string,
   recountRound?: number,
 ): ScanOutcome => {
-  if (fb.kind === 'found')
+  if (fb.kind === 'found') {
+    const parts = [`سُجّل · ${barcode}`];
+    if (recountRound !== undefined) parts.push(`إعادة عدّ، الجولة ${recountRound}`);
+    if (fb.mine) parts.push(`عددتَ منه سابقاً: ${fb.mine.quantity} ${fb.mine.unit}`);
+    return { tone: 'success', title: fb.name, detail: parts.join(' · ') };
+  }
+  if (fb.kind === 'restricted')
     return {
-      tone: 'success',
-      title: fb.name,
-      detail:
-        recountRound === undefined
-          ? `سُجّل · ${barcode}`
-          : `سُجّل · ${barcode} · إعادة عدّ، الجولة ${recountRound}`,
+      tone: 'warning',
+      title: 'الصنف قيد إعادة عدّ لمراجع آخر',
+      detail: `قد يُرفض عند المزامنة · ${barcode}`,
     };
   if (fb.kind === 'unknown') return { tone: 'error', title: 'باركود غير معرّف', detail: barcode };
   return { tone: 'warning', title: 'حُفظ دون اتصال', detail: barcode };

@@ -25,6 +25,7 @@ import { isPasswordChangeRequired, submitPasswordChange } from './src/password';
 import { findRecount, loadMyRecounts } from './src/recounts';
 import type { MyRecount } from './src/recounts';
 import { lookupFeedback } from './src/scan';
+import type { TaskLookup } from './src/scan';
 import { IDLE_OUTCOME, outcomeFor, stepQty } from './src/scan-result';
 import type { ScanOutcome } from './src/scan-result';
 import {
@@ -309,7 +310,7 @@ export const App = () => {
     );
     setOutcome({ tone: 'idle', title: 'جارٍ التسجيل…', detail: barcode });
     const fb = await lookupFeedback(() =>
-      api.get<{ name: string }>(`/items/by-barcode/${barcode}`),
+      api.get<TaskLookup>(`/tasks/${task.id}/lookup/${encodeURIComponent(barcode)}`),
     );
     feedback(fb.kind === 'found' ? 'success' : fb.kind === 'unknown' ? 'error' : 'warning');
     if (fb.kind === 'unknown') setLastUnknown(barcode);
