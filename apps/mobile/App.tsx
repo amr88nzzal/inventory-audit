@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   I18nManager,
   SafeAreaView,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -35,6 +36,8 @@ import {
   validEdit,
 } from './src/recent-scans';
 import type { RecentScan } from './src/recent-scans';
+import { loadLocations, loadSavedLocation, locationLabel, saveLocation } from './src/locations';
+import type { Loc } from './src/locations';
 import { colors, toneColor } from './src/theme';
 import { Btn, Card, Field, Notice, Screen } from './src/ui';
 import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
@@ -88,6 +91,7 @@ const feedback = (kind: FeedbackKind): void => {
 
 interface TaskLite {
   id: string;
+  warehouseId?: string;
   taskNo: number;
   title: string;
 }
@@ -109,6 +113,10 @@ export const App = () => {
   // نتيجة آخر مسح بلون كبير. The last scan outcome as a big colour.
   const [outcome, setOutcome] = useState<ScanOutcome>(IDLE_OUTCOME);
   const [scanned, setScanned] = useState(0);
+  // الموقع الحالي: قائمة مواقع مستودع المهمة والمختار منها (اختياري). The current location: the task warehouse's locations and the chosen one (optional).
+  const [locations, setLocations] = useState<Loc[]>([]);
+  const [locationId, setLocationId] = useState<string | null>(null);
+  const [pickingLocation, setPickingLocation] = useState(false);
   // آخر المواد الممسوحة وتعديل كمية إحداها. The latest scans, and the quantity edit of one.
   const [recent, setRecent] = useState<RecentScan[]>([]);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -177,6 +185,27 @@ export const App = () => {
     setMessage(list.length ? `مطلوب إعادة عدّ ${list.length} صنف` : 'لا إعادة عدّ مطلوبة منك');
   };
 
+  useEffect(() => {
+    setLocations([]);
+    setLocationId(null);
+    if (!signedIn || !task?.warehouseId) return;
+    let alive = true;
+    void loadLocations(api, task.warehouseId).then(async (list) => {
+      if (!alive) return;
+      setLocations(list);
+      setLocationId(await loadSavedLocation(AsyncStorage, task.id, list));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, signedIn, task?.id, task?.warehouseId]);
+
+  const chooseLocation = async (id: string | null): Promise<void> => {
+    setLocationId(id);
+    setPickingLocation(false);
+    if (task) await saveLocation(AsyncStorage, task.id, id);
+  };
+
   const loadMine = async (): Promise<void> => {
     if (!task) return;
     setMine(await loadMyCounts(api, task.id));
@@ -225,6 +254,7 @@ export const App = () => {
         newId: fresh,
         voidId: newId(),
         now: new Date(),
+        ...(entry.locationId ? { locationId: entry.locationId } : {}),
       });
       if (err) {
         setMessage(err);
@@ -261,13 +291,22 @@ export const App = () => {
           barcode,
           quantity,
           now: Date.now(),
+          ...(locationId ? { locationId } : {}),
         }),
         Date.now(),
       ),
     );
     setQty('1');
     setScanned((n) => n + 1);
-    setRecent((l) => pushRecent(l, { id: scanId, barcode, name: null, quantity }));
+    setRecent((l) =>
+      pushRecent(l, {
+        id: scanId,
+        barcode,
+        name: null,
+        quantity,
+        ...(locationId ? { locationId } : {}),
+      }),
+    );
     setOutcome({ tone: 'idle', title: 'جارٍ التسجيل…', detail: barcode });
     const fb = await lookupFeedback(() =>
       api.get<{ name: string }>(`/items/by-barcode/${barcode}`),
@@ -562,6 +601,30 @@ export const App = () => {
       </Screen>
     );
 
+  if (pickingLocation)
+    return (
+      <Screen title="الموقع الحالي" subtitle="كل مسح بعد الاختيار يُسجَّل على هذا الموقع">
+        <Btn
+          title="بلا موقع"
+          variant={locationId === null ? 'primary' : 'secondary'}
+          onPress={() => {
+            void chooseLocation(null);
+          }}
+        />
+        {locations.map((l) => (
+          <Btn
+            key={l.id}
+            title={locationLabel(l)}
+            variant={locationId === l.id ? 'primary' : 'secondary'}
+            onPress={() => {
+              void chooseLocation(l.id);
+            }}
+          />
+        ))}
+        <Btn title="رجوع" variant="ghost" onPress={() => setPickingLocation(false)} />
+      </Screen>
+    );
+
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.header}>
@@ -570,6 +633,23 @@ export const App = () => {
         </Text>
         <Text style={styles.stat}>{`ممسوح: ${scanned} · بانتظار الإرسال: ${queue.length}`}</Text>
       </View>
+      {locations.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="تغيير الموقع الحالي"
+          onPress={() => setPickingLocation(true)}
+          style={styles.locBar}
+        >
+          <Text style={styles.locText} numberOfLines={1}>
+            {`الموقع الحالي: ${
+              locations.find((l) => l.id === locationId)
+                ? locationLabel(locations.find((l) => l.id === locationId) as Loc)
+                : 'بلا موقع'
+            }`}
+          </Text>
+          <Text style={styles.locChange}>تغيير</Text>
+        </Pressable>
+      )}
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.cameraBox}>
           {permission?.granted ? (
@@ -782,6 +862,19 @@ const styles = StyleSheet.create({
   recountRow: { color: colors.text },
   row2: { flexDirection: 'row', gap: 8 },
   scroll: { gap: 10, paddingBottom: 24 },
+  locBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 48,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  locText: { flex: 1, fontWeight: '600', color: colors.text },
+  locChange: { fontWeight: '700', color: colors.primary },
   itemName: { fontSize: 17, fontWeight: '700', color: colors.text },
   itemSub: { fontSize: 15, color: colors.muted },
   struck: { textDecorationLine: 'line-through', color: colors.muted },
