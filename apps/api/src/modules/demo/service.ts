@@ -305,7 +305,7 @@ export const seedDemo = async (deps: DemoDeps): Promise<DemoResult> => {
             display_name: a.displayName,
             active: true,
             password_hash: hashes.get(a.username)!,
-            must_change_password: false,
+            must_change_password: a.mustChangePassword === true,
             password_changed_at: null,
             locked_until: null,
             last_login_at: null,

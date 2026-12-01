@@ -47,6 +47,7 @@ export {
   DEMO_ROLES,
   DEMO_TASK,
   DEMO_WAREHOUSES,
+  DEMO_WORKFLOW,
 } from './demo';
 export type { DemoAccount, DemoItem, DemoRole, DemoWarehouse } from './demo';
 export {

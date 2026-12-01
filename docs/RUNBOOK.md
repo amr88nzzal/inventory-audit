@@ -32,7 +32,7 @@ docker compose -f infra/docker-compose.yml --env-file .env up -d --build   # pos
 
 ### الشركة التجريبية (للعرض والتجارب)
 
-- الإنشاء أو إكمال الناقص: `docker compose exec api node dist/cli.js seed-demo` (آمن للإعادة؛ يُنفَّذ بعد كل نشر يضيف طبقة بيانات).
+- الإنشاء أو إكمال الناقص: `docker compose exec api node dist/cli.js seed-demo` (آمن للإعادة؛ يُنفَّذ بعد كل نشر يضيف طبقة بيانات). يشمل بيانات سير العمل (5 مهام بحالاتها، ومسح وإبطال وإعادة عدّ وإغلاق، و5 مواد غير معرّفة بقراراتها، وباركود بديل) عبر خادم مؤقت داخل العملية، فلا يحتاج خادماً يعمل لكنه يحتاج متغيرات البيئة نفسها (`DATABASE_URL`, `JWT_SECRET`…).
 - **قبل كل عرض لمستخدم محتمل:** `docker compose exec api node dist/cli.js reset-demo` يعيدها نظيفة. لا يمسّ إلا الشركات المعلَّمة `is_demo`.
 - الدخول: رمز `demo`، والحسابات وكلمتها في `docs/guide/articles/demo-company.md`. كلمتها معروفة عمداً فلا بيانات حقيقية فيها.
 
