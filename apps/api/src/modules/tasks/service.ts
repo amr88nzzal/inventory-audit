@@ -12,6 +12,7 @@ import type { Kysely, Transaction } from 'kysely';
 import { newId, withTenant } from '../../db';
 import type { Database } from '../../db';
 import { AppError } from '../../errors';
+import { recordAudit } from '../audit';
 import { scopeOf } from '../warehouses';
 
 export interface Actor {
@@ -493,6 +494,12 @@ const transition = (
       .returning('id')
       .executeTakeFirst();
     if (!updated) throw versionConflict(current.version);
+    await recordAudit(trx, actor, {
+      action: to === 'in_progress' ? 'task.start' : 'task.cancel',
+      entityType: 'task',
+      entityId: id,
+      details: { taskNo: current.task_no },
+    });
     return view(trx, await loadVisible(trx, actor, id, true));
   });
 

@@ -219,6 +219,17 @@ export interface ItemBarcodesTable extends AuditColumns {
   barcode: string;
 }
 
+export interface AuditLogTable {
+  id: string;
+  company_id: string;
+  actor_id: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  details: ColumnType<unknown, string | undefined, never>;
+  created_at: DefaultedTimestamp;
+}
+
 export interface AuditRecordsTable {
   id: string;
   company_id: string;
@@ -324,6 +335,7 @@ export interface Database {
   audit_task_assignees: AuditTaskAssigneesTable;
   audit_task_balances: AuditTaskBalancesTable;
   audit_records: AuditRecordsTable;
+  audit_log: AuditLogTable;
   audit_task_results: AuditTaskResultsTable;
   audit_recounts: AuditRecountsTable;
   audit_task_unknown: AuditTaskUnknownTable;

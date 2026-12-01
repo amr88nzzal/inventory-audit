@@ -16,6 +16,7 @@ export const PERMISSIONS = [
   'identity.user.reset_password',
   'identity.user.assign_role',
   'identity.user.assign_warehouse',
+  'identity.audit.read',
   'inventory.warehouse.read',
   'inventory.warehouse.create',
   'inventory.warehouse.update',

@@ -1,4 +1,5 @@
 import { createItemsModule } from './modules/items';
+import { createAuditModule } from './modules/audit';
 import { createTasksModule } from './modules/tasks';
 import { createFilesModule } from './modules/files';
 import { createPendingItemsModule } from './modules/pending-items';
@@ -161,6 +162,7 @@ export const createApp = (deps: AppDeps): Express => {
     }).router,
   );
   api.use(createItemsModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);
+  api.use(createAuditModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);
   api.use(createFilesModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);
   api.use(
     createPendingItemsModule({ db: deps.db, requirePermission: rbac.requirePermission }).router,

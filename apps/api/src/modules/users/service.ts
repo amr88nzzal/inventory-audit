@@ -6,6 +6,7 @@ import type { Kysely, Transaction } from 'kysely';
 import { newId, withTenant } from '../../db';
 import type { Database } from '../../db';
 import { AppError } from '../../errors';
+import { recordAudit } from '../audit';
 import { hashPassword } from '../auth';
 import type { PermissionService } from '../rbac';
 
@@ -311,6 +312,11 @@ export const resetPassword = async (
       .returning([...COLUMNS])
       .executeTakeFirstOrThrow();
     await revokeSessions(trx, id, 'password_reset');
+    await recordAudit(trx, actor, {
+      action: 'user.reset_password',
+      entityType: 'user',
+      entityId: id,
+    });
     return toView(row, (await rolesOf(trx, [id])).get(id) ?? []);
   });
   return { user, temporaryPassword };
