@@ -704,9 +704,16 @@ export const TaskCountPage = ({ id }: { id: string }) => {
               )}
             </Stack>
           ) : (
-            <Text c="red" fw={600}>
-              {t('count.cardUnknown', { barcode: card.barcode })}
-            </Text>
+            <Group justify="space-between" wrap="nowrap">
+              <Text c="red" fw={600}>
+                {t('count.cardUnknown', { barcode: card.barcode })}
+              </Text>
+              {canRegister && (
+                <Button size="xs" variant="light" onClick={() => setRegistering(card.barcode)}>
+                  {t('pending.register')}
+                </Button>
+              )}
+            </Group>
           )}
         </Paper>
       )}

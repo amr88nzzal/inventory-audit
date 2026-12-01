@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -278,6 +278,59 @@ describe('count station: item card, units, modes', () => {
     await userEvent.setup().type(await screen.findByLabelText('الباركود'), '000{Enter}');
     expect(await screen.findByText(/الباركود 000 غير معرّف/)).toBeInTheDocument();
     await waitFor(() => expect(scans(server)).toHaveLength(1));
+  });
+
+  it('the unknown card offers registering the item when the user may, and opens the form with the barcode', async () => {
+    session({
+      'GET /permissions/mine': () =>
+        ok({
+          permissions: [
+            'inventory.task.read',
+            'inventory.task.scan',
+            'inventory.pending_item.create',
+            'inventory.file.upload',
+          ],
+        }),
+      'GET /tasks/t1/lookup/000': () => ok(info({ barcode: '000', found: false, item: null })),
+      'POST /tasks/t1/scans': () => ok([created('e1', true)]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '000{Enter}');
+    const card = await screen.findByRole('group', { name: 'بطاقة الصنف' });
+    await u.click(within(card).getByRole('button', { name: 'سجّل كمادة جديدة' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('الباركود')).toHaveValue('000');
+  });
+
+  it('the unknown card has no register button without the create permission', async () => {
+    session({
+      'GET /tasks/t1/lookup/000': () => ok(info({ barcode: '000', found: false, item: null })),
+      'POST /tasks/t1/scans': () => ok([created('e1', true)]),
+    });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '000{Enter}');
+    const card = await screen.findByRole('group', { name: 'بطاقة الصنف' });
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('a known item card never offers registering', async () => {
+    session({
+      'GET /permissions/mine': () =>
+        ok({
+          permissions: [
+            'inventory.task.read',
+            'inventory.task.scan',
+            'inventory.pending_item.create',
+          ],
+        }),
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created()]),
+    });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    const card = await screen.findByRole('group', { name: 'بطاقة الصنف' });
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('an item under recount by someone else is refused locally with the recount message', async () => {
