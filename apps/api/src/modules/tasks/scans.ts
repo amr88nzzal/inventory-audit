@@ -17,7 +17,7 @@ export interface ScanResult {
 
 export interface ScanView {
   id: string;
-  kind: 'count' | 'void';
+  kind: 'count' | 'void' | 'damaged';
   userId: string;
   userName: string;
   barcode: string | null;
@@ -29,6 +29,8 @@ export interface ScanView {
   locationCode: string | null;
   voidsId: string | null;
   voided: boolean;
+  // معرّف صورة التلف لسجل damaged. The damage photo id of a damaged record.
+  photoFileId: string | null;
   note: string | null;
   scannedAt: string;
   receivedAt: string;
@@ -60,6 +62,7 @@ const handleEvent = async (
   let locationId: string | null = null;
   let barcode: string | null = null;
   let voidsId: string | null = null;
+  let photoFileId: string | null = null;
   let unknownItem = false;
   let round = 1;
 
@@ -73,8 +76,8 @@ const handleEvent = async (
     // يُلغى العدّ الخاص بالمستخدم نفسه فقط؛ غيره كأنه غير موجود. Only your own counts can be voided; others look absent.
     if (!target || target.user_id !== actor.userId)
       return reject(e.id, 'VOID_TARGET_NOT_FOUND', 'Record to void not found');
-    if (target.kind !== 'count')
-      return reject(e.id, 'VOID_TARGET_INVALID', 'Only a count can be voided');
+    if (target.kind === 'void')
+      return reject(e.id, 'VOID_TARGET_INVALID', 'Only a count or a damaged record can be voided');
     const already = await trx
       .selectFrom('audit_records')
       .select('id')
@@ -108,8 +111,9 @@ const handleEvent = async (
       .executeTakeFirst();
     itemId = item?.id ?? null;
     unknownItem = itemId === null;
-    // صنف عليه إعادة عدّ: لا يعدّه إلا المراجع المسند، وتُسجَّل في جولته. An item under recount: only the assigned reviewer counts it, in its round.
-    if (itemId) {
+    // صنف عليه إعادة عدّ: لا يعدّه إلا المراجع المسند، وتُسجَّل في جولته. التالف خارج الجولات فلا يخضع لهذا.
+    // An item under recount: only the assigned reviewer counts it, in its round. A damaged record is outside the rounds, so it is exempt.
+    if (itemId && e.kind === 'count') {
       const rc = await trx
         .selectFrom('audit_recounts')
         .select(['round', 'assignee_id'])
@@ -135,6 +139,22 @@ const handleEvent = async (
           round = rc.round;
         }
       }
+    }
+    if (e.kind === 'damaged') {
+      // الصورة ملف damage_photo من الشركة رفعه المستخدم نفسه (RLS يخفي ملفات الشركات الأخرى).
+      // The photo is a damage_photo file of this company uploaded by the same user (RLS hides other companies' files).
+      const f = await trx
+        .selectFrom('files')
+        .select(['purpose', 'created_by'])
+        .where('id', '=', e.photoFileId)
+        .executeTakeFirst();
+      if (!f || f.purpose !== 'damage_photo' || f.created_by !== actor.userId)
+        return reject(
+          e.id,
+          'INVALID_PHOTO',
+          'The photo must be your own uploaded damage_photo file',
+        );
+      photoFileId = e.photoFileId;
     }
     let factor = '1';
     if (e.unitId) {
@@ -186,6 +206,7 @@ const handleEvent = async (
       unit_id: unitId,
       base_quantity: baseQuantity,
       voids_id: voidsId,
+      photo_file_id: photoFileId,
       round,
       note: e.note ?? null,
       scanned_at: new Date(e.scannedAt),
@@ -194,7 +215,7 @@ const handleEvent = async (
     .returning('id')
     .executeTakeFirst();
   if (inserted)
-    return { id: e.id, status: 'created', ...(e.kind === 'count' ? { unknownItem } : {}) };
+    return { id: e.id, status: 'created', ...(e.kind !== 'void' ? { unknownItem } : {}) };
 
   // المعرّف موجود: إعادة إرسال مطابقة = مكرر ناجح، وإلا المعرّف مُعاد استعماله.
   // The id exists: an identical payload is a successful duplicate; otherwise the id was reused.
@@ -213,6 +234,7 @@ const handleEvent = async (
     prev.unit_id === unitId &&
     prev.location_id === locationId &&
     prev.voids_id === voidsId &&
+    prev.photo_file_id === photoFileId &&
     (prev.quantity === null
       ? quantity === null
       : quantity !== null && Number(prev.quantity) === Number(quantity)) &&
@@ -281,6 +303,7 @@ export const listScans = (
         'r.base_quantity',
         'l.code as location_code',
         'r.voids_id',
+        'r.photo_file_id',
         'r.note',
         'r.scanned_at',
         'r.received_at',
@@ -309,6 +332,7 @@ export const listScans = (
       locationCode: r.location_code,
       voidsId: r.voids_id,
       voided: Boolean(r.voided),
+      photoFileId: r.photo_file_id,
       note: r.note,
       scannedAt: new Date(r.scanned_at).toISOString(),
       receivedAt: new Date(r.received_at).toISOString(),

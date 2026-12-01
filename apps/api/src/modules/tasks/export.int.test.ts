@@ -164,11 +164,11 @@ describe('results CSV export', () => {
     expect(res.text.startsWith('﻿')).toBe(true);
     const l = lines(res.text);
     expect(l[0]).toBe(
-      'barcode,name,base_unit,theoretical,counted,difference,difference_pct,status,flagged_for_recount,recount_pending,round',
+      'barcode,name,base_unit,theoretical,counted,difference,difference_pct,status,flagged_for_recount,recount_pending,round,damaged',
     );
     // 3 أصناف رغم pageSize=1: التصدير بلا ترقيم. 3 items despite pageSize=1: the export is not paged.
     expect(l).toHaveLength(4);
-    expect(l.some((r) => r.startsWith('X-A,') && r.includes(',10,7,-3,-30,short,yes,no,1'))).toBe(
+    expect(l.some((r) => r.startsWith('X-A,') && r.includes(',10,7,-3,-30,short,yes,no,1,0'))).toBe(
       true,
     );
     // الحقن: الباركود والاسم يسبقهما '. Injection: barcode and name get a leading '.
@@ -205,7 +205,7 @@ describe('results CSV export', () => {
     expect(closed.status, JSON.stringify(closed.body)).toBe(200);
     // بعد الإغلاق لا أثر لعدّ لاحق ولا للتفاوت المطلوب: المجمَّد ثابت. After close the frozen copy is fixed.
     const l = lines((await exp(managerA.token, tk.id, '?tolerancePct=99')).text);
-    expect(l[1]).toMatch(/^X-A,.*,10,7,-3,-30,short,yes,no,1$/);
+    expect(l[1]).toMatch(/^X-A,.*,10,7,-3,-30,short,yes,no,1,0$/);
   });
 
   it('403 without read_all (a blind-count employee), 401 without a token', async () => {

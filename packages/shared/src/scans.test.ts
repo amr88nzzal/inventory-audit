@@ -42,6 +42,28 @@ describe('scanEventSchema', () => {
   });
 });
 
+describe('damaged event', () => {
+  const damaged = {
+    id: id(3),
+    kind: 'damaged',
+    barcode: '6290001',
+    quantity: '2',
+    photoFileId: id(7),
+    scannedAt: '2026-11-27T10:00:00Z',
+  };
+  it('requires the photo and a positive quantity', () => {
+    expect(scanEventSchema.safeParse(damaged).success).toBe(true);
+    const noPhoto: Record<string, unknown> = { ...damaged };
+    delete noPhoto.photoFileId;
+    expect(scanEventSchema.safeParse(noPhoto).success).toBe(false);
+    expect(scanEventSchema.safeParse({ ...damaged, photoFileId: 'x' }).success).toBe(false);
+    expect(scanEventSchema.safeParse({ ...damaged, quantity: '0' }).success).toBe(false);
+  });
+  it('a plain count cannot carry a photo', () => {
+    expect(scanEventSchema.safeParse({ ...count, photoFileId: id(7) }).success).toBe(false);
+  });
+});
+
 describe('scanBatchSchema', () => {
   it('enforces size and unique ids', () => {
     expect(scanBatchSchema.safeParse({ events: [] }).success).toBe(false);

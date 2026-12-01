@@ -15,6 +15,7 @@ const ROW: ExportRow = {
   flaggedForRecount: true,
   recountPending: false,
   round: 2,
+  damaged: '3',
 };
 
 describe('writeCsv', () => {
@@ -50,9 +51,9 @@ describe('resultsToCsv', () => {
   it('writes the header and a row; a negative number stays a number', () => {
     const lines = resultsToCsv([ROW]).replace('﻿', '').split('\r\n');
     expect(lines[0]).toBe(
-      'barcode,name,base_unit,theoretical,counted,difference,difference_pct,status,flagged_for_recount,recount_pending,round',
+      'barcode,name,base_unit,theoretical,counted,difference,difference_pct,status,flagged_for_recount,recount_pending,round,damaged',
     );
-    expect(lines[1]).toBe('6290001,حليب,قطعة,10,4,-6,-60,short,yes,no,2');
+    expect(lines[1]).toBe('6290001,حليب,قطعة,10,4,-6,-60,short,yes,no,2,3');
   });
   it('leaves the percent empty when it is null', () => {
     const line = resultsToCsv([{ ...ROW, differencePct: null }]).split('\r\n')[1];

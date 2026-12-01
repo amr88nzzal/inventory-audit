@@ -235,7 +235,7 @@ export interface AuditRecordsTable {
   company_id: string;
   task_id: string;
   user_id: string;
-  kind: 'count' | 'void';
+  kind: 'count' | 'void' | 'damaged';
   location_id: string | null;
   item_id: string | null;
   barcode: string | null;
@@ -243,6 +243,8 @@ export interface AuditRecordsTable {
   unit_id: string | null;
   base_quantity: string | null;
   voids_id: string | null;
+  // صورة التلف: إلزامية لسجل damaged وحده. The damage photo: mandatory for a damaged record only.
+  photo_file_id: string | null;
   note: string | null;
   round: Generated<number>;
   scanned_at: Date;
