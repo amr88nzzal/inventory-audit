@@ -14,6 +14,8 @@ export interface DemoAccount {
   role: string | null;
   /** رموز المستودعات المسموحة؛ فارغ = كلها. Allowed warehouse codes; empty = all. */
   warehouses?: readonly string[];
+  /** كلمة مرور مؤقتة: تُجبر على التغيير عند أول دخول. A temporary password: forced change at first sign-in. */
+  mustChangePassword?: boolean;
 }
 
 export interface DemoWarehouse {
@@ -228,4 +230,42 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
     role: 'موظف جرد',
     warehouses: ['BR1'],
   },
+  // مراجع ثانٍ لإعادة العدّ في المستودع الرئيسي (لا يصحّ أن يكون من عدّ الصنف). A second reviewer for recounts in the main warehouse (it cannot be whoever counted the item).
+  {
+    username: 'demo.auditor3',
+    displayName: 'عمر مراجع ثانٍ',
+    role: 'موظف جرد',
+    warehouses: ['MAIN'],
+  },
+  // موظف جديد بكلمة مؤقتة: لتجربة شاشة تغيير كلمة المرور الإجبارية. A new hire on a temporary password: to try the forced password-change screen.
+  {
+    username: 'demo.newhire',
+    displayName: 'نور موظفة جديدة',
+    role: 'موظف جرد',
+    warehouses: ['MAIN'],
+    mustChangePassword: true,
+  },
 ];
+
+// بيانات سير العمل التجريبية (تُنشأ عبر واجهة API الحقيقية). Demo workflow data (created through the real API).
+export const DEMO_WORKFLOW = {
+  // باركودات مجهولة تسجّلها الموظفة وتُراجَع بقرارات مختلفة. Unknown barcodes the auditor registers, reviewed with different decisions.
+  pending: {
+    waiting: { barcode: '7000000000011', name: 'شوكولاتة بالحليب 100 غ', price: '0.900' },
+    approve: { barcode: '7000000000028', name: 'عصير تفاح 1 لتر', price: '1.150' },
+    reject: { barcode: '7000000000035', name: 'منتج بلا ملصق واضح' },
+    link: { barcode: '7000000000042', name: 'عصير برتقال (ملصق جديد)' },
+    branch: { barcode: '7000000000059', name: 'حليب طويل الأجل 1 لتر', price: '0.850' },
+  },
+  // باركود بديل مباشر لصنف قائم. A direct alternative barcode of an existing item.
+  alias: '5000000000017',
+  // باركود مجهول يُعدّ ولا يُسجَّل أبداً (يظهر في «غير المعرّفة»). An unknown barcode that is counted and never registered (shows in "unknown").
+  unknownCounted: '8800000000019',
+  titles: {
+    running: 'جرد قيد التنفيذ (تجريبي)',
+    closed: 'جرد مغلق (تجريبي)',
+    cancelled: 'جرد ملغى (تجريبي)',
+    blind: 'جرد أعمى لفرع عمّان (تجريبي)',
+    branchDraft: 'مسودة جرد فرع عمّان (تجريبي)',
+  },
+} as const;
