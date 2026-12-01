@@ -68,6 +68,7 @@ interface Row {
   flaggedForRecount: boolean;
   recountPending: boolean;
   round: number;
+  damaged: string;
 }
 interface Summary {
   items: number;
@@ -80,6 +81,7 @@ interface Summary {
   totalDifference: string;
   unknownBarcodes: number;
   unknownQuantity: string;
+  damagedQuantity: string;
   recountPending: number;
 }
 interface Unknown {
@@ -304,6 +306,11 @@ export const TaskResultsPage = ({
             {card(t('results.totalCounted'), s.totalCounted)}
             {card(t('results.totalDifference'), s.totalDifference)}
             {card(
+              t('results.damagedQuantity'),
+              s.damagedQuantity,
+              Number(s.damagedQuantity) > 0 ? 'orange.8' : undefined,
+            )}
+            {card(
               t('results.unknownBarcodes'),
               s.unknownBarcodes,
               s.unknownBarcodes > 0 ? 'orange.8' : undefined,
@@ -353,6 +360,7 @@ export const TaskResultsPage = ({
                   <Table.Th>{t('items.baseUnit')}</Table.Th>
                   <Table.Th>{t('results.theoretical')}</Table.Th>
                   <Table.Th>{t('results.counted')}</Table.Th>
+                  <Table.Th>{t('results.damaged')}</Table.Th>
                   <Table.Th>{t('results.difference')}</Table.Th>
                   <Table.Th>{t('results.pct')}</Table.Th>
                   <Table.Th>{t('entity.status')}</Table.Th>
@@ -384,6 +392,7 @@ export const TaskResultsPage = ({
                     <Table.Td>{r.baseUnit}</Table.Td>
                     <Table.Td>{r.theoretical}</Table.Td>
                     <Table.Td>{r.counted}</Table.Td>
+                    <Table.Td>{r.damaged}</Table.Td>
                     <Table.Td>{r.difference}</Table.Td>
                     <Table.Td>{r.differencePct === null ? '—' : `${r.differencePct}%`}</Table.Td>
                     <Table.Td>

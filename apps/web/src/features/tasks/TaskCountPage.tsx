@@ -1,9 +1,10 @@
-import { scanEventSchema } from '@inventory/shared';
+import { FILE_MAX_BYTES, scanEventSchema } from '@inventory/shared';
 import {
   ActionIcon,
   Alert,
   Badge,
   Button,
+  FileInput,
   Group,
   Modal,
   Paper,
@@ -68,12 +69,15 @@ interface Entry {
   quantity: string;
   status: 'created' | 'duplicate';
   unknownItem: boolean;
+  // سجل تالف: لا يُعدَّل بل يُحذف فقط. A damaged record: it is deleted, never edited.
+  damaged: boolean;
 }
 // رفض الخادم لحدث العدّ بحسب رمزه. The server's refusal of a count event, by code.
 const REJECT_ERRORS: Record<string, string> = {
   RECOUNT_RESTRICTED: 'scans.errRecount',
   INVALID_UNIT: 'count.errGeneric',
   INVALID_LOCATION: 'count.errGeneric',
+  INVALID_PHOTO: 'count.errDamagePhoto',
   IDEMPOTENCY_KEY_REUSED: 'count.errGeneric',
 };
 // آخر 6 إدخالات تكفي للتأكد دون إطالة الصفحة. The last 6 entries are enough to double-check without a long page.
@@ -139,6 +143,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const canRegister = usePermission('inventory.pending_item.create');
+  const canUpload = usePermission('inventory.file.upload');
+  // وضع التالف: كل إدخال يحتاج صورته الخاصة، وتُمسح بعد الحفظ. Damaged mode: each entry needs its own photo, cleared after saving.
+  const [damagedMode, setDamagedMode] = useState(false);
+  const [damagePhoto, setDamagePhoto] = useState<File | null>(null);
+  const uploadedPhotos = useRef(new Map<File, string>());
   const [registering, setRegistering] = useState<string | null>(null);
   const [registered, setRegistered] = useState<string | null>(null);
   const barcodeRef = useRef<HTMLInputElement>(null);
@@ -322,6 +331,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     if (busy) return;
     const code = barcode.trim();
     const qty = quantity.trim();
+    if (damagedMode && !damagePhoto) {
+      setError('count.errDamagePhoto');
+      beep('error');
+      return;
+    }
     // الخطوة 1: بطاقة الصنف. في وضع التأكيد يقف عندها حتى يؤكّد المستخدم الكمية.
     // Step 1: the item card. In confirm mode it stops here until the user confirms the quantity.
     let info: Lookup | null = card?.barcode === code ? card : null;
@@ -341,18 +355,35 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       }
     }
     const unitFor = card?.barcode === code ? chosenUnit : null;
-    const key = `${code}|${qty}|${locationId ?? ''}|${unitFor?.id ?? ''}`;
+    const key = `${damagedMode ? 'D' : 'C'}|${code}|${qty}|${locationId ?? ''}|${unitFor?.id ?? ''}`;
     const eventId = pending.current?.key === key ? pending.current.id : crypto.randomUUID();
-    const parsed = scanEventSchema.safeParse({
+    const base = {
       id: eventId,
-      kind: 'count',
       barcode: code,
       quantity: qty,
       scannedAt: new Date().toISOString(),
       ...(locationId ? { locationId } : {}),
       ...(unitFor ? { unitId: unitFor.id } : {}),
-    });
-    if (!parsed.success) {
+    };
+    // التالف: تُرفع الصورة أولاً (مرة واحدة حتى لو أُعيدت المحاولة) ثم يُبنى الحدث بمعرّفها.
+    // Damaged: the photo is uploaded first (once even across retries), then the event is built with its id.
+    let photoFileId: string | undefined;
+    if (damagedMode && damagePhoto) {
+      if (damagePhoto.size > FILE_MAX_BYTES) {
+        setError('count.errDamagePhotoSize');
+        beep('error');
+        return;
+      }
+      photoFileId = uploadedPhotos.current.get(damagePhoto);
+    }
+    const draft = damagedMode
+      ? scanEventSchema.safeParse({
+          ...base,
+          kind: 'damaged',
+          photoFileId: photoFileId ?? crypto.randomUUID(),
+        })
+      : scanEventSchema.safeParse({ ...base, kind: 'count' });
+    if (!draft.success) {
       setError(code && /^\S+$/u.test(code) ? 'count.errQuantity' : 'count.errBarcode');
       beep('error');
       return;
@@ -360,7 +391,13 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<ScanResult[]>(`/tasks/${id}/scans`, { events: [parsed.data] });
+      let event = draft.data;
+      if (damagedMode && damagePhoto && event.kind === 'damaged' && !photoFileId) {
+        const up = await api.upload<{ id: string }>('/files?purpose=damage_photo', damagePhoto);
+        uploadedPhotos.current.set(damagePhoto, up.data.id);
+        event = { ...event, photoFileId: up.data.id };
+      }
+      const r = await api.post<ScanResult[]>(`/tasks/${id}/scans`, { events: [event] });
       pending.current = null;
       const res = r.data[0];
       if (!res || res.status === 'rejected') {
@@ -378,14 +415,16 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           : unknownItem
             ? { tone: 'error', title: t('count.resultUnknown'), detail: code }
             : {
-                tone: 'success',
+                tone: damagedMode ? 'warning' : 'success',
                 title: name ?? code,
-                detail: t('count.resultSaved', { qty: `${formatQty(qty)}${unitLabel}` }),
+                detail: t(damagedMode ? 'count.resultDamaged' : 'count.resultSaved', {
+                  qty: `${formatQty(qty)}${unitLabel}`,
+                }),
               };
       setOutcome(outcomeNext);
       beep(outcomeNext.tone);
       // ما عدّه المستخدم من الصنف بعد هذا الإدخال. What the user has counted of the item including this entry.
-      if (res.status !== 'duplicate' && info?.found)
+      if (res.status !== 'duplicate' && info?.found && !damagedMode)
         setCard({
           ...info,
           mine: {
@@ -409,12 +448,14 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         quantity: qty,
         status: res.status === 'duplicate' ? 'duplicate' : 'created',
         unknownItem,
+        damaged: damagedMode,
       };
       setEntries((prev) => [entry, ...prev].slice(0, KEEP));
-      if (res.status !== 'duplicate')
+      if (res.status !== 'duplicate' && !damagedMode)
         setLog((prev) => [...prev, { id: res.id, key: info?.item?.id ?? `bc:${code}` }]);
       setBarcode('');
       setQuantity('1');
+      setDamagePhoto(null);
     } catch (e) {
       // الشبكة: نُبقي المعرّف ليُعاد الإرسال بأمان. Network: keep the id so a resend is safe.
       if (e instanceof ApiError && e.code === 'NETWORK') pending.current = { key, id: eventId };
@@ -675,6 +716,37 @@ export const TaskCountPage = ({ id }: { id: string }) => {
             {t('count.manualSearch')}
           </Button>
         </Group>
+        <Stack gap="xs" mt="sm">
+          <Switch
+            label={t('count.damaged')}
+            description={canUpload ? t('count.damagedHint') : t('count.damagedNoUpload')}
+            checked={damagedMode}
+            disabled={!running || !canUpload}
+            color="orange"
+            onChange={(e) => {
+              setDamagedMode(e.currentTarget.checked);
+              setDamagePhoto(null);
+            }}
+          />
+          {damagedMode && (
+            <>
+              <Alert color="orange" role="status">
+                {t('count.damagedActive')}
+              </Alert>
+              <FileInput
+                label={t('count.damagePhoto')}
+                description={t('count.damagePhotoHint')}
+                accept="image/jpeg,image/png,image/webp"
+                capture="environment"
+                value={damagePhoto}
+                onChange={setDamagePhoto}
+                clearable
+                maw={420}
+                required
+              />
+            </>
+          )}
+        </Stack>
       </form>
       {card && (
         <Paper withBorder p="sm" radius="md" aria-label={t('count.itemCard')} role="group">
@@ -917,12 +989,15 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                 <Table.Td>
                   {e.status === 'duplicate'
                     ? t('count.duplicate')
-                    : e.unknownItem
-                      ? t('count.unknown')
-                      : t('count.saved')}
+                    : e.damaged
+                      ? t('count.damagedLabel')
+                      : e.unknownItem
+                        ? t('count.unknown')
+                        : t('count.saved')}
                 </Table.Td>
                 <Table.Td>
                   {e.status !== 'duplicate' &&
+                    !e.damaged &&
                     (editing?.id === e.id ? (
                       <Group gap="xs" wrap="nowrap">
                         <Button size="xs" onClick={() => void saveEdit(e)}>

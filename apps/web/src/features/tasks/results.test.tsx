@@ -42,6 +42,7 @@ const row = (over: Record<string, unknown>) => ({
   flaggedForRecount: false,
   recountPending: false,
   round: 1,
+  damaged: '0',
   ...over,
 });
 const ROWS = [
@@ -79,6 +80,7 @@ const summary = (over: Record<string, unknown> = {}) => ({
   totalDifference: '-4',
   unknownBarcodes: 1,
   unknownQuantity: '5',
+  damagedQuantity: '0',
   recountPending: 1,
   ...over,
 });
@@ -267,5 +269,24 @@ describe('results CSV export', () => {
     await screen.findByText('6290002');
     await u.click(screen.getByRole('button', { name: 'تصدير CSV' }));
     expect(await screen.findByText('ليست لديك صلاحية لهذا الإجراء')).toBeInTheDocument();
+  });
+});
+
+describe('damaged in the results', () => {
+  it('shows the damaged column per row and the total apart from the counted total', async () => {
+    session(SUP, {
+      [RES]: () => ({
+        body: {
+          data: [row({ damaged: '3' })],
+          meta: meta({}, summary({ damagedQuantity: '7', totalCounted: '16' })),
+        },
+      }),
+    });
+    await renderApp('/tasks/t1/results');
+    const cell = await screen.findByRole('columnheader', { name: 'التالف' });
+    const idx = Array.from(cell.parentElement!.children).indexOf(cell);
+    const tr = screen.getByText('6290001').closest('tr') as HTMLElement;
+    expect(tr.children[idx]).toHaveTextContent('3');
+    expect(screen.getByText('إجمالي التالف').parentElement).toHaveTextContent('7');
   });
 });

@@ -309,7 +309,9 @@
     "errRecount": "The item is now in a recount by another reviewer.",
     "errNotRunning": "The task is not running.",
     "errNotAssigned": "You are not assigned to this task.",
-    "errGeneric": "Could not void."
+    "errGeneric": "Could not void.",
+    "kindDamaged": "Damaged",
+    "damagePhoto": "Damage photo"
   },
   "results": {
     "title": "Results and variances",
@@ -357,7 +359,9 @@
       "over": "Over",
       "short": "Short"
     },
-    "export": "Export CSV"
+    "export": "Export CSV",
+    "damaged": "Damaged",
+    "damagedQuantity": "Total damaged"
   },
   "close": {
     "open": "Close task",
@@ -516,7 +520,17 @@
     "sessionEntries": "Entries: {{count}}",
     "sessionItems": "Items: {{count}}",
     "sessionTime": "Time: {{count}} min",
-    "sessionRate": "{{count}} entries/h"
+    "sessionRate": "{{count}} entries/h",
+    "damaged": "Damaged",
+    "damagedHint": "Recorded apart from the good count and requires a damage photo.",
+    "damagedNoUpload": "You lack the photo upload permission damaged items need.",
+    "damagedActive": "Damaged mode: every scan is recorded as damaged and needs a new photo.",
+    "damagePhoto": "Damage photo",
+    "damagePhotoHint": "Required. JPEG, PNG or WebP up to 5 MB.",
+    "errDamagePhoto": "The damage photo is required: take or pick one, then try again",
+    "errDamagePhotoSize": "The photo is larger than 5 MB",
+    "resultDamaged": "Recorded as damaged: {{qty}}",
+    "damagedLabel": "Damaged"
   },
   "pending": {
     "title": "Unknown items",
