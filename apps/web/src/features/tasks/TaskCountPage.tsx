@@ -29,7 +29,8 @@ import { usePermission } from '../../auth/AuthProvider';
 import { RegisterUnknownModal } from '../pending-items/RegisterUnknownModal';
 import { CameraScanner } from './CameraScanner';
 import { parseScansSearch } from './TaskScansPage';
-import { formatQty, stepQty, toBase } from './count-utils';
+import { formatQty, sessionStats, stepQty, toBase } from './count-utils';
+import type { SessionEntry } from './count-utils';
 import type { Task } from './types';
 
 interface ScanResult {
@@ -123,6 +124,14 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
+  // سجل الجلسة كاملاً (لا يُقصّ مثل قائمة آخر الإدخالات) لعدّادات الأداء. The full session log (not trimmed like the recent list) for the stats.
+  const [log, setLog] = useState<SessionEntry[]>([]);
+  const sessionStart = useRef(Date.now());
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const h = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(h);
+  }, []);
   // الموقع الحالي (اختياري): يُحفظ لكل مهمة في المتصفح. The current location (optional): remembered per task in the browser.
   const [locationId, setLocationId] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -398,6 +407,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         unknownItem,
       };
       setEntries((prev) => [entry, ...prev].slice(0, KEEP));
+      if (res.status !== 'duplicate')
+        setLog((prev) => [...prev, { id: res.id, key: info?.item?.id ?? `bc:${code}` }]);
       setBarcode('');
       setQuantity('1');
     } catch (e) {
@@ -482,6 +493,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         return;
       }
       setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+      setLog((prev) => prev.filter((e) => e.id !== entry.id));
       setOutcome({
         tone: 'warning',
         title: entry.name ?? entry.barcode,
@@ -494,6 +506,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       beep('error');
     }
   };
+  const stats = sessionStats(log, sessionStart.current, now);
   const undoable = entries.find((e) => e.status === 'created');
 
   // اختصارات: Esc يمسح الإدخال الحالي، F2 للكمية، Ctrl+Z يحذف آخر عدّة (ما لم يكن المستخدم يكتب نصاً).
@@ -797,6 +810,14 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       <Text size="xs" c="dimmed">
         {t('count.shortcuts')}
       </Text>
+      <Group gap="lg" aria-label={t('count.session')} role="group">
+        <Text size="sm">{t('count.sessionEntries', { count: stats.entries })}</Text>
+        <Text size="sm">{t('count.sessionItems', { count: stats.items })}</Text>
+        <Text size="sm" c="dimmed">
+          {t('count.sessionTime', { count: stats.minutes })}
+          {stats.perHour !== null && ` · ${t('count.sessionRate', { count: stats.perHour })}`}
+        </Text>
+      </Group>
       <Title order={2} size="h4">
         {t('count.recent')}
       </Title>
