@@ -1,22 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
 import { lookupFeedback } from './scan';
+import type { TaskLookup } from './scan';
+
+const reply = (over: Partial<TaskLookup> = {}): TaskLookup => ({
+  found: true,
+  item: { name: 'شاي', baseUnit: 'علبة' },
+  mine: { entries: 0, baseQuantity: '0' },
+  restricted: false,
+  ...over,
+});
 
 describe('lookupFeedback', () => {
-  it('found / unknown / offline', async () => {
-    expect(await lookupFeedback(async () => ({ name: 'شاي' }))).toEqual({
-      kind: 'found',
-      name: 'شاي',
-    });
-    expect(
-      await lookupFeedback(async () => {
-        throw new ApiError(404, 'NOT_FOUND', 'x');
-      }),
-    ).toEqual({ kind: 'unknown' });
+  it('found without a previous count carries only the name', async () => {
+    expect(await lookupFeedback(async () => reply())).toEqual({ kind: 'found', name: 'شاي' });
   });
 
-  it('network errors, 5xx and auth failures are not a verdict on the barcode', async () => {
-    for (const status of [null, 500, 503, 401, 403]) {
+  it('found with a previous count carries it in the base unit', async () => {
+    expect(
+      await lookupFeedback(async () => reply({ mine: { entries: 2, baseQuantity: '30' } })),
+    ).toEqual({ kind: 'found', name: 'شاي', mine: { quantity: '30', unit: 'علبة' } });
+  });
+
+  it('an unknown barcode is found:false, an answer rather than an error', async () => {
+    expect(await lookupFeedback(async () => reply({ found: false, item: null }))).toEqual({
+      kind: 'unknown',
+    });
+  });
+
+  it('an item under someone else’s recount is restricted even when found', async () => {
+    expect(await lookupFeedback(async () => reply({ restricted: true }))).toEqual({
+      kind: 'restricted',
+    });
+  });
+
+  it('network errors, 404 (task not assigned), 5xx and auth failures are no verdict on the barcode', async () => {
+    for (const status of [null, 404, 500, 503, 401, 403]) {
       expect(
         await lookupFeedback(async () => {
           throw new ApiError(status, 'X', 'x');
