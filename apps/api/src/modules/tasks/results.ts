@@ -8,6 +8,7 @@ import {
 import type { PageMeta, ReportRow, ReportSummary, TaskResultsQuery } from '@inventory/shared';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
+import { recordAudit } from '../audit';
 import { withTenant } from '../../db';
 import { loadVisible } from './service';
 import type { Actor, TaskDeps, Trx } from './service';
@@ -343,6 +344,12 @@ export const exportResults = (
         ? await frozenReport(trx, taskId)
         : await liveReport(trx, task, query.tolerancePct);
     const rows = buildRows(report, query);
+    await recordAudit(trx, actor, {
+      action: 'task.export',
+      entityType: 'task',
+      entityId: taskId,
+      details: { taskNo: task.task_no, rows: rows.length },
+    });
     return { csv: resultsToCsv(rows), taskNo: task.task_no };
   });
 

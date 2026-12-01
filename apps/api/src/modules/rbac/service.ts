@@ -5,6 +5,7 @@ import type { Kysely, Transaction } from 'kysely';
 import { newId, withTenant } from '../../db';
 import type { Database } from '../../db';
 import { AppError } from '../../errors';
+import { recordAudit } from '../audit';
 import type { PermissionService } from './permissions';
 
 export interface RbacDeps {
@@ -133,6 +134,12 @@ export const createRole = async (
           )
           .execute();
       }
+      await recordAudit(trx, actor, {
+        action: 'role.create',
+        entityType: 'role',
+        entityId: id,
+        details: { name: input.name, permissions: input.permissions.length },
+      });
       const [view] = await loadRoles(trx, { id });
       return view!;
     });
@@ -198,6 +205,12 @@ export const updateRole = async (
             .execute();
         }
       }
+      await recordAudit(trx, actor, {
+        action: 'role.update',
+        entityType: 'role',
+        entityId: roleId,
+        details: input.permissions ? { permissions: input.permissions.length } : {},
+      });
       const [v] = await loadRoles(trx, { id: roleId });
       return v!;
     });
@@ -234,6 +247,7 @@ export const deleteRole = async (deps: RbacDeps, actor: Actor, roleId: string): 
       .set({ deleted_at: new Date(), updated_at: new Date(), updated_by: actor.userId })
       .where('id', '=', roleId)
       .execute();
+    await recordAudit(trx, actor, { action: 'role.delete', entityType: 'role', entityId: roleId });
   });
   deps.permissions.invalidateCompany(actor.companyId);
 };
@@ -311,6 +325,12 @@ export const setUserRoles = async (
         )
         .execute();
     }
+    await recordAudit(trx, actor, {
+      action: 'user.assign_roles',
+      entityType: 'user',
+      entityId: targetUserId,
+      details: { roles: roleIds.length },
+    });
     return wanted;
   });
   deps.permissions.invalidateCompany(actor.companyId);

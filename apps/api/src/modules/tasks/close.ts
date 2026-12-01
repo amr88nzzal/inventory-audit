@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { CloseTaskInput } from '@inventory/shared';
 import { withTenant } from '../../db';
 import { AppError } from '../../errors';
+import { recordAudit } from '../audit';
 import { liveReport } from './results';
 import { loadVisible, view } from './service';
 import type { Actor, TaskDeps, TaskView } from './service';
@@ -137,6 +138,17 @@ export const closeTask = (
         currentVersion: task.version + 1,
       });
 
+    await recordAudit(trx, actor, {
+      action: 'task.close',
+      entityType: 'task',
+      entityId: taskId,
+      details: {
+        taskNo: task.task_no,
+        items: report.rows.length,
+        flagged: report.summary.flagged,
+        acknowledgedFlagged: input.acknowledgeFlagged,
+      },
+    });
     const closed = await view(trx, await loadVisible(trx, actor, taskId, true));
     await trx
       .insertInto('idempotency_keys')

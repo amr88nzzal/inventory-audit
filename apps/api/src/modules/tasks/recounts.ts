@@ -3,6 +3,7 @@ import type { PageMeta, RecountRequestInput } from '@inventory/shared';
 import { sql } from 'kysely';
 import { newId, withTenant } from '../../db';
 import { AppError } from '../../errors';
+import { recordAudit } from '../audit';
 import { liveReport, pendingRecounts } from './results';
 import { loadVisible } from './service';
 import type { Actor, TaskDeps } from './service';
@@ -108,6 +109,14 @@ export const requestRecounts = (
         .execute();
       results.push({ itemId, status: 'created', round });
     }
+    const created = results.filter((r) => r.status === 'created').length;
+    if (created > 0)
+      await recordAudit(trx, actor, {
+        action: 'task.recount',
+        entityType: 'task',
+        entityId: taskId,
+        details: { taskNo: task.task_no, items: created, assigneeId: input.assigneeId },
+      });
     return results;
   });
 

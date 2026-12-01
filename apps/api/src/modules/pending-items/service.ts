@@ -12,6 +12,7 @@ import type { Kysely, Transaction } from 'kysely';
 import { newId, withTenant } from '../../db';
 import type { Database } from '../../db';
 import { AppError } from '../../errors';
+import { recordAudit } from '../audit';
 import { addAliasInTrx, insertItemInTrx, itemIdByBarcode } from '../items';
 
 export interface PendingDeps {
@@ -236,6 +237,12 @@ export const approvePendingItem = (
       }))
       .where('id', '=', id)
       .execute();
+    await recordAudit(trx, actor, {
+      action: 'pending_item.approve',
+      entityType: 'pending_item',
+      entityId: id,
+      details: { barcode: row.barcode, itemId },
+    });
     return { pending: await loadView(trx, id), itemId };
   });
 
@@ -264,6 +271,12 @@ export const linkPendingItem = (
       }))
       .where('id', '=', id)
       .execute();
+    await recordAudit(trx, actor, {
+      action: 'pending_item.link',
+      entityType: 'pending_item',
+      entityId: id,
+      details: { barcode: row.barcode, itemId: input.itemId },
+    });
     return loadView(trx, id);
   });
 
@@ -274,7 +287,7 @@ export const rejectPendingItem = (
   input: RejectPendingItemInput,
 ): Promise<PendingItemView> =>
   withTenant(deps.db, actor, async ({ trx }) => {
-    await lockPending(trx, id, input.version);
+    const row = await lockPending(trx, id, input.version);
     await trx
       .updateTable('pending_items')
       .set((eb) => ({
@@ -288,5 +301,11 @@ export const rejectPendingItem = (
       }))
       .where('id', '=', id)
       .execute();
+    await recordAudit(trx, actor, {
+      action: 'pending_item.reject',
+      entityType: 'pending_item',
+      entityId: id,
+      details: { barcode: row.barcode, reason: input.reason },
+    });
     return loadView(trx, id);
   });

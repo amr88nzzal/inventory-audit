@@ -5,6 +5,7 @@ import { createApp } from './app';
 import { createAuthModule } from './modules/auth';
 import { createPlatformModule } from './modules/platform';
 import { createItemsModule } from './modules/items';
+import { createAuditModule } from './modules/audit';
 import { createRbacModule } from './modules/rbac';
 import { createTasksModule } from './modules/tasks';
 import { createWarehousesModule } from './modules/warehouses';
@@ -113,6 +114,7 @@ beforeAll(async () => {
     [auth.protectedRouter, '/auth'],
     [rbac.router, ''],
     [createItemsModule({ db: t.db, requirePermission: rbac.requirePermission }).router, ''],
+    [createAuditModule({ db: t.db, requirePermission: rbac.requirePermission }).router, ''],
     [
       createTasksModule({
         db: t.db,

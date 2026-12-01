@@ -546,7 +546,8 @@
       "item": "Items",
       "task": "Audit tasks",
       "file": "Photos & files",
-      "pending_item": "Unknown items"
+      "pending_item": "Unknown items",
+      "audit": "Audit log"
     },
     "action": {
       "read": "View",
@@ -582,6 +583,9 @@
           "reset_password": "Generates a new temporary password for a user.",
           "assign_role": "Sets a user's roles.",
           "assign_warehouse": "Sets the warehouses a user works on."
+        },
+        "audit": {
+          "read": "Reads the audit log: who did what and when."
         }
       },
       "inventory": {
