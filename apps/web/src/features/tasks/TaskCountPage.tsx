@@ -4,6 +4,7 @@ import {
   Button,
   Group,
   Paper,
+  Select,
   Skeleton,
   Stack,
   Table,
@@ -33,6 +34,9 @@ interface ScanResult {
 interface Entry {
   id: string;
   barcode: string;
+  // موقع الإدخال: للعرض ولإبقائه عند تعديل الكمية. The entry's location: shown, and kept when the quantity is edited.
+  locationId: string | null;
+  locationCode: string | null;
   // اسم الصنف إن عُرف (بحث بعد التسجيل، لا يمنعه). The item name if known (a lookup after saving, never blocking it).
   name: string | null;
   quantity: string;
@@ -71,6 +75,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
+  // الموقع الحالي (اختياري): يُحفظ لكل مهمة في المتصفح. The current location (optional): remembered per task in the browser.
+  const [locationId, setLocationId] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // تعديل كمية إدخال: معرّفه والنص الجديد. Editing an entry's quantity: its id and the new text.
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -88,6 +94,51 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     retry: false,
   });
 
+  const warehouseId = task.data?.warehouseId;
+  const locations = useQuery({
+    queryKey: ['task-locations', warehouseId],
+    enabled: Boolean(warehouseId),
+    // عدم الصلاحية أو أي فشل = لا قائمة فيعمل العدّ بلا موقع. No permission or any failure = no list, so counting works without a location.
+    queryFn: async () => {
+      try {
+        return (
+          await api.get<{ id: string; code: string; name: string; active: boolean }[]>(
+            `/warehouses/${warehouseId}/locations`,
+          )
+        ).data.filter((l) => l.active);
+      } catch {
+        return [];
+      }
+    },
+    retry: false,
+  });
+  const locationOptions = (locations.data ?? []).map((l) => ({
+    value: l.id,
+    label: `${l.code} · ${l.name}`,
+  }));
+  const locKey = `inventory.location.${id}`;
+  useEffect(() => {
+    if (!locations.data) return;
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(locKey);
+    } catch {
+      saved = null;
+    }
+    setLocationId(saved && locations.data.some((l) => l.id === saved) ? saved : null);
+  }, [locations.data, locKey]);
+  const pickLocation = (v: string | null) => {
+    setLocationId(v);
+    try {
+      if (v) localStorage.setItem(locKey, v);
+      else localStorage.removeItem(locKey);
+    } catch {
+      /* التخزين غير متاح: يبقى الاختيار في الذاكرة. Storage unavailable: the choice stays in memory. */
+    }
+  };
+  const locationCodeOf = (lid: string | null) =>
+    (locations.data ?? []).find((l) => l.id === lid)?.code ?? null;
+
   const running = task.data?.status === 'in_progress';
   // التركيز الأولي لتجهيز القارئ للمسح الفوري. Initial focus so a scanner can fire at once.
   useEffect(() => {
@@ -99,7 +150,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     if (busy) return;
     const code = barcode.trim();
     const qty = quantity.trim();
-    const key = `${code}|${qty}`;
+    const key = `${code}|${qty}|${locationId ?? ''}`;
     const eventId = pending.current?.key === key ? pending.current.id : crypto.randomUUID();
     const parsed = scanEventSchema.safeParse({
       id: eventId,
@@ -107,6 +158,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       barcode: code,
       quantity: qty,
       scannedAt: new Date().toISOString(),
+      ...(locationId ? { locationId } : {}),
     });
     if (!parsed.success) {
       setError(code && /^\S+$/u.test(code) ? 'count.errQuantity' : 'count.errBarcode');
@@ -143,6 +195,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       const entry: Entry = {
         id: res.id,
         barcode: code,
+        locationId,
+        locationCode: locationCodeOf(locationId),
         name,
         quantity: qty,
         status: res.status === 'duplicate' ? 'duplicate' : 'created',
@@ -181,6 +235,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       barcode: entry.barcode,
       quantity: text,
       scannedAt: at,
+      ...(entry.locationId ? { locationId: entry.locationId } : {}),
     });
     if (!parsed.success || Number(text) === Number(entry.quantity)) {
       setEditError('count.errQuantity');
@@ -229,6 +284,20 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         {`${t('count.title')} — #${k.taskNo} ${k.title}`}
       </Title>
       {!running && <Alert color="orange">{t('count.notRunning')}</Alert>}
+      {locationOptions.length > 0 && (
+        <Select
+          label={t('count.location')}
+          description={t('count.locationHint')}
+          data={locationOptions}
+          value={locationId}
+          onChange={pickLocation}
+          placeholder={t('count.noLocation')}
+          clearable
+          searchable
+          disabled={!running}
+          maw={420}
+        />
+      )}
       <form onSubmit={(e) => void submit(e)} noValidate>
         <Group align="flex-end">
           <TextInput
@@ -327,6 +396,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                     </>
                   ) : (
                     e.barcode
+                  )}
+                  {e.locationCode && (
+                    <Text c="dimmed" size="xs" dir="auto">
+                      {`${t('count.location')}: ${e.locationCode}`}
+                    </Text>
                   )}
                 </Table.Td>
                 <Table.Td dir="ltr">

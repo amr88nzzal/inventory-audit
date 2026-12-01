@@ -465,7 +465,10 @@
     "newQuantity": "New quantity",
     "saveEdit": "Save",
     "cancelEdit": "Cancel",
-    "errEdit": "Could not edit the quantity, try again."
+    "errEdit": "Could not edit the quantity, try again.",
+    "location": "Current location",
+    "locationHint": "Every entry after choosing is recorded at this location (optional)",
+    "noLocation": "No location"
   },
   "pending": {
     "title": "Unknown items",
