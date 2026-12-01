@@ -26,6 +26,8 @@ import { ItemDetailPage } from './features/items/ItemDetailPage';
 import { ItemsImportPage } from './features/items/ItemsImportPage';
 import { ItemsPage } from './features/items/ItemsPage';
 import { parseItemSearch } from './features/items/types';
+import { AuditLogPage } from './features/audit/AuditLogPage';
+import { parseAuditSearch } from './features/audit/types';
 import { PendingItemsPage } from './features/pending-items/PendingItemsPage';
 import { parsePendingSearch } from './features/pending-items/types';
 import { TaskCountPage } from './features/tasks/TaskCountPage';
@@ -154,6 +156,21 @@ const pendingItems = createRoute({
     const navigate = useNavigate({ from: '/pending-items' });
     return (
       <PendingItemsPage
+        search={search}
+        onSearch={(next) => void navigate({ search: (prev) => ({ ...prev, ...next }) })}
+      />
+    );
+  },
+});
+const auditLog = createRoute({
+  getParentRoute: () => authed,
+  path: '/audit-log',
+  validateSearch: parseAuditSearch,
+  component: function AuditLog() {
+    const search = useSearch({ from: '/authed/audit-log' });
+    const navigate = useNavigate({ from: '/audit-log' });
+    return (
+      <AuditLogPage
         search={search}
         onSearch={(next) => void navigate({ search: (prev) => ({ ...prev, ...next }) })}
       />
@@ -312,6 +329,7 @@ export const routeTree = root.addChildren([
     itemsImport,
     itemDetail,
     pendingItems,
+    auditLog,
     tasks,
     taskDetail,
     taskBalances,

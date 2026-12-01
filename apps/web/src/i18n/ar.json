@@ -68,7 +68,8 @@
     "tasks": "مهام الجرد",
     "users": "المستخدمون",
     "pendingItems": "المواد غير المعرّفة",
-    "roles": "الأدوار"
+    "roles": "الأدوار",
+    "audit": "سجل التدقيق"
   },
   "entity": {
     "code": "الرمز",
@@ -663,5 +664,43 @@
     "versionConflict": "عدّل أحد الدور قبلك؛ أعد تحميل الصفحة وحاول مجدداً.",
     "escalation": "لا يمكنك منح صلاحيات لا تملكها أنت.",
     "notFound": "الدور غير موجود."
+  },
+  "audit": {
+    "title": "سجل التدقيق",
+    "hint": "من فعل ماذا ومتى. السجل للقراءة فقط ولا يُعدَّل.",
+    "group": "نوع الحدث",
+    "when": "الوقت",
+    "who": "الفاعل",
+    "what": "الحدث",
+    "details": "تفاصيل",
+    "empty": "لا أحداث مسجّلة",
+    "groups": {
+      "task": "المهام",
+      "pending_item": "المواد غير المعرّفة",
+      "role": "الأدوار",
+      "user": "المستخدمون"
+    },
+    "action": {
+      "task_start": "بدء مهمة",
+      "task_cancel": "إلغاء مهمة",
+      "task_close": "إغلاق مهمة",
+      "task_export": "تصدير نتائج",
+      "task_recount": "طلب إعادة عدّ",
+      "pending_item_approve": "اعتماد مادة",
+      "pending_item_reject": "رفض مادة",
+      "pending_item_link": "ربط مادة بصنف",
+      "role_create": "إنشاء دور",
+      "role_update": "تعديل دور",
+      "role_delete": "حذف دور",
+      "user_assign_roles": "تغيير أدوار مستخدم",
+      "user_reset_password": "إعادة كلمة مرور"
+    },
+    "d": {
+      "taskNo": "مهمة #{{n}}",
+      "barcode": "الباركود {{v}}",
+      "items": "{{n}} صنف",
+      "reason": "السبب: {{v}}",
+      "name": "{{v}}"
+    }
   }
 }

@@ -68,7 +68,8 @@
     "tasks": "Count tasks",
     "users": "Users",
     "pendingItems": "Unknown items",
-    "roles": "Roles"
+    "roles": "Roles",
+    "audit": "Audit log"
   },
   "entity": {
     "code": "Code",
@@ -663,5 +664,43 @@
     "versionConflict": "Someone changed this role before you; reload the page and try again.",
     "escalation": "You cannot grant permissions you do not hold.",
     "notFound": "Role not found."
+  },
+  "audit": {
+    "title": "Audit log",
+    "hint": "Who did what and when. Read-only; entries are never edited.",
+    "group": "Event type",
+    "when": "When",
+    "who": "Who",
+    "what": "Event",
+    "details": "Details",
+    "empty": "No events recorded",
+    "groups": {
+      "task": "Tasks",
+      "pending_item": "Unknown items",
+      "role": "Roles",
+      "user": "Users"
+    },
+    "action": {
+      "task_start": "Task started",
+      "task_cancel": "Task cancelled",
+      "task_close": "Task closed",
+      "task_export": "Results exported",
+      "task_recount": "Recount requested",
+      "pending_item_approve": "Item approved",
+      "pending_item_reject": "Item rejected",
+      "pending_item_link": "Item linked to product",
+      "role_create": "Role created",
+      "role_update": "Role updated",
+      "role_delete": "Role deleted",
+      "user_assign_roles": "User roles changed",
+      "user_reset_password": "Password reset"
+    },
+    "d": {
+      "taskNo": "Task #{{n}}",
+      "barcode": "Barcode {{v}}",
+      "items": "{{n}} items",
+      "reason": "Reason: {{v}}",
+      "name": "{{v}}"
+    }
   }
 }
