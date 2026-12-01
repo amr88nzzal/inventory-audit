@@ -25,6 +25,7 @@ import { listBalances, uploadBalances } from './balances';
 import { closeTask } from './close';
 import { listRecounts, myRecounts, requestRecounts } from './recounts';
 import { exportResults, taskResults, unknownBarcodes } from './results';
+import { lookupBarcode } from './lookup';
 import { listScans, submitScans } from './scans';
 import { taskSummary } from './summary';
 import {
@@ -146,6 +147,21 @@ export const createTaskRouter = (
     const batch = parseInput(scanBatchSchema, req.body);
     res.json({ data: await submitScans(deps, actorOf(req), id, batch), meta: {} });
   });
+
+  // بطاقة الصنف قبل التسجيل (للعدّاد المسند فقط). The item card before saving (assigned counters only).
+  router.get(
+    '/tasks/:id/lookup/:barcode',
+    requirePermission('inventory.task.scan'),
+    async (req, res) => {
+      const data = await lookupBarcode(
+        deps,
+        actorOf(req),
+        idParam(req),
+        String(req.params['barcode']),
+      );
+      res.json({ data, meta: {} });
+    },
+  );
 
   router.get('/tasks/:id/scans', requirePermission('inventory.task.read'), async (req, res) => {
     const q = parseInput(scanListQuerySchema, req.query);
