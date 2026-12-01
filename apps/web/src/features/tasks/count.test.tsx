@@ -338,3 +338,90 @@ describe('count screen: result card and recent entries', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe('count screen: current location', () => {
+  const LOCS = [
+    { id: '11111111-1111-4111-8111-111111111111', code: 'A1', name: 'رف 1', active: true },
+    { id: '22222222-2222-4222-8222-222222222222', code: 'A2', name: 'رف 2', active: true },
+    { id: '33333333-3333-4333-8333-333333333333', code: 'OLD', name: 'قديم', active: false },
+  ];
+  const withLocs = (extra: Record<string, Handler> = {}) =>
+    session(SCAN, TASK, {
+      'GET /warehouses/w/locations': () => ok(LOCS),
+      'POST /tasks/t1/scans': (body) => {
+        const evs = (body as { events: { id: string }[] }).events;
+        return ok(evs.map((e) => ({ id: e.id, status: 'created' })));
+      },
+      ...extra,
+    });
+  const ev = (server: ReturnType<typeof session>, n = 0) =>
+    (post(server)[n]!.body as { events: Record<string, unknown>[] }).events;
+
+  afterEach(() => localStorage.clear());
+
+  it('without a pick, the event carries no location', async () => {
+    const server = withLocs();
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '111{Enter}');
+    await waitFor(() => expect(post(server)).toHaveLength(1));
+    expect(ev(server)[0]).not.toHaveProperty('locationId');
+  });
+
+  it('the picked location is sent with each count, listed in the table, and kept on a quantity edit', async () => {
+    const server = withLocs();
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('combobox', { name: 'الموقع الحالي' }));
+    expect(screen.queryByRole('option', { name: 'OLD · قديم', hidden: true })).toBeNull();
+    await u.click(screen.getByRole('option', { name: 'A2 · رف 2', hidden: true }));
+    await u.type(screen.getByLabelText('الباركود'), '111{Enter}');
+    await waitFor(() => expect(post(server)).toHaveLength(1));
+    expect(ev(server)[0]).toMatchObject({
+      kind: 'count',
+      locationId: '22222222-2222-4222-8222-222222222222',
+    });
+    expect(await screen.findByText('الموقع الحالي: A2')).toBeInTheDocument();
+    await u.click(await screen.findByRole('button', { name: 'تعديل الكمية' }));
+    const input = screen.getByLabelText('الكمية الجديدة');
+    await u.clear(input);
+    await u.type(input, '3');
+    await u.click(screen.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(post(server)).toHaveLength(2));
+    expect(ev(server, 1)[1]).toMatchObject({
+      kind: 'count',
+      quantity: '3',
+      locationId: '22222222-2222-4222-8222-222222222222',
+    });
+  });
+
+  it('remembers the choice per task and forgets a location that no longer exists', async () => {
+    localStorage.setItem('inventory.location.t1', '11111111-1111-4111-8111-111111111111');
+    withLocs();
+    await renderApp('/tasks/t1/count');
+    expect(await screen.findByDisplayValue('A1 · رف 1')).toBeInTheDocument();
+  });
+
+  it('ignores a remembered location that no longer exists', async () => {
+    localStorage.setItem('inventory.location.t1', 'gone');
+    const server = withLocs();
+    await renderApp('/tasks/t1/count');
+    await screen.findByRole('combobox', { name: 'الموقع الحالي' });
+    expect(screen.getByRole('combobox', { name: 'الموقع الحالي' })).toHaveValue('');
+    await userEvent.setup().type(screen.getByLabelText('الباركود'), '111{Enter}');
+    await waitFor(() => expect(post(server)).toHaveLength(1));
+    expect(ev(server)[0]).not.toHaveProperty('locationId');
+  });
+
+  it('no locations or no permission: no selector and counting still works', async () => {
+    const server = session(SCAN, TASK, {
+      'GET /warehouses/w/locations': () => fail(403, 'FORBIDDEN'),
+      'POST /tasks/t1/scans': () => ok([created('e1')]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '111{Enter}');
+    await waitFor(() => expect(post(server)).toHaveLength(1));
+    expect(screen.queryByRole('combobox', { name: 'الموقع الحالي' })).not.toBeInTheDocument();
+    expect(ev(server)[0]).not.toHaveProperty('locationId');
+  });
+});
