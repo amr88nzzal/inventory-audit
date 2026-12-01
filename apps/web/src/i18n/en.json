@@ -58,7 +58,15 @@
     "welcome": "Welcome, {{name}}",
     "company": "Company: {{code}}",
     "permissions": "Your permissions: {{count}}",
-    "soon": "The screens (warehouses, items, tasks) arrive in the next batches."
+    "tasksTitle": "Audit tasks",
+    "due": "{{count}} draft(s) past their start time and not started",
+    "running": "In progress now",
+    "blindHidden": "Blind count: progress is hidden from you",
+    "countedOnly": "{{count}} item(s) counted (no theoretical balance uploaded)",
+    "progress": "{{counted}} of {{total}} items counted ({{pct}}%)",
+    "progressLabel": "Progress of task {{title}}",
+    "pending": "Unknown items awaiting a decision: {{count}}",
+    "review": "Review"
   },
   "nav": {
     "home": "Home",
