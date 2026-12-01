@@ -26,6 +26,7 @@ import { closeTask } from './close';
 import { listRecounts, myRecounts, requestRecounts } from './recounts';
 import { exportResults, taskResults, unknownBarcodes } from './results';
 import { listScans, submitScans } from './scans';
+import { taskSummary } from './summary';
 import {
   cancelTask,
   createTask,
@@ -71,6 +72,11 @@ export const createTaskRouter = (
     const query = parseInput(taskListQuerySchema, req.query);
     const { data, meta } = await listTasks(deps, actorOf(req), query, await seesAll(req));
     res.json({ data, meta });
+  });
+
+  // ملخص اللوحة الرئيسية؛ قبل /tasks/:id. The home dashboard summary; before /tasks/:id.
+  router.get('/tasks/summary', requirePermission('inventory.task.read'), async (req, res) => {
+    res.json({ data: await taskSummary(deps, actorOf(req), await seesAll(req)), meta: {} });
   });
 
   // قبل /tasks/:id كي لا يُفهم الاسم معرّفاً. Before /tasks/:id so the name is never read as an id.
