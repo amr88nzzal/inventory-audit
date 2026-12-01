@@ -495,7 +495,12 @@
     "confirmDelete": "Confirm delete",
     "resultDeleted": "Entry deleted",
     "errDelete": "Could not delete the entry, try again.",
-    "shortcuts": "Shortcuts: Esc clear · F2 quantity · Ctrl+Z delete last entry"
+    "shortcuts": "Shortcuts: Esc clear · F2 quantity · Ctrl+Z delete last entry",
+    "manualSearch": "Search item manually",
+    "searchLabel": "Item name, SKU or part of the barcode",
+    "searchHint": "For a damaged or unreadable barcode. Type at least 2 characters.",
+    "searchEmpty": "No matching items",
+    "searchResults": "Search results"
   },
   "pending": {
     "title": "Unknown items",

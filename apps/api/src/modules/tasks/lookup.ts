@@ -1,4 +1,4 @@
-import { BARCODE_PATTERN } from '@inventory/shared';
+import { BARCODE_PATTERN, escapeLike, normalizeSearch } from '@inventory/shared';
 import { sql } from 'kysely';
 import { withTenant } from '../../db';
 import { AppError } from '../../errors';
@@ -110,4 +110,49 @@ export const lookupBarcode = (
       mine: { entries: Number(mine.n), baseQuantity: mine.q },
       restricted: Boolean(rc && rc.assignee_id !== actor.userId),
     };
+  });
+
+export interface ItemHit {
+  id: string;
+  barcode: string;
+  sku: string | null;
+  name: string;
+  baseUnit: string;
+}
+
+const SEARCH_LIMIT = 15;
+const SEARCH_MIN = 2;
+
+// بحث يدوي عن صنف حين يكون الباركود تالفاً أو غير مقروء: بالاسم أو الرمز أو أي جزء من الباركود (كل كلمة تُطابق).
+// للعدّاد المسند فقط ولا يحتاج `inventory.item.read`؛ لا يكشف أرصدة ولا عدّات.
+// Manual item search for a damaged or unreadable barcode: by name, SKU or any part of the barcode (every word must match).
+// Assigned counters only, no `inventory.item.read` needed; it reveals no balances or counts.
+export const searchItemsForCount = (
+  deps: TaskDeps,
+  actor: Actor,
+  taskId: string,
+  text: string,
+): Promise<ItemHit[]> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    await loadVisible(trx, actor, taskId, false);
+    const words = normalizeSearch(text)
+      .split(' ')
+      .filter((w) => w !== '');
+    // بحث قصير جداً يعيد كل الأصناف تقريباً: نرفضه بقائمة فارغة. A too-short search matches nearly everything: answer with an empty list.
+    if (words.length === 0 || words.join('').length < SEARCH_MIN) return [];
+    let q = trx
+      .selectFrom('items')
+      .select(['id', 'barcode', 'sku', 'name', 'base_unit'])
+      .where('deleted_at', 'is', null)
+      .where('active', '=', true);
+    for (const w of words)
+      q = q.where(sql<boolean>`search_text LIKE ${`%${escapeLike(w)}%`} ESCAPE '\\'`);
+    const rows = await q.orderBy('name').orderBy('id').limit(SEARCH_LIMIT).execute();
+    return rows.map((r) => ({
+      id: r.id,
+      barcode: r.barcode,
+      sku: r.sku,
+      name: r.name,
+      baseUnit: r.base_unit,
+    }));
   });

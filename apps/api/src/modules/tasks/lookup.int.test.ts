@@ -240,3 +240,75 @@ describe('barcode lookup for the count screen', () => {
     expect((await lookup(emp1.token, taskId, 'bad code')).status).toBe(404);
   });
 });
+
+type Hit = { id: string; barcode: string; sku: string | null; name: string; baseUnit: string };
+const search = async (token: string, tid: string, q: string) =>
+  as(token).get(`/tasks/${tid}/item-search?q=${encodeURIComponent(q)}`);
+const names = async (q: string, token = emp1.token, tid = taskId): Promise<string[]> => {
+  const r = await search(token, tid, q);
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return (r.body.data as Hit[]).map((h) => h.name);
+};
+
+describe('manual item search for a damaged barcode', () => {
+  beforeAll(async () => {
+    for (const [barcode, name, sku] of [
+      ['629100234', 'عصير برتقال', 'JUI-1'],
+      ['629100235', 'عصير تفاح', 'JUI-2'],
+      ['700000001', 'أرز بسمتي', null],
+      ['629100236', 'عصير أناناس', null],
+    ] as const)
+      await as(adminA.token).post('/items', { barcode, name, ...(sku ? { sku } : {}) });
+    for (let i = 10; i < 28; i++)
+      await as(adminA.token).post('/items', { barcode: `BULK-${i}`, name: `منتج كثير ${i}` });
+  });
+
+  it('finds by name, SKU, or any part of a barcode, returning what the card needs', async () => {
+    expect(await names('برتقال')).toEqual(['عصير برتقال']);
+    expect(await names('أرز بسمتي')).toEqual(['أرز بسمتي']);
+    expect(await names('jui-2')).toEqual(['عصير تفاح']);
+    expect(await names('10023')).toEqual(['عصير أناناس', 'عصير برتقال', 'عصير تفاح']);
+    const r = (await search(emp1.token, taskId, 'برتقال')).body.data as Hit[];
+    expect(r[0]).toMatchObject({
+      barcode: '629100234',
+      sku: 'JUI-1',
+      baseUnit: expect.any(String),
+    });
+    expect(typeof r[0]!.id).toBe('string');
+  });
+
+  it('ignores Arabic letter variants, and every word must match', async () => {
+    expect(await names('ارز بسمتي')).toEqual(['أرز بسمتي']);
+    expect(await names('عصير')).toEqual(['عصير أناناس', 'عصير برتقال', 'عصير تفاح']);
+    expect(await names('عصير تفاح')).toEqual(['عصير تفاح']);
+    expect(await names('عصير موز')).toEqual([]);
+  });
+
+  it('returns at most 15 hits in name order, and nothing for a too-short or blank search', async () => {
+    const many = await names('منتج كثير');
+    expect(many).toHaveLength(15);
+    expect(many).toEqual([...many].sort((a, b) => a.localeCompare(b)));
+    expect(await names('م')).toEqual([]);
+    expect(await names('')).toEqual([]);
+    expect(await names('   ')).toEqual([]);
+  });
+
+  it('treats % and _ literally and skips inactive items', async () => {
+    expect(await names('%%')).toEqual([]);
+    expect(await names('__')).toEqual([]);
+    expect(await names('متوقف')).toEqual([]);
+  });
+
+  it('is limited to assigned counters: 404 outsider and other company, 403 without scan, 401 anonymous', async () => {
+    expect((await search(outsider.token, taskId, 'عصير')).status).toBe(404);
+    expect((await search(adminB.token, taskId, 'عصير')).status).toBe(404);
+    const reader = await makeUser(coA, 'look-a', 'reader2', ['inventory.task.read']);
+    expect((await search(reader.token, taskId, 'عصير')).status).toBe(403);
+    expect((await request(app).get(`/api/v1/tasks/${taskId}/item-search?q=عصير`)).status).toBe(401);
+  });
+
+  it('does not search another company’s items', async () => {
+    await as(adminB.token).post('/items', { barcode: 'B-ONLY-1', name: 'عصير سري' });
+    expect(await names('سري')).toEqual([]);
+  });
+});
