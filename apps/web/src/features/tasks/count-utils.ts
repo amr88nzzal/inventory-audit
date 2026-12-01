@@ -17,3 +17,27 @@ export const stepQty = (current: string, delta: 1 | -1): string => {
 // الكمية بوحدة الأساس = الكمية × عامل الوحدة (1 للأساس). Base quantity = quantity × unit factor (1 for the base unit).
 export const toBase = (quantity: string, factor: string | null): number =>
   Math.round(Number(quantity) * Number(factor ?? 1) * 1000) / 1000;
+
+export interface SessionEntry {
+  id: string;
+  // مفتاح الصنف (معرّفه أو باركود المجهول) لحساب الأصناف المميّزة. Item key (its id, or the barcode of an unknown item) for distinct items.
+  key: string;
+}
+export interface SessionStats {
+  entries: number;
+  items: number;
+  minutes: number;
+  // إدخالات في الساعة؛ null قبل مرور دقيقة (رقم غير موثوق). Entries per hour; null before a minute has passed (not reliable).
+  perHour: number | null;
+}
+
+// عدّادات جلسة العدّ الحالية للمدقق نفسه. The counter's own stats for the current session.
+export const sessionStats = (log: SessionEntry[], startedAt: number, now: number): SessionStats => {
+  const minutes = Math.max(0, Math.floor((now - startedAt) / 60000));
+  return {
+    entries: log.length,
+    items: new Set(log.map((e) => e.key)).size,
+    minutes,
+    perHour: minutes >= 1 ? Math.round((log.length * 60) / minutes) : null,
+  };
+};

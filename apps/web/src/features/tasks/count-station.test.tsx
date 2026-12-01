@@ -593,3 +593,58 @@ describe('count station: camera scanning', () => {
     await waitFor(() => expect(stopped).toContain('track'));
   });
 });
+
+describe('count station: session stats', () => {
+  const stats = () => screen.getByRole('group', { name: 'عدّادات الجلسة' });
+  let n = 0;
+  const server = () =>
+    session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'GET /tasks/t1/lookup/630': () =>
+        ok(info({ barcode: '630', item: { ...info().item, id: 'i2', name: 'عصير' } })),
+      'GET /tasks/t1/lookup/999': () => ok(info({ barcode: '999', found: false, item: null })),
+      'POST /tasks/t1/scans': (body: unknown) => {
+        const ev = (body as { events: { kind: string }[] }).events[0]!;
+        return ok([ev.kind === 'void' ? { id: 'v', status: 'created' } : created(`e${++n}`)]);
+      },
+    });
+
+  it('starts at zero, counts entries and distinct items, and survives more than six entries', async () => {
+    server();
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    const box = await screen.findByLabelText('الباركود');
+    expect(stats()).toHaveTextContent('الإدخالات: 0');
+    for (const code of ['629', '629', '630', '629', '630', '629', '999']) {
+      await u.type(box, `${code}{Enter}`);
+      await waitFor(() => expect(box).toHaveValue(''));
+    }
+    // 7 إدخالات (القائمة تُقصّ لـ6 والعدّاد لا). 7 entries: the list trims to 6, the counter does not.
+    expect(stats()).toHaveTextContent('الإدخالات: 7');
+    expect(stats()).toHaveTextContent('الأصناف: 3');
+  });
+
+  it('a deleted entry no longer counts', async () => {
+    server();
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    await screen.findByText('سُجّل');
+    expect(stats()).toHaveTextContent('الإدخالات: 1');
+    await u.click(screen.getByRole('button', { name: 'حذف' }));
+    await u.click(screen.getByRole('button', { name: 'تأكيد الحذف' }));
+    await waitFor(() => expect(stats()).toHaveTextContent('الإدخالات: 0'));
+    expect(stats()).toHaveTextContent('الأصناف: 0');
+  });
+
+  it('a duplicate answer after a resend is not counted twice', async () => {
+    session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([{ id: 'e1', status: 'duplicate', unknownItem: false }]),
+    });
+    await renderApp('/tasks/t1/count');
+    await userEvent.setup().type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    await screen.findByText('هذا الإدخال سُجّل قبل ذلك');
+    expect(stats()).toHaveTextContent('الإدخالات: 0');
+  });
+});
