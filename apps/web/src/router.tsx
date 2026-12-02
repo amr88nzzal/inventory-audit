@@ -16,6 +16,7 @@ import { AppLayout } from './layout/AppLayout';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { RoleDetailPage } from './features/roles/RoleDetailPage';
 import { RolesPage } from './features/roles/RolesPage';
+import { VarianceSettingsPage } from './features/variance/VarianceSettingsPage';
 import { UserDetailPage } from './features/users/UserDetailPage';
 import { UsersPage } from './features/users/UsersPage';
 import { parseUserSearch } from './features/users/types';
@@ -138,6 +139,11 @@ const roles = createRoute({
   getParentRoute: () => authed,
   path: '/roles',
   component: RolesPage,
+});
+const varianceSettings = createRoute({
+  getParentRoute: () => authed,
+  path: '/variance-settings',
+  component: VarianceSettingsPage,
 });
 const roleDetail = createRoute({
   getParentRoute: () => authed,
@@ -323,6 +329,7 @@ export const routeTree = root.addChildren([
     warehouseDetail,
     users,
     roles,
+    varianceSettings,
     roleDetail,
     userDetail,
     items,

@@ -77,7 +77,8 @@
     "users": "Users",
     "pendingItems": "Unknown items",
     "roles": "Roles",
-    "audit": "Audit log"
+    "audit": "Audit log",
+    "varianceSettings": "Variance approval"
   },
   "entity": {
     "code": "Code",
@@ -378,7 +379,9 @@
     "unresolved": "Flagged variances remain; acknowledge them to continue.",
     "recountPending": "A pending recount blocks closing.",
     "notRunning": "The task is not running.",
-    "keyReused": "Request key conflict. Try again."
+    "keyReused": "Request key conflict. Try again.",
+    "blockedByVariance": "{{count}} large variance(s) are not approved; an authorised supervisor approves them from the results page before closing.",
+    "varianceRequired": "Unapproved large variances block closing."
   },
   "recount": {
     "title": "Request recount",
@@ -777,5 +780,48 @@
       "reason": "Reason: {{v}}",
       "name": "{{v}}"
     }
+  },
+  "variance": {
+    "title": "Large variances",
+    "open": "{{count}} awaiting approval",
+    "allApproved": "All approved",
+    "pending": "Awaiting approval",
+    "approved": "Approved",
+    "openHint": "These variances (difference × price) exceed the threshold {{threshold}}; approve them with a reason so the task can be closed.",
+    "openHintNoPerm": "These variances exceed the threshold {{threshold}}; a supervisor with the approval permission is needed before closing.",
+    "value": "Variance value",
+    "status": "Status",
+    "approve": "Approve",
+    "reapprove": "Approve again",
+    "approveTitle": "Approve a large variance",
+    "approveImpact": "Difference {{difference}}, value {{value}}. Your approval and its reason are recorded, and it lapses if a later count changes the difference.",
+    "reason": "Reason",
+    "pickReason": "Pick a reason",
+    "noReasons": "No active reasons; the manager adds them in the variance approval settings.",
+    "note": "Note (optional)",
+    "reasonRequired": "Pick a reason (and keep the note within 500 characters).",
+    "invalidReason": "The reason does not exist or is inactive.",
+    "notRequired": "This item no longer has a large variance.",
+    "settingsTitle": "Variance approval",
+    "thresholdTitle": "Variance value threshold",
+    "thresholdHint": "Any variance whose absolute value (difference × item price) exceeds this amount needs a supervisor’s approval with a reason before the task is closed. Items with no price are not counted. Leave empty to turn approval off.",
+    "threshold": "Threshold",
+    "thresholdOn": "Approval is on",
+    "thresholdOff": "Approval is off",
+    "thresholdInvalid": "A positive amount with up to 4 decimals, or leave it empty.",
+    "saved": "Saved.",
+    "reasonsTitle": "Variance reasons",
+    "addReason": "New reason",
+    "editReason": "Edit reason",
+    "reasonName": "Reason",
+    "nameInvalid": "A name is required (up to 120 characters).",
+    "nameTaken": "A reason with this name already exists.",
+    "versionConflict": "Someone else changed this reason; reload the page.",
+    "reasonNotFound": "The reason was not found.",
+    "noReasonsYet": "No reasons yet. Add some such as “Counting error” or “Damage” for supervisors to use.",
+    "active": "Active",
+    "inactive": "Inactive",
+    "deleteTitle": "Delete the reason",
+    "deleteMessage": "The reason “{{name}}” will be removed from the list; old approvals that used it stay as they are."
   }
 }

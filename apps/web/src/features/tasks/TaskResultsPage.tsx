@@ -20,6 +20,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useDisclosure } from '@mantine/hooks';
 import { usePermission } from '../../auth/AuthProvider';
+import { useVarianceApprovals } from '../variance/approvals';
+import { VarianceApprovalPanel } from '../variance/VarianceApprovalPanel';
 import { CloseTaskModal } from './CloseTaskModal';
 import { RecountModal } from './RecountModal';
 import { useEffect, useState } from 'react';
@@ -107,6 +109,8 @@ export const TaskResultsPage = ({
   const { t } = useTranslation();
   const canClose = usePermission('inventory.task.close');
   const canRecount = usePermission('inventory.task.recount');
+  const approvals = useVarianceApprovals(id);
+  const unapproved = approvals.data?.items.filter((i) => !i.approved).length ?? 0;
   const [closing, closeCtl] = useDisclosure();
   const [recounting, recountCtl] = useDisclosure();
   // الاختيار يبقى عبر الصفحات؛ null في النافذة = كل المعلَّم. Selection survives paging; null in the modal = all flagged.
@@ -303,6 +307,7 @@ export const TaskResultsPage = ({
           version={k.version}
           flagged={s.flagged}
           recountPending={s.recountPending}
+          unapproved={unapproved}
           onClose={closeCtl.close}
         />
       )}
@@ -315,6 +320,9 @@ export const TaskResultsPage = ({
           <Alert color={frozen ? 'teal' : 'blue'}>
             {t(frozen ? 'results.frozen' : 'results.live')}
           </Alert>
+          {approvals.data && (
+            <VarianceApprovalPanel taskId={id} data={approvals.data} running={running} />
+          )}
           <SimpleGrid cols={{ base: 2, sm: 4 }}>
             {card(t('results.items'), s.items)}
             {card(t('results.matched'), s.matched, 'green.8')}
