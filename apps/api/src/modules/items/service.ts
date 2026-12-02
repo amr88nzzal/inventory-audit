@@ -1,11 +1,18 @@
 import { escapeLike, normalizeSearch, offsetOf, pageMeta, searchTerms } from '@inventory/shared';
-import type { CreateItemInput, ItemListQuery, PageMeta, UpdateItemInput } from '@inventory/shared';
+import type {
+  BulkDeleteItemsInput,
+  CreateItemInput,
+  ItemListQuery,
+  PageMeta,
+  UpdateItemInput,
+} from '@inventory/shared';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
 import { newId, withTenant } from '../../db';
 import type { Database } from '../../db';
 import { AppError } from '../../errors';
+import { recordAudit } from '../audit';
 
 export interface Actor {
   companyId: string;
@@ -339,19 +346,33 @@ export const getItemByBarcode = (
     return (await toViews(trx, [row]))[0]!;
   });
 
+// الأصناف الحيّة المطابقة لفلتر القائمة (نفسه للعرض وللحذف الجماعي). Live items matching the list filter (shared by listing and bulk delete).
+const filteredItems = (
+  trx: Trx,
+  f: {
+    q?: string | undefined;
+    category?: string | undefined;
+    supplier?: string | undefined;
+    active?: string | undefined;
+  },
+) => {
+  let q = trx.selectFrom('items').where('deleted_at', 'is', null);
+  if (f.active) q = q.where('active', '=', f.active === 'true');
+  if (f.category) q = q.where('category', '=', f.category);
+  if (f.supplier) q = q.where('supplier', '=', f.supplier);
+  // كل كلمة أو مقطع شرط مستقل (AND). Every word or fragment is an independent AND condition.
+  for (const w of f.q ? searchTerms(f.q) : [])
+    q = q.where(sql<boolean>`search_text LIKE ${`%${escapeLike(w)}%`} ESCAPE '\\'`);
+  return q;
+};
+
 export const listItems = (
   deps: ItemDeps,
   actor: Actor,
   query: ItemListQuery,
 ): Promise<{ data: ItemView[]; meta: PageMeta }> =>
   withTenant(deps.db, actor, async ({ trx }) => {
-    let q = trx.selectFrom('items').where('deleted_at', 'is', null);
-    if (query.active) q = q.where('active', '=', query.active === 'true');
-    if (query.category) q = q.where('category', '=', query.category);
-    if (query.supplier) q = q.where('supplier', '=', query.supplier);
-    // كل كلمة أو مقطع شرط مستقل (AND). Every word or fragment is an independent AND condition.
-    for (const w of query.q ? searchTerms(query.q) : [])
-      q = q.where(sql<boolean>`search_text LIKE ${`%${escapeLike(w)}%`} ESCAPE '\\'`);
+    const q = filteredItems(trx, query);
 
     const total = Number(
       (await q.select(sql<string>`count(*)`.as('n')).executeTakeFirstOrThrow()).n,
@@ -449,6 +470,16 @@ export const updateItem = async (
   }
 };
 
+// حذف ناعم للصنف وباركوداته البديلة معاً، وإلا بقيت البدائل تحجز الباركود فلا يُعاد استعماله.
+// Soft-delete the item and its alternative barcodes together; otherwise the alternatives would keep the barcode reserved.
+const softDeleteAliases = (trx: Trx, actor: Actor, itemIds: string[]) =>
+  trx
+    .updateTable('item_barcodes')
+    .set({ deleted_at: new Date(), updated_at: new Date(), updated_by: actor.userId })
+    .where('item_id', 'in', itemIds)
+    .where('deleted_at', 'is', null)
+    .execute();
+
 export const deleteItem = (deps: ItemDeps, actor: Actor, id: string): Promise<void> =>
   withTenant(deps.db, actor, async ({ trx }) => {
     const res = await trx
@@ -459,4 +490,55 @@ export const deleteItem = (deps: ItemDeps, actor: Actor, id: string): Promise<vo
       .returning('id')
       .executeTakeFirst();
     if (!res) throw notFound();
+    await softDeleteAliases(trx, actor, [id]);
+  });
+
+const BULK_CHUNK = 1000;
+
+// حذف جماعي ناعم. بالمعرّفات: ما لا يوجد أو حُذف يُتجاوز ويُعدّ المحذوف فعلاً. بالفلتر: يجب أن يطابق العدد الحالي ما رآه المستخدم، وإلا 409.
+// Bulk soft delete. By ids: unknown or already-deleted ids are skipped and the real count is returned. By filter: the current count must match what the user saw, else 409.
+export const bulkDeleteItems = (
+  deps: ItemDeps,
+  actor: Actor,
+  input: BulkDeleteItemsInput,
+): Promise<{ deleted: number }> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    let ids: string[];
+    if ('ids' in input) {
+      ids = (
+        await trx
+          .selectFrom('items')
+          .select('id')
+          .where('id', 'in', [...new Set(input.ids)])
+          .where('deleted_at', 'is', null)
+          .execute()
+      ).map((r) => r.id);
+    } else {
+      ids = (await filteredItems(trx, input.filter).select('id').execute()).map((r) => r.id);
+      if (ids.length !== input.expectedCount)
+        throw new AppError('COUNT_CHANGED', 409, 'The number of matching items has changed', {
+          actual: ids.length,
+          expected: input.expectedCount,
+        });
+    }
+    for (let i = 0; i < ids.length; i += BULK_CHUNK) {
+      const part = ids.slice(i, i + BULK_CHUNK);
+      await trx
+        .updateTable('items')
+        .set({ deleted_at: new Date(), updated_at: new Date(), updated_by: actor.userId })
+        .where('id', 'in', part)
+        .where('deleted_at', 'is', null)
+        .execute();
+      await softDeleteAliases(trx, actor, part);
+    }
+    await recordAudit(trx, actor, {
+      action: 'item.bulk_delete',
+      entityType: 'item',
+      details: {
+        deleted: ids.length,
+        mode: 'ids' in input ? 'ids' : 'filter',
+        ...('filter' in input ? { filter: input.filter } : {}),
+      },
+    });
+    return { deleted: ids.length };
   });

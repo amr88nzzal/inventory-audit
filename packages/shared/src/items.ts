@@ -88,6 +88,27 @@ export const itemListQuerySchema = paginationSchema.extend({
   dir: z.enum(['asc', 'desc']).default('asc'),
 });
 
+// حذف جماعي: إما معرّفات محدّدة (حتى 500) أو كل ما يطابق الفلتر ({} = كل الأصناف) مع العدد المتوقع كي لا يُحذف أكثر مما رآه المستخدم.
+// Bulk delete: either chosen ids (up to 500) or everything matching a filter ({} = all items) with the expected count so no more is deleted than the user saw.
+export const BULK_DELETE_MAX_IDS = 500;
+export const bulkDeleteItemsSchema = z.union([
+  z.object({ ids: z.array(z.uuid()).min(1).max(BULK_DELETE_MAX_IDS) }).strict(),
+  z
+    .object({
+      filter: z
+        .object({
+          q: itemListQuerySchema.shape.q,
+          category: itemListQuerySchema.shape.category,
+          supplier: itemListQuerySchema.shape.supplier,
+          active: itemListQuerySchema.shape.active,
+        })
+        .strict(),
+      expectedCount: z.number().int().positive(),
+    })
+    .strict(),
+]);
+export type BulkDeleteItemsInput = z.infer<typeof bulkDeleteItemsSchema>;
+
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
 export type ItemListQuery = z.infer<typeof itemListQuerySchema>;
