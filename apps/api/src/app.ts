@@ -4,6 +4,7 @@ import { createTasksModule } from './modules/tasks';
 import { createFilesModule } from './modules/files';
 import { createPendingItemsModule } from './modules/pending-items';
 import { createUsersModule } from './modules/users';
+import { createVarianceModule } from './modules/variance';
 import { createWarehousesModule } from './modules/warehouses';
 import { randomUUID } from 'node:crypto';
 import express, { Router } from 'express';
@@ -161,6 +162,7 @@ export const createApp = (deps: AppDeps): Express => {
       passwordHashLogN: deps.config.passwordHashLogN,
     }).router,
   );
+  api.use(createVarianceModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);
   api.use(createItemsModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);
   api.use(createAuditModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);
   api.use(createFilesModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);

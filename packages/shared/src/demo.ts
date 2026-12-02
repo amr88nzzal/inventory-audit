@@ -185,6 +185,7 @@ export const DEMO_ROLES: readonly DemoRole[] = [
       'inventory.task.balances',
       'inventory.task.close',
       'inventory.task.recount',
+      'inventory.task.approve_variance',
       'inventory.file.read',
       'inventory.pending_item.read',
       'inventory.pending_item.review',

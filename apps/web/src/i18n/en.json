@@ -611,7 +611,8 @@
       "task": "Audit tasks",
       "file": "Photos & files",
       "pending_item": "Unknown items",
-      "audit": "Audit log"
+      "audit": "Audit log",
+      "variance": "Variance approval"
     },
     "action": {
       "read": "View",
@@ -630,7 +631,9 @@
       "close": "Close",
       "recount": "Request recount",
       "upload": "Upload",
-      "review": "Review"
+      "review": "Review",
+      "approve_variance": "Approve large variances",
+      "configure": "Configure"
     },
     "desc": {
       "identity": {
@@ -676,7 +679,8 @@
           "balances": "Uploads a task's theoretical balances.",
           "scan": "Scans and counts in tasks assigned to them.",
           "close": "Closes a task and freezes its results.",
-          "recount": "Requests a recount of items with variances."
+          "recount": "Requests a recount of items with variances.",
+          "approve_variance": "Approves large variances with a reason before the task is closed."
         },
         "file": {
           "upload": "Uploads item photos.",
@@ -686,6 +690,9 @@
           "create": "Registers an unknown item with two photos.",
           "read": "Sees unknown items.",
           "review": "Approves, rejects or links an unknown item (approving needs item create; linking needs item edit)."
+        },
+        "variance": {
+          "configure": "Manages variance reasons and the variance-value threshold that requires approval."
         }
       }
     }
@@ -756,7 +763,12 @@
       "role_update": "Role updated",
       "role_delete": "Role deleted",
       "user_assign_roles": "User roles changed",
-      "user_reset_password": "Password reset"
+      "user_reset_password": "Password reset",
+      "task_reconciliation_export": "Export reconciliation",
+      "variance_reason_create": "Create variance reason",
+      "variance_reason_update": "Update variance reason",
+      "variance_reason_delete": "Delete variance reason",
+      "variance_threshold_set": "Set approval threshold"
     },
     "d": {
       "taskNo": "Task #{{n}}",

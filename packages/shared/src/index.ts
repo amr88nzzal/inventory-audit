@@ -193,3 +193,14 @@ export type {
   PendingStatus,
   RejectPendingItemInput,
 } from './pending-items';
+export {
+  createVarianceReasonSchema,
+  requiresVarianceApproval,
+  setVarianceThresholdSchema,
+  updateVarianceReasonSchema,
+} from './variance-approval';
+export type {
+  CreateVarianceReasonInput,
+  SetVarianceThresholdInput,
+  UpdateVarianceReasonInput,
+} from './variance-approval';
