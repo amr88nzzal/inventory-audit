@@ -17,6 +17,11 @@ export const NAV_ITEMS: readonly NavItem[] = [
     permission: 'inventory.pending_item.read',
   },
   { to: '/tasks', labelKey: 'nav.tasks', permission: 'inventory.task.read' },
+  {
+    to: '/variance-settings',
+    labelKey: 'nav.varianceSettings',
+    permission: 'inventory.variance.configure',
+  },
   { to: '/users', labelKey: 'nav.users', permission: 'identity.user.read' },
   { to: '/roles', labelKey: 'nav.roles', permission: 'identity.role.read' },
   { to: '/audit-log', labelKey: 'nav.audit', permission: 'identity.audit.read' },

@@ -9,6 +9,7 @@ import { errorKey } from '../../api/errors';
 const CLOSE_ERRORS = {
   UNRESOLVED_VARIANCES: 'close.unresolved',
   RECOUNT_PENDING: 'close.recountPending',
+  VARIANCE_APPROVAL_REQUIRED: 'close.varianceRequired',
   VERSION_CONFLICT: 'tasks.versionConflict',
   INVALID_TRANSITION: 'tasks.invalidTransition',
   TASK_NOT_RUNNING: 'close.notRunning',
@@ -25,6 +26,7 @@ export const CloseTaskModal = ({
   version,
   flagged,
   recountPending,
+  unapproved,
   onClose,
 }: {
   opened: boolean;
@@ -32,6 +34,8 @@ export const CloseTaskModal = ({
   version: number;
   flagged: number;
   recountPending: number;
+  // عدد الفروقات الكبيرة غير المعتمدة؛ تمنع الإغلاق. Unapproved large variances; they block closing.
+  unapproved: number;
   onClose: () => void;
 }) => {
   const { t } = useTranslation();
@@ -59,7 +63,7 @@ export const CloseTaskModal = ({
     },
   });
 
-  const blocked = recountPending > 0;
+  const blocked = recountPending > 0 || unapproved > 0;
   const needsAck = flagged > 0;
   const submit = async () => {
     setError(null);
@@ -98,6 +102,9 @@ export const CloseTaskModal = ({
         <Text>{t('close.impact')}</Text>
         {blocked && (
           <Alert color="red">{t('close.blockedByRecount', { count: recountPending })}</Alert>
+        )}
+        {unapproved > 0 && (
+          <Alert color="red">{t('close.blockedByVariance', { count: unapproved })}</Alert>
         )}
         {needsAck && !blocked && (
           <Alert color="orange">{t('close.flaggedWarning', { count: flagged })}</Alert>
