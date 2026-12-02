@@ -2,6 +2,7 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   Group,
   Pagination,
   Select,
@@ -22,6 +23,7 @@ import { errorKey } from '../../api/errors';
 import { usePermission } from '../../auth/AuthProvider';
 import { SortableTh } from '../../components/SortableTh';
 import type { PageMeta } from '../warehouses/types';
+import { BulkDeleteModal } from './BulkDeleteModal';
 import { ItemFormModal } from './ItemFormModal';
 import type { Item, ItemSearch } from './types';
 
@@ -68,6 +70,10 @@ export const ItemsPage = ({
   const qc = useQueryClient();
   const canCreate = usePermission('inventory.item.create');
   const canImport = usePermission('inventory.item.import');
+  const canDelete = usePermission('inventory.item.delete');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<'selected' | 'all' | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
   const [creating, { open, close }] = useDisclosure();
 
   const list = useQuery({
@@ -82,6 +88,36 @@ export const ItemsPage = ({
     onSuccess: () => qc.invalidateQueries({ queryKey: ['items'] }),
   });
 
+  // الاختيار يخص الصفحة والبحث الحاليين فقط. Selection belongs to the current page and search only.
+  const view = queryString(search);
+  useEffect(() => setSelected(new Set()), [view]);
+  const rows = list.data?.rows ?? [];
+  const total = list.data?.meta.total ?? 0;
+  const allOnPage = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const bulkDelete = useMutation({
+    mutationFn: () => {
+      const { q, category, supplier, active } = search;
+      const filter = Object.fromEntries(
+        Object.entries({ q, category, supplier, active }).filter(([, v]) => v),
+      );
+      return api.post<{ deleted: number }>(
+        '/items/bulk-delete',
+        bulk === 'all' ? { filter, expectedCount: total } : { ids: [...selected] },
+      );
+    },
+    onSuccess: () => {
+      setBulk(null);
+      setSelected(new Set());
+      return qc.invalidateQueries({ queryKey: ['items'] });
+    },
+    onError: (e) => setBulkError(t(errorKey(e, { COUNT_CHANGED: 'items.bulkCountChanged' }))),
+  });
   const sortBy = (col: ItemSearch['sort']) =>
     onSearch({
       sort: col,
@@ -107,6 +143,30 @@ export const ItemsPage = ({
           {canImport && (
             <Button component={Link} to="/items/import" variant="default">
               {t('import.open')}
+            </Button>
+          )}
+          {canDelete && selected.size > 0 && (
+            <Button
+              color="red"
+              variant="light"
+              onClick={() => {
+                setBulkError(null);
+                setBulk('selected');
+              }}
+            >
+              {t('items.bulkDeleteSelected', { count: selected.size })}
+            </Button>
+          )}
+          {canDelete && total > 0 && (
+            <Button
+              color="red"
+              variant="default"
+              onClick={() => {
+                setBulkError(null);
+                setBulk('all');
+              }}
+            >
+              {t('items.bulkDeleteAll', { count: total })}
             </Button>
           )}
           {canCreate && <Button onClick={open}>{t('items.add')}</Button>}
@@ -152,6 +212,18 @@ export const ItemsPage = ({
               <Table striped highlightOnHover>
                 <Table.Thead>
                   <Table.Tr>
+                    {canDelete && (
+                      <Table.Th w={40}>
+                        <Checkbox
+                          aria-label={t('items.bulkSelectAll')}
+                          checked={allOnPage}
+                          indeterminate={!allOnPage && selected.size > 0}
+                          onChange={() =>
+                            setSelected(allOnPage ? new Set() : new Set(rows.map((r) => r.id)))
+                          }
+                        />
+                      </Table.Th>
+                    )}
                     {th('barcode', t('items.barcode'))}
                     {th('name', t('items.name'))}
                     <Table.Th>{t('items.category')}</Table.Th>
@@ -163,6 +235,15 @@ export const ItemsPage = ({
                 <Table.Tbody>
                   {list.data.rows.map((i) => (
                     <Table.Tr key={i.id}>
+                      {canDelete && (
+                        <Table.Td>
+                          <Checkbox
+                            aria-label={t('items.bulkSelectRow', { barcode: i.barcode })}
+                            checked={selected.has(i.id)}
+                            onChange={() => toggle(i.id)}
+                          />
+                        </Table.Td>
+                      )}
                       <Table.Td>
                         <Link to="/items/$id" params={{ id: i.id }}>
                           {i.barcode}
@@ -194,6 +275,15 @@ export const ItemsPage = ({
         )
       )}
 
+      <BulkDeleteModal
+        opened={bulk !== null}
+        all={bulk === 'all'}
+        count={bulk === 'all' ? total : selected.size}
+        loading={bulkDelete.isPending}
+        error={bulkError}
+        onConfirm={() => bulkDelete.mutate()}
+        onClose={() => setBulk(null)}
+      />
       <ItemFormModal
         opened={creating}
         mode="create"

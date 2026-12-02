@@ -85,6 +85,8 @@ export {
   BARCODE_PATTERN,
   createItemSchema,
   ITEM_SORTS,
+  BULK_DELETE_MAX_IDS,
+  bulkDeleteItemsSchema,
   itemListQuerySchema,
   itemUnitSchema,
   updateItemSchema,
@@ -92,6 +94,7 @@ export {
 export type {
   AddItemBarcodeInput,
   CreateItemInput,
+  BulkDeleteItemsInput,
   ItemListQuery,
   ItemUnitInput,
   UpdateItemInput,
