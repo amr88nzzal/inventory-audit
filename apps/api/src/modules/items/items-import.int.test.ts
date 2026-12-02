@@ -300,3 +300,77 @@ describe('scale', () => {
     expect(again.body.data).toMatchObject({ created: 0, updated: 0, unchanged: 10_000 });
   }, 90_000);
 });
+
+describe('alternative barcodes', () => {
+  const aliasesOf = (company: string, barcode: string): Promise<string[]> =>
+    withTenant(t.db, { companyId: company }, async ({ trx }) =>
+      (
+        await trx
+          .selectFrom('item_barcodes as b')
+          .innerJoin('items as i', 'i.id', 'b.item_id')
+          .select('b.barcode')
+          .where('i.barcode', '=', barcode)
+          .where('b.deleted_at', 'is', null)
+          .orderBy('b.barcode')
+          .execute()
+      ).map((r) => r.barcode),
+    );
+
+  it('creates the item with its alternatives, previews the count, and re-running changes nothing', async () => {
+    const csv = 'barcode,name,sku,barcodes\nAL-1,صنف,SKU-AL,AL-1a|AL-1b\nAL-2,ثان,,\n';
+    const pre = await csvPost(adminA, '?mode=preview', csv);
+    expect(pre.body.data).toMatchObject({ created: 2, aliasesAdded: 2, errorsTotal: 0 });
+    expect(await aliasesOf(coA, 'AL-1')).toEqual([]);
+    const done = await csvPost(adminA, '?mode=apply', csv);
+    expect(done.body.data).toMatchObject({ created: 2, aliasesAdded: 2 });
+    expect(await aliasesOf(coA, 'AL-1')).toEqual(['AL-1a', 'AL-1b']);
+    // البدائل تظهر في تفصيل الصنف. The alternatives show on the item detail.
+    const list = await as(adminA).get('/items?q=AL-1');
+    const id = list.body.data.find((i: { barcode: string }) => i.barcode === 'AL-1').id as string;
+    const detail = await as(adminA).get(`/items/${id}`);
+    expect(detail.body.data.barcodes.map((b: { barcode: string }) => b.barcode).sort()).toEqual([
+      'AL-1a',
+      'AL-1b',
+    ]);
+    const again = await csvPost(adminA, '?mode=apply', csv);
+    expect(again.body.data).toMatchObject({
+      created: 0,
+      updated: 0,
+      unchanged: 2,
+      aliasesAdded: 0,
+    });
+  });
+
+  it('adds only the missing alternatives to an existing item (counts it as updated)', async () => {
+    const csv = 'barcode,name,sku,barcodes\nAL-1,صنف,SKU-AL,AL-1a|AL-1c\n';
+    const res = await csvPost(adminA, '?mode=apply', csv);
+    expect(res.body.data).toMatchObject({ created: 0, updated: 1, aliasesAdded: 1 });
+    expect(await aliasesOf(coA, 'AL-1')).toEqual(['AL-1a', 'AL-1b', 'AL-1c']);
+  });
+
+  it('rejects an alternative owned by another item (primary or alternative), and nothing is written', async () => {
+    await mk(adminA, { barcode: 'AL-OWN', name: 'مالك' });
+    const csv = 'barcode,name,barcodes\nAL-3,ثالث,AL-OWN\nAL-4,رابع,AL-1b\nAL-5,خامس,AL-5x\n';
+    const bad = await csvPost(adminA, '?mode=apply', csv);
+    expect(bad.status).toBe(422);
+    expect(bad.body.error.details.errors).toMatchObject([
+      { line: 2, field: 'barcodes', code: 'BARCODE_TAKEN' },
+      { line: 3, field: 'barcodes', code: 'BARCODE_TAKEN' },
+    ]);
+    expect(await aliasesOf(coA, 'AL-5')).toEqual([]);
+    // مع skipInvalid يُكتب الصالح فقط. With skipInvalid only the valid row is written.
+    const ok = await csvPost(adminA, '?mode=apply&skipInvalid=true', csv);
+    expect(ok.status).toBe(200);
+    expect(ok.body.data).toMatchObject({ created: 1, skipped: 2, aliasesAdded: 1 });
+    expect(await aliasesOf(coA, 'AL-5')).toEqual(['AL-5x']);
+  });
+
+  it("does not see another company's items or alternatives", async () => {
+    const csv = 'barcode,name,barcodes\nAL-B1,شركة ب,AL-1a\n';
+    const res = await csvPost(adminB, '?mode=apply', csv);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ created: 1, aliasesAdded: 1 });
+    expect(await aliasesOf(coB, 'AL-B1')).toEqual(['AL-1a']);
+    expect(await aliasesOf(coA, 'AL-1')).toContain('AL-1a');
+  });
+});
