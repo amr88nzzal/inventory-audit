@@ -109,6 +109,22 @@ export interface LocationsTable extends AuditColumns {
   active: Generated<boolean>;
 }
 
+export interface VarianceReasonsTable extends AuditColumns {
+  id: string;
+  company_id: string;
+  name: string;
+  active: Generated<boolean>;
+}
+
+export interface VarianceSettingsTable {
+  company_id: string;
+  /** numeric يعود نصاً. numeric comes back as a string. */
+  approval_threshold: string | null;
+  version: Generated<number>;
+  updated_at: DefaultedTimestamp;
+  updated_by: string | null;
+}
+
 export interface AuditTaskCountersTable {
   company_id: string;
   last_no: Generated<number>;
@@ -328,6 +344,8 @@ export interface Database {
   role_permissions: RolePermissionsTable;
   user_roles: UserRolesTable;
   warehouses: WarehousesTable;
+  variance_reasons: VarianceReasonsTable;
+  variance_settings: VarianceSettingsTable;
   locations: LocationsTable;
   user_warehouses: UserWarehousesTable;
   items: ItemsTable;

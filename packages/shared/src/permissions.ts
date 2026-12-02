@@ -36,6 +36,8 @@ export const PERMISSIONS = [
   'inventory.task.scan',
   'inventory.task.close',
   'inventory.task.recount',
+  'inventory.task.approve_variance',
+  'inventory.variance.configure',
   'inventory.file.upload',
   'inventory.file.read',
   'inventory.pending_item.create',
