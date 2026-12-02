@@ -757,3 +757,128 @@ describe('count station: session stats', () => {
     expect(stats()).toHaveTextContent('الإدخالات: 0');
   });
 });
+
+describe('count station: damaged quantity', () => {
+  const PHOTO_ID = '00000000-0000-4000-8000-0000000000aa';
+  const PERMS = ['inventory.task.read', 'inventory.task.scan', 'inventory.file.upload'];
+  const open = async (perms = PERMS, extra: Record<string, Handler> = {}) => {
+    const server = session({
+      'GET /permissions/mine': () => ok({ permissions: perms }),
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created()]),
+      'POST /files?purpose=damage_photo': () => ok({ id: PHOTO_ID }),
+      ...extra,
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    const sw = await screen.findByRole('switch', { name: /تالف/ });
+    return { server, u, sw };
+  };
+  const photoInput = async () => {
+    await screen.findByText('صورة التلف');
+    return document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  };
+  const file = () =>
+    new File([new Uint8Array([0xff, 0xd8, 0xff])], 'd.jpg', { type: 'image/jpeg' });
+
+  it('uploads the photo first, then saves a damaged event with its id', async () => {
+    const { server, u, sw } = await open();
+    await u.click(sw);
+    await u.upload(await photoInput(), file());
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+    expect(events(scans(server)[0]!)[0]).toMatchObject({
+      kind: 'damaged',
+      barcode: '629',
+      photoFileId: PHOTO_ID,
+    });
+    const keys = server.calls.map((c) => c.key);
+    expect(keys.indexOf('POST /files?purpose=damage_photo')).toBeLessThan(
+      keys.indexOf('POST /tasks/t1/scans'),
+    );
+    expect(await screen.findByText(/سُجّل تالفاً/)).toBeInTheDocument();
+  });
+
+  it('refuses to save without a photo: nothing is sent', async () => {
+    const { server, u, sw } = await open();
+    await u.click(sw);
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    expect(await screen.findByText(/صورة التلف إلزامية/)).toBeInTheDocument();
+    expect(scans(server)).toHaveLength(0);
+    expect(server.calls.some((c) => c.key.startsWith('POST /files'))).toBe(false);
+  });
+
+  it('needs a new photo for each entry, and a normal count is back after switching off', async () => {
+    const { server, u, sw } = await open();
+    await u.click(sw);
+    await u.upload(await photoInput(), file());
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    expect(await screen.findByText(/صورة التلف إلزامية/)).toBeInTheDocument();
+    expect(scans(server)).toHaveLength(1);
+    await u.click(screen.getByRole('switch', { name: /تالف/ }));
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(2));
+    expect(events(scans(server)[1]!)[0]).toMatchObject({ kind: 'count' });
+    expect(events(scans(server)[1]!)[0]).not.toHaveProperty('photoFileId');
+  });
+
+  it('a damaged entry cannot be edited, only deleted, and does not enter the session stats', async () => {
+    const { u, sw } = await open();
+    await u.click(sw);
+    await u.upload(await photoInput(), file());
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    const row = (await screen.findByText('تالف', { selector: 'td' })).closest('tr') as HTMLElement;
+    expect(within(row).queryByRole('button', { name: /تعديل/ })).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'حذف' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'عدّادات الجلسة' })).toHaveTextContent('الإدخالات: 0');
+  });
+
+  it('switching the mode off and on discards the attached photo', async () => {
+    const { server, u, sw } = await open();
+    await u.click(sw);
+    await u.upload(await photoInput(), file());
+    await u.click(screen.getByRole('switch', { name: /تالف/ }));
+    await u.click(screen.getByRole('switch', { name: /تالف/ }));
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    expect(await screen.findByText(/صورة التلف إلزامية/)).toBeInTheDocument();
+    expect(scans(server)).toHaveLength(0);
+  });
+
+  it('a damaged entry does not raise “what you counted of this item”', async () => {
+    const { server, u, sw } = await open(PERMS, {
+      'GET /tasks/t1/lookup/629': () => ok(info({ mine: { entries: 1, baseQuantity: '1' } })),
+    });
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(1));
+    await u.click(sw);
+    await u.upload(await photoInput(), file());
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(2));
+    const card = screen.getByRole('group', { name: 'بطاقة الصنف' });
+    expect(card).toHaveTextContent('1 حبة');
+    expect(card).not.toHaveTextContent('2 حبة');
+  });
+
+  it('is disabled with a reason without the upload permission', async () => {
+    const { sw } = await open(['inventory.task.read', 'inventory.task.scan']);
+    expect(sw).toBeDisabled();
+    expect(screen.getByText(/لا تملك صلاحية رفع الصور/)).toBeInTheDocument();
+  });
+
+  it('a rejected photo shows its own message and keeps the photo for a retry', async () => {
+    const { server, u, sw } = await open(PERMS, {
+      'POST /tasks/t1/scans': () => ok([{ id: 'e1', status: 'rejected', code: 'INVALID_PHOTO' }]),
+    });
+    await u.click(sw);
+    await u.upload(await photoInput(), file());
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    expect(await screen.findByText(/صورة التلف إلزامية/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'إضافة' }));
+    await waitFor(() => expect(scans(server)).toHaveLength(2));
+    expect(server.calls.filter((c) => c.key === 'POST /files?purpose=damage_photo')).toHaveLength(
+      1,
+    );
+  });
+});

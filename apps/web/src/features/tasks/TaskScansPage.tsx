@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   Group,
+  Modal,
   Pagination,
   Select,
   Skeleton,
@@ -18,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { errorKey } from '../../api/errors';
 import { useAuth, usePermission } from '../../auth/AuthProvider';
+import { AuthImage } from '../../components/AuthImage';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { formatDateTime } from '../../format';
 import type { PageMeta } from '../warehouses/types';
@@ -26,7 +28,7 @@ import type { Task } from './types';
 
 export interface ScansSearch {
   page: number;
-  kind: '' | 'count' | 'void';
+  kind: '' | 'count' | 'void' | 'damaged';
   userId: string;
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,14 +38,14 @@ export const parseScansSearch = (raw: Record<string, unknown>): ScansSearch => {
   const user = typeof raw['userId'] === 'string' ? raw['userId'] : '';
   return {
     page: Number.isInteger(page) && page >= 1 ? page : 1,
-    kind: kind === 'count' || kind === 'void' ? kind : '',
+    kind: kind === 'count' || kind === 'void' || kind === 'damaged' ? kind : '',
     userId: UUID.test(user) ? user : '',
   };
 };
 
 interface Scan {
   id: string;
-  kind: 'count' | 'void';
+  kind: 'count' | 'void' | 'damaged';
   userId: string;
   userName: string;
   barcode: string | null;
@@ -55,6 +57,7 @@ interface Scan {
   locationCode: string | null;
   voidsId: string | null;
   voided: boolean;
+  photoFileId: string | null;
   note: string | null;
   scannedAt: string;
 }
@@ -90,6 +93,8 @@ export const TaskScansPage = ({
   const { state } = useAuth();
   const me = state.status === 'authed' ? state.user.id : '';
   const canScan = usePermission('inventory.task.scan');
+  const canViewPhoto = usePermission('inventory.file.read');
+  const [photo, setPhoto] = useState<string | null>(null);
   const seeAll = usePermission('inventory.task.read_all');
   const [target, setTarget] = useState<Scan | null>(null);
   const [voidError, setVoidError] = useState<string | null>(null);
@@ -176,6 +181,7 @@ export const TaskScansPage = ({
           data={[
             { value: '', label: t('entity.all') },
             { value: 'count', label: t('scans.kindCount') },
+            { value: 'damaged', label: t('scans.kindDamaged') },
             { value: 'void', label: t('scans.kindVoid') },
           ]}
           value={search.kind}
@@ -247,6 +253,22 @@ export const TaskScansPage = ({
                           <Badge color="red" variant="light">
                             {t('scans.voided')}
                           </Badge>
+                        ) : s.kind === 'damaged' ? (
+                          <Group gap={4} wrap="nowrap">
+                            <Badge color="orange" variant="filled">
+                              {t('scans.kindDamaged')}
+                            </Badge>
+                            {s.photoFileId && canViewPhoto && (
+                              <Button
+                                size="compact-xs"
+                                variant="subtle"
+                                aria-label={`${t('scans.damagePhoto')} ${s.barcode ?? ''}`}
+                                onClick={() => setPhoto(s.photoFileId)}
+                              >
+                                {t('scans.damagePhoto')}
+                              </Button>
+                            )}
+                          </Group>
                         ) : (
                           <Badge color="green" variant="light">
                             {t('scans.kindCount')}
@@ -255,7 +277,7 @@ export const TaskScansPage = ({
                       </Table.Td>
                       {canScan && (
                         <Table.Td>
-                          {running && s.kind === 'count' && !s.voided && s.userId === me && (
+                          {running && s.kind !== 'void' && !s.voided && s.userId === me && (
                             <Button
                               size="compact-sm"
                               color="red"
@@ -288,6 +310,14 @@ export const TaskScansPage = ({
         )
       )}
 
+      <Modal
+        opened={photo !== null}
+        onClose={() => setPhoto(null)}
+        title={t('scans.damagePhoto')}
+        size="lg"
+      >
+        {photo && <AuthImage fileId={photo} alt={t('scans.damagePhoto')} />}
+      </Modal>
       <ConfirmDialog
         opened={target !== null}
         title={t('scans.voidTitle')}

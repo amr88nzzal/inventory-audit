@@ -309,7 +309,9 @@
     "errRecount": "الصنف الآن في إعادة عدّ لمراجع آخر.",
     "errNotRunning": "المهمة ليست جارية.",
     "errNotAssigned": "لست مسنداً إلى هذه المهمة.",
-    "errGeneric": "تعذّر الإبطال."
+    "errGeneric": "تعذّر الإبطال.",
+    "kindDamaged": "تالف",
+    "damagePhoto": "صورة التلف"
   },
   "results": {
     "title": "النتائج والفروقات",
@@ -357,7 +359,9 @@
       "over": "زيادة",
       "short": "نقص"
     },
-    "export": "تصدير CSV"
+    "export": "تصدير CSV",
+    "damaged": "التالف",
+    "damagedQuantity": "إجمالي التالف"
   },
   "close": {
     "open": "إغلاق المهمة",
@@ -516,7 +520,17 @@
     "sessionEntries": "الإدخالات: {{count}}",
     "sessionItems": "الأصناف: {{count}}",
     "sessionTime": "المدة: {{count}} د",
-    "sessionRate": "{{count}} إدخال/ساعة"
+    "sessionRate": "{{count}} إدخال/ساعة",
+    "damaged": "تالف",
+    "damagedHint": "تُسجَّل الكمية منفصلة عن العدّ السليم وتتطلب صورة للتلف.",
+    "damagedNoUpload": "لا تملك صلاحية رفع الصور المطلوبة للتالف.",
+    "damagedActive": "وضع التالف: كل مسح يُسجَّل تالفاً ويحتاج صورة جديدة.",
+    "damagePhoto": "صورة التلف",
+    "damagePhotoHint": "إلزامية. صورة JPEG أو PNG أو WebP حتى 5 ميغابايت.",
+    "errDamagePhoto": "صورة التلف إلزامية: التقطها أو اخترها ثم أعد المحاولة",
+    "errDamagePhotoSize": "الصورة أكبر من 5 ميغابايت",
+    "resultDamaged": "سُجّل تالفاً: {{qty}}",
+    "damagedLabel": "تالف"
   },
   "pending": {
     "title": "مواد غير معرّفة",
