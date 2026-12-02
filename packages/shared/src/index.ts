@@ -99,6 +99,8 @@ export type {
 export { CsvError, csvSafeText, detectDelimiter, parseCsv, writeCsv } from './csv';
 export { RESULTS_CSV_HEADER, resultsToCsv } from './results-csv';
 export type { ExportRow } from './results-csv';
+export { RECONCILIATION_CSV_HEADER, reconciliationToCsv } from './reconciliation-csv';
+export type { ReconciliationInput } from './reconciliation-csv';
 export type { CsvDelimiter, CsvRow } from './csv';
 export {
   IMPORT_ERRORS_CAP,

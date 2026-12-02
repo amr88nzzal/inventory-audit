@@ -272,6 +272,56 @@ describe('results CSV export', () => {
   });
 });
 
+describe('reconciliation export', () => {
+  const REC = 'GET /tasks/t1/reconciliation/export';
+  const stub = () => {
+    const names: string[] = [];
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    return names;
+  };
+
+  it('a closed task offers it, downloads the server file', async () => {
+    const names = stub();
+    const server = session(
+      SUP,
+      {
+        [REC]: () => ({
+          text: 'x\r\n',
+          headers: { 'content-disposition': 'attachment; filename="task-7-reconciliation.csv"' },
+        }),
+      },
+      { ...TASK, status: 'closed' },
+    );
+    await renderApp('/tasks/t1/results');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'تصدير التسوية' }));
+    await waitFor(() => expect(names).toEqual(['task-7-reconciliation.csv']));
+    expect(server.calls.filter((c) => c.key === REC)).toHaveLength(1);
+  });
+
+  it('is hidden while the task is still running', async () => {
+    session(SUP);
+    await renderApp('/tasks/t1/results');
+    await screen.findByRole('button', { name: 'تصدير CSV' });
+    expect(screen.queryByRole('button', { name: 'تصدير التسوية' })).not.toBeInTheDocument();
+  });
+
+  it('shows the not-closed message when the server refuses', async () => {
+    stub();
+    session(SUP, { [REC]: () => fail(409, 'TASK_NOT_CLOSED') }, { ...TASK, status: 'closed' });
+    await renderApp('/tasks/t1/results');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'تصدير التسوية' }));
+    expect(await screen.findByText('التسوية تُصدَّر بعد إغلاق المهمة فقط.')).toBeInTheDocument();
+  });
+});
+
 describe('damaged in the results', () => {
   it('shows the damaged column per row and the total apart from the counted total', async () => {
     session(SUP, {

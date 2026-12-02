@@ -25,7 +25,7 @@ import type { PermissionService, RequirePermission } from '../rbac';
 import { listBalances, uploadBalances } from './balances';
 import { closeTask } from './close';
 import { listRecounts, myRecounts, requestRecounts } from './recounts';
-import { exportResults, taskResults, unknownBarcodes } from './results';
+import { exportReconciliation, exportResults, taskResults, unknownBarcodes } from './results';
 import { lookupBarcode, searchItemsForCount } from './lookup';
 import { listScans, submitScans } from './scans';
 import { taskSummary } from './summary';
@@ -253,6 +253,24 @@ export const createTaskRouter = (
       res
         .type('text/csv; charset=utf-8')
         .setHeader('Content-Disposition', `attachment; filename="task-${out.taskNo}-results.csv"`)
+        .setHeader('Cache-Control', 'no-store');
+      res.send(out.csv);
+    },
+  );
+
+  // ملف التسوية للمحاسبة/ERP: للمهمة المغلقة فقط وللمشرف (يكشف الرصيد النظري والأسعار).
+  // Reconciliation file for accounting/ERP: closed tasks only, supervisor-only (it reveals theoretical balances and prices).
+  router.get(
+    '/tasks/:id/reconciliation/export',
+    requirePermission('inventory.task.read_all'),
+    async (req, res) => {
+      const out = await exportReconciliation(deps, actorOf(req), idParam(req));
+      res
+        .type('text/csv; charset=utf-8')
+        .setHeader(
+          'Content-Disposition',
+          `attachment; filename="task-${out.taskNo}-reconciliation.csv"`,
+        )
         .setHeader('Cache-Control', 'no-store');
       res.send(out.csv);
     },

@@ -3,11 +3,13 @@ import {
   searchTerms,
   offsetOf,
   pageMeta,
+  reconciliationToCsv,
   resultsToCsv,
 } from '@inventory/shared';
 import type { PageMeta, ReportRow, ReportSummary, TaskResultsQuery } from '@inventory/shared';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
+import { AppError } from '../../errors';
 import { recordAudit } from '../audit';
 import { withTenant } from '../../db';
 import { loadVisible } from './service';
@@ -383,6 +385,55 @@ export const exportResults = (
       details: { taskNo: task.task_no, rows: rows.length },
     });
     return { csv: resultsToCsv(rows), taskNo: task.task_no };
+  });
+
+// تصدير التسوية: للمهمة المغلقة فقط (النتيجة المجمَّدة)، الأصناف ذات الفرق وبسعر الصنف الحالي.
+// Reconciliation export: closed tasks only (the frozen result), items with a variance, at the item's current price.
+export const exportReconciliation = (
+  deps: TaskDeps,
+  actor: Actor,
+  taskId: string,
+): Promise<{ csv: string; taskNo: number }> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const task = await loadVisible(trx, actor, taskId, true);
+    if (task.status !== 'closed')
+      throw new AppError('TASK_NOT_CLOSED', 409, 'Reconciliation needs a closed task', {
+        status: task.status,
+      });
+    const report = await frozenReport(trx, taskId);
+    const changed = report.rows.filter((r) => !new Decimal(r.difference).isZero());
+    const prices = new Map<string, string | null>();
+    const ids = changed.map((r) => r.itemId);
+    for (let i = 0; i < ids.length; i += 1000) {
+      const found = await trx
+        .selectFrom('items')
+        .select(['id', 'price'])
+        .where('id', 'in', ids.slice(i, i + 1000))
+        .execute();
+      for (const f of found) prices.set(f.id, f.price);
+    }
+    const rows = changed.map((r) => {
+      const i = report.info.get(r.itemId);
+      return {
+        barcode: i?.barcode ?? '',
+        name: i?.name ?? '',
+        baseUnit: i?.base_unit ?? '',
+        theoretical: r.theoretical,
+        counted: r.counted,
+        difference: r.difference,
+        unitPrice: prices.get(r.itemId) ?? null,
+      };
+    });
+    await recordAudit(trx, actor, {
+      action: 'task.reconciliation_export',
+      entityType: 'task',
+      entityId: taskId,
+      details: { taskNo: task.task_no, rows: rows.length },
+    });
+    return {
+      csv: reconciliationToCsv(task.task_no, task.warehouse_name, rows),
+      taskNo: task.task_no,
+    };
   });
 
 export const unknownBarcodes = (

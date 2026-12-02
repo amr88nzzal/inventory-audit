@@ -115,17 +115,11 @@ export const TaskResultsPage = ({
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   // التصدير بالفلاتر الحالية دون الصفحة؛ يمرّ بعميل الـ API ليحمل التوكن. Export with the current filters, not the page; it goes through the API client so it carries the token.
-  const exportCsv = async (): Promise<void> => {
+  const download = async (path: string): Promise<void> => {
     setExporting(true);
     setExportError(null);
     try {
-      const p = new URLSearchParams({
-        filter: search.filter,
-        sort: search.sort,
-        tolerancePct: search.tolerancePct,
-      });
-      if (search.q) p.set('q', search.q);
-      const r = await api.download(`/tasks/${id}/results/export?${p.toString()}`);
+      const r = await api.download(path);
       const url = URL.createObjectURL(new Blob([r.data], { type: 'text/csv' }));
       const a = document.createElement('a');
       a.href = url;
@@ -133,11 +127,28 @@ export const TaskResultsPage = ({
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
-      setExportError(errorKey(e, { FORBIDDEN: 'common.forbidden', NOT_FOUND: 'tasks.notFound' }));
+      setExportError(
+        errorKey(e, {
+          FORBIDDEN: 'common.forbidden',
+          NOT_FOUND: 'tasks.notFound',
+          TASK_NOT_CLOSED: 'results.reconciliationNotClosed',
+        }),
+      );
     } finally {
       setExporting(false);
     }
   };
+  const exportCsv = (): Promise<void> => {
+    const p = new URLSearchParams({
+      filter: search.filter,
+      sort: search.sort,
+      tolerancePct: search.tolerancePct,
+    });
+    if (search.q) p.set('q', search.q);
+    return download(`/tasks/${id}/results/export?${p.toString()}`);
+  };
+  // ملف التسوية لا يتبع فلاتر الشاشة: هو دائماً كل الأصناف ذات الفرق. The reconciliation file ignores the screen filters: always every item with a variance.
+  const exportReconciliation = (): Promise<void> => download(`/tasks/${id}/reconciliation/export`);
   const task = useQuery({
     queryKey: ['task', id],
     queryFn: async () => (await api.get<Task>(`/tasks/${id}`)).data,
@@ -230,6 +241,15 @@ export const TaskResultsPage = ({
           {s && (
             <Button variant="default" loading={exporting} onClick={() => void exportCsv()}>
               {t('results.export')}
+            </Button>
+          )}
+          {s && k.status === 'closed' && (
+            <Button
+              variant="default"
+              loading={exporting}
+              onClick={() => void exportReconciliation()}
+            >
+              {t('results.exportReconciliation')}
             </Button>
           )}
           {canRecount && running && s && (
