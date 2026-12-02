@@ -125,6 +125,18 @@ export interface VarianceSettingsTable {
   updated_by: string | null;
 }
 
+export interface AuditTaskVarianceApprovalsTable {
+  task_id: string;
+  item_id: string;
+  company_id: string;
+  reason_id: string;
+  note: string | null;
+  /** numeric يعود نصاً. numeric comes back as a string. */
+  difference: string;
+  approved_by: string;
+  approved_at: DefaultedTimestamp;
+}
+
 export interface AuditTaskCountersTable {
   company_id: string;
   last_no: Generated<number>;
@@ -345,6 +357,7 @@ export interface Database {
   user_roles: UserRolesTable;
   warehouses: WarehousesTable;
   variance_reasons: VarianceReasonsTable;
+  audit_task_variance_approvals: AuditTaskVarianceApprovalsTable;
   variance_settings: VarianceSettingsTable;
   locations: LocationsTable;
   user_warehouses: UserWarehousesTable;
