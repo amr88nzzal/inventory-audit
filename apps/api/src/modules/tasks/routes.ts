@@ -8,6 +8,7 @@ import {
   paginationSchema,
   scanBatchSchema,
   scanListQuerySchema,
+  approveVarianceSchema,
   closeTaskSchema,
   recountRequestSchema,
   idempotencyKeySchema,
@@ -23,6 +24,7 @@ import { AppError } from '../../errors';
 import { parseInput } from '../../validation';
 import type { PermissionService, RequirePermission } from '../rbac';
 import { listBalances, uploadBalances } from './balances';
+import { approveVariance, listVarianceApprovals } from './approvals';
 import { closeTask } from './close';
 import { listRecounts, myRecounts, requestRecounts } from './recounts';
 import { exportReconciliation, exportResults, taskResults, unknownBarcodes } from './results';
@@ -273,6 +275,25 @@ export const createTaskRouter = (
         )
         .setHeader('Cache-Control', 'no-store');
       res.send(out.csv);
+    },
+  );
+
+  // الفروقات الكبيرة وحالة اعتمادها (للمشرف). Large variances and their approval state (supervisors).
+  router.get(
+    '/tasks/:id/variance-approvals',
+    requirePermission('inventory.task.read_all'),
+    async (req, res) => {
+      res.json({ data: await listVarianceApprovals(deps, actorOf(req), idParam(req)), meta: {} });
+    },
+  );
+
+  // اعتماد فرق صنف بسبب من القائمة؛ صلاحية مستقلة عن الإغلاق. Approve an item's variance with a listed reason; a permission apart from closing.
+  router.post(
+    '/tasks/:id/variance-approvals',
+    requirePermission('inventory.task.approve_variance'),
+    async (req, res) => {
+      const input = parseInput(approveVarianceSchema, req.body);
+      res.json({ data: await approveVariance(deps, actorOf(req), idParam(req), input), meta: {} });
     },
   );
 

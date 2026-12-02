@@ -3,6 +3,7 @@ import type { CloseTaskInput } from '@inventory/shared';
 import { withTenant } from '../../db';
 import { AppError } from '../../errors';
 import { recordAudit } from '../audit';
+import { assertVariancesApproved } from './approvals';
 import { liveReport } from './results';
 import { loadVisible, view } from './service';
 import type { Actor, TaskDeps, TaskView } from './service';
@@ -73,6 +74,9 @@ export const closeTask = (
         'Some requested recounts have not been counted yet',
         { pending: report.pending.size },
       );
+    // فرق كبير غير معتمد يمنع الإغلاق مطلقاً (الإقرار لا يكفي): الاعتماد بسبب من مشرف مخوَّل.
+    // An unapproved large variance blocks closing outright (acknowledging is not enough): a reason from an authorised supervisor is required.
+    await assertVariancesApproved(trx, taskId, report);
     if (report.summary.flagged > 0 && !input.acknowledgeFlagged)
       throw new AppError(
         'UNRESOLVED_VARIANCES',

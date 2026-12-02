@@ -21,6 +21,16 @@ export const setVarianceThresholdSchema = z
   })
   .strict();
 
+// اعتماد فرق صنف: السبب من القائمة إلزامي، والملاحظة اختيارية. Approving an item's variance: a reason from the list is mandatory, the note optional.
+export const approveVarianceSchema = z
+  .object({
+    itemId: z.uuid(),
+    reasonId: z.uuid(),
+    note: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+export type ApproveVarianceInput = z.infer<typeof approveVarianceSchema>;
+
 export type CreateVarianceReasonInput = z.infer<typeof createVarianceReasonSchema>;
 export type UpdateVarianceReasonInput = z.infer<typeof updateVarianceReasonSchema>;
 export type SetVarianceThresholdInput = z.infer<typeof setVarianceThresholdSchema>;

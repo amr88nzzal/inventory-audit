@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  approveVarianceSchema,
   createVarianceReasonSchema,
   requiresVarianceApproval,
   setVarianceThresholdSchema,
@@ -40,5 +41,24 @@ describe('variance schemas', () => {
     expect(createVarianceReasonSchema.safeParse({ name: 'x', companyId: 'y' }).success).toBe(false);
     expect(updateVarianceReasonSchema.safeParse({ version: 1 }).success).toBe(false);
     expect(updateVarianceReasonSchema.safeParse({ version: 1, active: false }).success).toBe(true);
+  });
+});
+
+describe('approveVarianceSchema', () => {
+  const id = '00000000-0000-7000-8000-000000000001';
+  it('needs an item and a reason (uuids); the note is optional, trimmed and bounded', () => {
+    expect(approveVarianceSchema.safeParse({ itemId: id, reasonId: id }).success).toBe(true);
+    expect(approveVarianceSchema.parse({ itemId: id, reasonId: id, note: ' ok ' }).note).toBe('ok');
+    expect(approveVarianceSchema.safeParse({ itemId: id }).success).toBe(false);
+    expect(approveVarianceSchema.safeParse({ itemId: 'x', reasonId: id }).success).toBe(false);
+    expect(approveVarianceSchema.safeParse({ itemId: id, reasonId: id, note: ' ' }).success).toBe(
+      false,
+    );
+    expect(
+      approveVarianceSchema.safeParse({ itemId: id, reasonId: id, note: 'x'.repeat(501) }).success,
+    ).toBe(false);
+    expect(
+      approveVarianceSchema.safeParse({ itemId: id, reasonId: id, companyId: id }).success,
+    ).toBe(false);
   });
 });
