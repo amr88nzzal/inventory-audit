@@ -1,6 +1,6 @@
 import {
   buildVarianceReport,
-  normalizeSearch,
+  searchTerms,
   offsetOf,
   pageMeta,
   resultsToCsv,
@@ -303,12 +303,12 @@ const buildRows = (report: Report, query: TaskResultsQuery): ResultRowView[] => 
   if (query.filter === 'flagged') rows = rows.filter((r) => r.flaggedForRecount);
   else if (query.filter !== 'all') rows = rows.filter((r) => r.status === query.filter);
   if (query.q) {
-    const needle = normalizeSearch(query.q);
-    rows = rows.filter(
-      (r) =>
-        (info.get(r.itemId)?.search_text ?? '').includes(needle) ||
-        r.barcode.includes(query.q as string),
-    );
+    const words = searchTerms(query.q);
+    rows = rows.filter((r) => {
+      const text = info.get(r.itemId)?.search_text ?? '';
+      const barcode = r.barcode.toLowerCase();
+      return words.every((w) => text.includes(w) || barcode.includes(w));
+    });
   }
   if (query.sort === 'difference')
     rows.sort(

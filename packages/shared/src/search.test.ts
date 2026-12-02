@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { escapeLike, normalizeSearch } from './search';
+import {
+  escapeLike,
+  MAX_SEARCH_WORDS,
+  normalizeSearch,
+  rawSearchTerms,
+  searchTerms,
+} from './search';
 
 describe('normalizeSearch', () => {
   it('collapses alef, yaa, taa marbuta and hamza forms', () => {
@@ -32,5 +38,32 @@ describe('escapeLike', () => {
   it('escapes the three LIKE metacharacters', () => {
     expect(escapeLike('50%_off\\')).toBe('50\\%\\_off\\\\');
     expect(escapeLike('plain')).toBe('plain');
+  });
+});
+
+describe('searchTerms', () => {
+  it('splits into normalized words in any order, without duplicates or blanks', () => {
+    expect(searchTerms('  قم   رس ابي ')).toEqual(['قم', 'رس', 'ابي']);
+    expect(searchTerms('أبيض أبيض ابيض')).toEqual(['ابيض']);
+    expect(searchTerms('')).toEqual([]);
+    expect(searchTerms('   ')).toEqual([]);
+  });
+  it('normalizes Arabic forms like the stored search text', () => {
+    expect(searchTerms('إيمان ٥')).toEqual(['ايمان', '5']);
+  });
+  it('is capped so a huge query cannot balloon', () => {
+    expect(searchTerms(Array.from({ length: 30 }, (_, i) => `w${i}`).join(' '))).toHaveLength(
+      MAX_SEARCH_WORDS,
+    );
+  });
+});
+
+describe('rawSearchTerms', () => {
+  it('keeps the raw spelling (lower-cased) for non-normalized columns', () => {
+    expect(rawSearchTerms('Ahmad  أحمد')).toEqual(['ahmad', 'أحمد']);
+    expect(rawSearchTerms('a a')).toEqual(['a']);
+    expect(rawSearchTerms(Array.from({ length: 30 }, (_, i) => `w${i}`).join(' '))).toHaveLength(
+      MAX_SEARCH_WORDS,
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { BARCODE_PATTERN, escapeLike, normalizeSearch } from '@inventory/shared';
+import { BARCODE_PATTERN, escapeLike, searchTerms } from '@inventory/shared';
 import { sql } from 'kysely';
 import { withTenant } from '../../db';
 import { AppError } from '../../errors';
@@ -135,9 +135,7 @@ export const searchItemsForCount = (
 ): Promise<ItemHit[]> =>
   withTenant(deps.db, actor, async ({ trx }) => {
     await loadVisible(trx, actor, taskId, false);
-    const words = normalizeSearch(text)
-      .split(' ')
-      .filter((w) => w !== '');
+    const words = searchTerms(text);
     // بحث قصير جداً يعيد كل الأصناف تقريباً: نرفضه بقائمة فارغة. A too-short search matches nearly everything: answer with an empty list.
     if (words.length === 0 || words.join('').length < SEARCH_MIN) return [];
     let q = trx

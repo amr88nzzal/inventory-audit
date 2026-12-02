@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { ADMIN_ROLE_CODE, escapeLike, offsetOf, pageMeta } from '@inventory/shared';
+import { ADMIN_ROLE_CODE, escapeLike, offsetOf, pageMeta, rawSearchTerms } from '@inventory/shared';
 import type { CreateUserInput, PageMeta, UpdateUserInput, UserListQuery } from '@inventory/shared';
 import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
@@ -99,10 +99,15 @@ export const listUsers = (
     let q = trx.selectFrom('users').where('deleted_at', 'is', null);
     if (query.active) q = q.where('active', '=', query.active === 'true');
     if (query.q) {
-      const like = `%${escapeLike(query.q.toLowerCase())}%`;
-      q = q.where((eb) =>
-        eb.or([eb(sql`lower(username)`, 'like', like), eb(sql`lower(display_name)`, 'like', like)]),
-      );
+      for (const w of rawSearchTerms(query.q)) {
+        const like = `%${escapeLike(w)}%`;
+        q = q.where((eb) =>
+          eb.or([
+            eb(sql`lower(username)`, 'like', like),
+            eb(sql`lower(display_name)`, 'like', like),
+          ]),
+        );
+      }
     }
     const total = Number(
       (await q.select(sql<string>`count(*)`.as('n')).executeTakeFirstOrThrow()).n,

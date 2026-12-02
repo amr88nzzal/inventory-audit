@@ -140,6 +140,8 @@ describe('users: list and read', () => {
     expect((page.body.data as U[]).length).toBe(2);
     const search = await as(hr.token).get('/users?q=ADMIN2');
     expect((search.body.data as U[]).map((u) => u.username)).toEqual(['admin2']);
+    const frag = await as(hr.token).get('/users?q=adm%202');
+    expect((frag.body.data as U[]).map((u) => u.username)).toEqual(['admin2']);
     const desc = await as(hr.token).get('/users?sort=username&dir=desc&pageSize=1');
     expect((desc.body.data as U[])[0]?.username).toBe('plain');
     // البحث بحرف % لا يطابق الكل. A literal % in the search matches nothing instead of everything.

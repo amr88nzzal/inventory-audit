@@ -315,6 +315,11 @@ describe('list filters', () => {
     expect((await q('?q=cold')).data).toHaveLength(1);
     expect((await q('?q=جرد')).meta.total).toBe(2);
     expect((await q('?q=3')).data.map((x: Task) => x.taskNo)).toEqual([3]);
+    // مقاطع بأي ترتيب على العنوان. Fragments in any order on the title.
+    expect((await q('?q=' + encodeURIComponent('سنه نهاي'))).data).toHaveLength(0);
+    expect((await q('?q=' + encodeURIComponent('نها سن'))).data).toHaveLength(1);
+    expect((await q('?q=room%20col')).data).toHaveLength(1);
+    expect((await q('?q=cold%20zzzqq')).data).toHaveLength(0);
     expect((await q('?sort=taskNo&dir=asc')).data.map((x: Task) => x.taskNo)).toEqual([1, 2, 3]);
     // بلا موعد بدء تأتي في الآخر في الاتجاهين. Tasks without a start time come last in both directions.
     expect((await q('?sort=startsAt&dir=asc')).data.map((x: Task) => x.taskNo)).toEqual([1, 3, 2]);

@@ -1,5 +1,12 @@
 import Decimal from 'decimal.js';
-import { canTransition, escapeLike, isEditable, offsetOf, pageMeta } from '@inventory/shared';
+import {
+  canTransition,
+  escapeLike,
+  isEditable,
+  offsetOf,
+  pageMeta,
+  rawSearchTerms,
+} from '@inventory/shared';
 import type {
   CreateTaskInput,
   PageMeta,
@@ -354,10 +361,10 @@ export const listTasks = (
     if (query.status) q = q.where('t.status', '=', query.status);
     if (query.warehouseId) q = q.where('t.warehouse_id', '=', query.warehouseId);
     if (query.q) {
-      const like = `%${escapeLike(query.q.toLowerCase())}%`;
+      const words = rawSearchTerms(query.q);
       q = q.where((eb) =>
         eb.or([
-          eb(sql<string>`lower(t.title)`, 'like', like),
+          eb.and(words.map((w) => eb(sql<string>`lower(t.title)`, 'like', `%${escapeLike(w)}%`))),
           eb(sql<string>`t.task_no::text`, '=', query.q as string),
         ]),
       );

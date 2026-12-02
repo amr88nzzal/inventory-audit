@@ -1,7 +1,7 @@
 import {
   IMPORT_ERRORS_CAP,
   escapeLike,
-  normalizeSearch,
+  searchTerms,
   offsetOf,
   pageMeta,
   parseBalancesCsv,
@@ -158,13 +158,13 @@ export const listBalances = (
       .innerJoin('items as i', 'i.id', 'b.item_id')
       .where('b.task_id', '=', taskId);
     if (query.q) {
-      const like = `%${escapeLike(normalizeSearch(query.q))}%`;
-      q = q.where((eb) =>
-        eb.or([
-          eb('i.search_text', 'like', like),
-          eb('i.barcode', 'like', `%${escapeLike(query.q as string)}%`),
-        ]),
-      );
+      // لكل كلمة: في النص المطبَّع أو في الباركود حرفياً. Per word: in the normalized text, or literally in the barcode.
+      for (const w of searchTerms(query.q)) {
+        const like = `%${escapeLike(w)}%`;
+        q = q.where((eb) =>
+          eb.or([eb('i.search_text', 'like', like), eb('i.barcode', 'like', like)]),
+        );
+      }
     }
     const total = Number(
       (await q.select(sql<string>`count(*)`.as('n')).executeTakeFirstOrThrow()).n,

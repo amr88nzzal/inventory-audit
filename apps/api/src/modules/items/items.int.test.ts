@@ -369,6 +369,11 @@ describe('list', () => {
     expect(await hit('%')).toBe(0);
     expect(await hit('_')).toBe(0);
     expect(await hit("' OR 1=1 --")).toBe(0);
+    // مقاطع كلمات بأي ترتيب: «12 صن» = «صنف 12»، وكلمة لا وجود لها تُسقط الباقي. Fragments in any order, and one missing word excludes the rest.
+    expect(await hit('12 صن')).toBe(1);
+    expect(await hit('صن 12')).toBe(1);
+    expect(await hit('ادو 12')).toBe(await hit('12 ادو'));
+    expect(await hit('صن zzzqq')).toBe(0);
   });
 
   it('rejects bad query values with 400', async () => {

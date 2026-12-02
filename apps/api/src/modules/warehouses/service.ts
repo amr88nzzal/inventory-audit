@@ -1,4 +1,4 @@
-import { escapeLike, normalizeSearch, offsetOf, pageMeta } from '@inventory/shared';
+import { escapeLike, normalizeSearch, offsetOf, pageMeta, searchTerms } from '@inventory/shared';
 import type {
   CreateLocationInput,
   CreateWarehouseInput,
@@ -96,8 +96,8 @@ export const listWarehouses = (
     let q = trx.selectFrom('warehouses').where('deleted_at', 'is', null);
     if (scope) q = q.where('id', 'in', scope);
     if (query.active) q = q.where('active', '=', query.active === 'true');
-    const term = query.q ? normalizeSearch(query.q) : '';
-    if (term) q = q.where(sql<boolean>`search_text LIKE ${`%${escapeLike(term)}%`} ESCAPE '\\'`);
+    for (const w of query.q ? searchTerms(query.q) : [])
+      q = q.where(sql<boolean>`search_text LIKE ${`%${escapeLike(w)}%`} ESCAPE '\\'`);
 
     const total = Number(
       (await q.select(sql<string>`count(*)`.as('n')).executeTakeFirstOrThrow()).n,

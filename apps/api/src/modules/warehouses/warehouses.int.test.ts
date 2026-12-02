@@ -213,6 +213,10 @@ describe('list: pagination, filter, sort, Arabic search', () => {
     expect(await hit('ar2')).toEqual(['AR2']);
     expect(await hit('%')).toEqual([]);
     expect(await hit('_')).toEqual([]);
+    // مقاطع بأي ترتيب. Fragments in any order.
+    expect(await hit('غذ ar1')).toEqual(['AR1']);
+    expect(await hit('ar1 غذ')).toEqual(['AR1']);
+    expect(await hit('غذ zzzqq')).toEqual([]);
     expect(await hit("'; DROP TABLE warehouses;--")).toEqual([]);
     expect((await as(adminB).get('/warehouses')).body.meta.total).toBeGreaterThanOrEqual(9);
   });

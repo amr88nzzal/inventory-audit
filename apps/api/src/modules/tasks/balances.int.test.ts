@@ -277,6 +277,15 @@ describe('balances snapshot', () => {
     expect(page.body.meta).toMatchObject({ total: 5, totalPages: 3 });
     const found = await as(managerA.token).get(`/tasks/${t3.id}/balances?q=PG2`);
     expect(found.body.data).toHaveLength(1);
+    // كلمتان بأي ترتيب، وكلمة غائبة تُسقط الصف. Two fragments in any order; a missing one drops the row.
+    for (const q of ['2 PG', 'PG 2'])
+      expect(
+        (await as(managerA.token).get(`/tasks/${t3.id}/balances?q=${encodeURIComponent(q)}`)).body
+          .data,
+      ).toHaveLength(1);
+    expect(
+      (await as(managerA.token).get(`/tasks/${t3.id}/balances?q=PG%20zzzqq`)).body.data,
+    ).toHaveLength(0);
   });
 });
 
