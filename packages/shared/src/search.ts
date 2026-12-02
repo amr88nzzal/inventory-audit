@@ -5,6 +5,30 @@
 const DIACRITICS = /[ً-ٰٟۖ-ۭ]/g;
 const TATWEEL = /ـ/g;
 
+// كلمات البحث: كل كلمة (أو مقطع منها) شرط مستقل بالترتيب الحر، فـ«قم رس ابي» تطابق «قميص رسمي ابيض».
+// حدّ أعلى للكلمات كي لا يتضخم الاستعلام. Search words: each word (or fragment) is an independent condition in any order,
+// so "قم رس ابي" matches "قميص رسمي ابيض". Capped so the query cannot balloon.
+export const MAX_SEARCH_WORDS = 8;
+export const searchTerms = (text: string): string[] =>
+  [
+    ...new Set(
+      normalizeSearch(text)
+        .split(' ')
+        .filter((w) => w !== ''),
+    ),
+  ].slice(0, MAX_SEARCH_WORDS);
+
+// كلمات خام (بلا تطبيع عربي) للأعمدة غير المطبَّعة كالأسماء والعناوين. Raw words (no Arabic normalization) for non-normalized columns such as names and titles.
+export const rawSearchTerms = (text: string): string[] =>
+  [
+    ...new Set(
+      text
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w) => w !== ''),
+    ),
+  ].slice(0, MAX_SEARCH_WORDS);
+
 export const normalizeSearch = (text: string): string =>
   text
     .normalize('NFKC')

@@ -510,6 +510,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         prev.map((e) => (e.id === entry.id ? { ...e, id: newId, quantity: text } : e)),
       );
       setEditing(null);
+      barcodeRef.current?.focus();
       if (card?.barcode === entry.barcode) void lookup(entry.barcode);
     } catch {
       setEditError('count.errEdit');
@@ -520,6 +521,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   // Deleting an entry: a void (the log is append-only), then drop it from the list and refresh what the user counted.
   const voidEntry = async (entry: Entry) => {
     setDeleting(null);
+    barcodeRef.current?.focus();
     setEditError(null);
     try {
       const r = await api.post<ScanResult[]>(`/tasks/${id}/scans`, {
@@ -866,6 +868,14 @@ export const TaskCountPage = ({ id }: { id: string }) => {
             description={t('count.searchHint')}
             value={searchText}
             onChange={(e) => setSearchText(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              // Enter يختار أول نتيجة: بحث بمقاطع ثم Enter دون فأرة. Enter picks the first hit: type fragments, then Enter, no mouse.
+              const first = hits.data?.[0];
+              if (e.key === 'Enter' && first && searchTerm === searchText.trim()) {
+                e.preventDefault();
+                void pickHit(first.barcode);
+              }
+            }}
             autoComplete="off"
           />
           {searchTerm.length >= 2 && hits.isPending && <Skeleton height={60} />}
@@ -977,6 +987,24 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                     <TextInput
                       aria-label={t('count.newQuantity')}
                       value={editing.text}
+                      // التركيز وتحديد الكمية السابقة فوراً ليكتب المستخدم الجديدة فوقها؛ Enter يحفظ وEsc يلغي.
+                      // Focus and select the previous quantity at once so the new one is typed over it; Enter saves, Esc cancels.
+                      ref={(el) => {
+                        if (el && document.activeElement !== el) {
+                          el.focus();
+                          el.select();
+                        }
+                      }}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter') {
+                          ev.preventDefault();
+                          void saveEdit(e);
+                        } else if (ev.key === 'Escape') {
+                          ev.stopPropagation();
+                          setEditing(null);
+                          barcodeRef.current?.focus();
+                        }
+                      }}
                       onChange={(ev) => setEditing({ id: e.id, text: ev.currentTarget.value })}
                       inputMode="decimal"
                       w={90}
@@ -1003,7 +1031,14 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                         <Button size="xs" onClick={() => void saveEdit(e)}>
                           {t('count.saveEdit')}
                         </Button>
-                        <Button size="xs" variant="subtle" onClick={() => setEditing(null)}>
+                        <Button
+                          size="xs"
+                          variant="subtle"
+                          onClick={() => {
+                            setEditing(null);
+                            barcodeRef.current?.focus();
+                          }}
+                        >
                           {t('count.cancelEdit')}
                         </Button>
                       </Group>

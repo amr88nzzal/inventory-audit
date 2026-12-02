@@ -58,7 +58,7 @@ export {
   paginationSchema,
 } from './pagination';
 export type { PageMeta } from './pagination';
-export { escapeLike, normalizeSearch } from './search';
+export { escapeLike, normalizeSearch, rawSearchTerms, searchTerms } from './search';
 export {
   CODE_PATTERN,
   createLocationSchema,

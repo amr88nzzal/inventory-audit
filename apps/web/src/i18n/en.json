@@ -220,7 +220,7 @@
     "notFound": "Task not found",
     "no": "No.",
     "name": "Title",
-    "searchHint": "By title or task number",
+    "searchHint": "By title or task number (word fragments in any order)",
     "warehouse": "Warehouse",
     "startsAt": "Starts at",
     "assignees": "Assignees",
@@ -277,7 +277,7 @@
   "balances": {
     "intro": "Upload a CSV of barcode and quantity (in the base unit). An upload replaces the previous snapshot entirely, and it freezes when the task starts.",
     "snapshot": "Current snapshot",
-    "searchHint": "By barcode or name",
+    "searchHint": "By barcode or name (word fragments in any order)",
     "quantity": "Quantity",
     "empty": "No snapshot uploaded yet",
     "frozen": "The task has started: the snapshot is frozen and cannot be replaced.",
@@ -502,7 +502,7 @@
     "shortcuts": "Shortcuts: Esc clear · F2 quantity · Ctrl+Z delete last entry",
     "manualSearch": "Search item manually",
     "searchLabel": "Item name, SKU or part of the barcode",
-    "searchHint": "For a damaged or unreadable barcode. Type at least 2 characters.",
+    "searchHint": "Type word fragments in any order, e.g. “shi for whi”. Enter picks the first result.",
     "searchEmpty": "No matching items",
     "searchResults": "Search results",
     "camera": {

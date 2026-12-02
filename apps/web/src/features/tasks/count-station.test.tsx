@@ -882,3 +882,94 @@ describe('count station: damaged quantity', () => {
     );
   });
 });
+
+describe('count station: editing and search ergonomics', () => {
+  const setup = async (extra: Record<string, Handler> = {}) => {
+    let posts = 0;
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      // الأول إدخال، والثاني تعديل (إبطال + عدّ جديد). The first is an entry, the second an edit (void + new count).
+      'POST /tasks/t1/scans': () =>
+        ok(++posts === 2 ? [created('v1'), created('e2')] : [created(`e${posts}`)]),
+      ...extra,
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    await screen.findByText('سُجّل');
+    return { server, u };
+  };
+
+  it('Edit puts the cursor in the quantity cell with the old quantity selected', async () => {
+    const { u } = await setup();
+    await u.click(screen.getByRole('button', { name: 'تعديل الكمية' }));
+    const f = screen.getByLabelText('الكمية الجديدة') as HTMLInputElement;
+    await waitFor(() => expect(f).toHaveFocus());
+    expect(f.value).toBe('1');
+    expect([f.selectionStart, f.selectionEnd]).toEqual([0, f.value.length]);
+    // الكتابة تستبدل الكمية السابقة مباشرة. Typing replaces the previous quantity directly.
+    await u.keyboard('7');
+    expect(f.value).toBe('7');
+  });
+
+  it('Enter saves the edit and returns the focus to the barcode field', async () => {
+    const { server, u } = await setup();
+    await u.click(screen.getByRole('button', { name: 'تعديل الكمية' }));
+    await u.keyboard('5{Enter}');
+    await waitFor(() => expect(scans(server)).toHaveLength(2));
+    expect(events(scans(server)[1]!)[1]).toMatchObject({ kind: 'count', quantity: '5' });
+    await waitFor(() => expect(screen.getByLabelText('الباركود')).toHaveFocus());
+    expect(screen.queryByLabelText('الكمية الجديدة')).not.toBeInTheDocument();
+  });
+
+  it('Esc cancels the edit without sending anything and returns to the barcode field', async () => {
+    const { server, u } = await setup();
+    await u.click(screen.getByRole('button', { name: 'تعديل الكمية' }));
+    await u.keyboard('9{Escape}');
+    expect(screen.queryByLabelText('الكمية الجديدة')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('الباركود')).toHaveFocus();
+    expect(scans(server)).toHaveLength(1);
+  });
+
+  it('cancelling with the button and confirming a delete both return to the barcode field', async () => {
+    const { u } = await setup();
+    await u.click(screen.getByRole('button', { name: 'تعديل الكمية' }));
+    await u.click(screen.getByRole('button', { name: 'إلغاء' }));
+    await waitFor(() => expect(screen.getByLabelText('الباركود')).toHaveFocus());
+    await u.click(screen.getByRole('button', { name: 'حذف' }));
+    await u.click(screen.getByRole('button', { name: 'تأكيد الحذف' }));
+    await waitFor(() => expect(screen.getByLabelText('الباركود')).toHaveFocus());
+  });
+
+  it('manual search: fragments in any order, and Enter picks the first result', async () => {
+    const HIT = { id: 'i1', barcode: '629', sku: null, name: 'قميص رسمي ابيض', baseUnit: 'حبة' };
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created()]),
+      [`GET /tasks/t1/item-search?q=${encodeURIComponent('قم رس ابي')}`]: () => ok([HIT]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'بحث يدوي عن صنف' }));
+    await u.type(await screen.findByLabelText(/اسم الصنف أو رمزه/), 'قم رس ابي');
+    await screen.findByRole('button', { name: /قميص رسمي ابيض/ });
+    await u.keyboard('{Enter}');
+    expect(await screen.findByRole('group', { name: 'بطاقة الصنف' })).toHaveTextContent('حليب');
+    expect(server.calls.some((c) => c.key === 'GET /tasks/t1/lookup/629')).toBe(true);
+  });
+
+  it('Enter in the search box does nothing while the results still belong to an older query', async () => {
+    const server = session({
+      'GET /tasks/t1/item-search?q=%D8%AD%D9%84': () =>
+        ok([{ id: 'i1', barcode: '629', sku: null, name: 'حليب', baseUnit: 'حبة' }]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'بحث يدوي عن صنف' }));
+    const box = await screen.findByLabelText(/اسم الصنف أو رمزه/);
+    await u.type(box, 'حل');
+    await screen.findByRole('button', { name: /حليب/ });
+    await u.type(box, 'ب{Enter}');
+    expect(server.calls.some((c) => c.key.startsWith('GET /tasks/t1/lookup'))).toBe(false);
+  });
+});

@@ -1,4 +1,4 @@
-import { escapeLike, normalizeSearch, offsetOf, pageMeta } from '@inventory/shared';
+import { escapeLike, normalizeSearch, offsetOf, pageMeta, searchTerms } from '@inventory/shared';
 import type { CreateItemInput, ItemListQuery, PageMeta, UpdateItemInput } from '@inventory/shared';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
@@ -349,8 +349,9 @@ export const listItems = (
     if (query.active) q = q.where('active', '=', query.active === 'true');
     if (query.category) q = q.where('category', '=', query.category);
     if (query.supplier) q = q.where('supplier', '=', query.supplier);
-    const term = query.q ? normalizeSearch(query.q) : '';
-    if (term) q = q.where(sql<boolean>`search_text LIKE ${`%${escapeLike(term)}%`} ESCAPE '\\'`);
+    // كل كلمة أو مقطع شرط مستقل (AND). Every word or fragment is an independent AND condition.
+    for (const w of query.q ? searchTerms(query.q) : [])
+      q = q.where(sql<boolean>`search_text LIKE ${`%${escapeLike(w)}%`} ESCAPE '\\'`);
 
     const total = Number(
       (await q.select(sql<string>`count(*)`.as('n')).executeTakeFirstOrThrow()).n,

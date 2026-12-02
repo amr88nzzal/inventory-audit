@@ -366,6 +366,8 @@ describe('task results (variance)', () => {
     expect(await f('?filter=flagged')).toEqual(['R-C', 'R-B']);
     expect(await f('?sort=barcode')).toEqual(['R-A', 'R-B', 'R-C']);
     expect(await f('?q=R-B')).toEqual(['R-B']);
+    expect(await f('?q=B%20R')).toEqual(['R-B']);
+    expect(await f('?q=R%20zzzqq')).toEqual([]);
     const p = await get('?sort=barcode&pageSize=2&page=2');
     expect(p.body.data).toHaveLength(1);
     expect(p.body.meta).toMatchObject({ total: 3, totalPages: 2 });
