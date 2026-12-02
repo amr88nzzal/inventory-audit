@@ -183,7 +183,8 @@
       "updated": "Items to update",
       "unchanged": "Identical (unchanged)",
       "skipped": "Skipped rows",
-      "errorsTotal": "Errors"
+      "errorsTotal": "Errors",
+      "aliasesAdded": "Alternative barcodes to add"
     },
     "ignoredColumns": "Unknown columns were ignored: {{cols}}",
     "errors": "Errors",

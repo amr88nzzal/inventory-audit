@@ -16,6 +16,8 @@ export interface ImportReport {
   updated: number;
   // صفوف مطابقة تماماً لما هو مخزَّن فلم تُكتب. Rows identical to what is stored, so not written.
   unchanged: number;
+  // باركودات بديلة أُضيفت (أو ستُضاف). Alternative barcodes added (or to be added).
+  aliasesAdded: number;
   // صفوف أخطاؤها استُبعدت بـ skipInvalid. Rows with errors left out because of skipInvalid.
   skipped: number;
   errorsTotal: number;
@@ -95,6 +97,30 @@ export const importItems = async (
       for (const f of found) aliasTaken.add(f.barcode);
     }
 
+    // الباركودات البديلة المطلوبة: من يملكها الآن (صنف حيّ بها أساسياً أو بديلاً)؟ The requested alternatives: who owns them now (a live item as primary or alternative)?
+    const altOwner = new Map<string, string>();
+    const aliasOwner = new Map<string, string>();
+    const allAlts = parsed.rows.flatMap((r) => r.altBarcodes ?? []);
+    for (const part of chunks(allAlts)) {
+      const prim = await trx
+        .selectFrom('items')
+        .select(['id', 'barcode'])
+        .where('barcode', 'in', part)
+        .where('deleted_at', 'is', null)
+        .execute();
+      for (const f of prim) altOwner.set(f.barcode, f.id);
+      const als = await trx
+        .selectFrom('item_barcodes')
+        .select(['item_id', 'barcode'])
+        .where('barcode', 'in', part)
+        .where('deleted_at', 'is', null)
+        .execute();
+      for (const f of als) {
+        altOwner.set(f.barcode, f.item_id);
+        aliasOwner.set(f.barcode, f.item_id);
+      }
+    }
+
     // الرمز يجب ألا يخص صنفاً آخر. A code must not belong to a different item.
     const skuOwner = new Map<string, string>();
     for (const part of chunks(parsed.rows.flatMap((r) => (r.sku ? [r.sku.toLowerCase()] : [])))) {
@@ -121,7 +147,7 @@ export const importItems = async (
     }
 
     const dbErrors: ImportRowError[] = [];
-    const toWrite: { row: ImportRow; existing: Existing | undefined }[] = [];
+    const toWrite: { row: ImportRow; existing: Existing | undefined; missingAlts: string[] }[] = [];
     let unchanged = 0;
     for (const row of parsed.rows) {
       const cur = existing.get(row.barcode);
@@ -153,8 +179,25 @@ export const importItems = async (
         });
         continue;
       }
+      const taken = (row.altBarcodes ?? []).find((a) => {
+        const o = altOwner.get(a);
+        return o !== undefined && o !== cur?.id;
+      });
+      if (taken !== undefined) {
+        dbErrors.push({
+          line: row.line,
+          field: 'barcodes',
+          code: 'BARCODE_TAKEN',
+          message: `The barcode ${taken} belongs to another item`,
+        });
+        continue;
+      }
+      const missingAlts = (row.altBarcodes ?? []).filter(
+        (a) => cur === undefined || aliasOwner.get(a) !== cur.id,
+      );
       if (
         cur &&
+        missingAlts.length === 0 &&
         row.name === cur.name &&
         (row.sku === undefined || same(row.sku, cur.sku)) &&
         (row.price === undefined || sameNum(row.price, cur.price)) &&
@@ -167,11 +210,14 @@ export const importItems = async (
         unchanged += 1;
         continue;
       }
-      toWrite.push({ row, existing: cur });
+      toWrite.push({ row, existing: cur, missingAlts });
     }
 
     const allErrors = [...parsed.errors, ...dbErrors].sort((a, b) => a.line - b.line);
-    const report = (counts: Pick<ImportReport, 'created' | 'updated'>): ImportReport => ({
+    const aliasesPlanned = toWrite.reduce((n, w) => n + w.missingAlts.length, 0);
+    const report = (
+      counts: Pick<ImportReport, 'created' | 'updated' | 'aliasesAdded'>,
+    ): ImportReport => ({
       mode: opts.mode,
       totalRows: parsed.totalRows,
       validRows: toWrite.length + unchanged,
@@ -187,14 +233,14 @@ export const importItems = async (
     const created = toWrite.filter((w) => !w.existing).length;
     const updated = toWrite.length - created;
 
-    if (opts.mode === 'preview') return report({ created, updated });
+    if (opts.mode === 'preview') return report({ created, updated, aliasesAdded: aliasesPlanned });
 
     if (allErrors.length > 0 && !opts.skipInvalid)
       throw new AppError(
         'IMPORT_INVALID',
         422,
         'The file has invalid rows; nothing was imported',
-        report({ created: 0, updated: 0 }),
+        report({ created: 0, updated: 0, aliasesAdded: 0 }),
       );
 
     for (const part of chunks(toWrite)) {
@@ -253,6 +299,43 @@ export const importItems = async (
         throw err;
       }
     }
-    return report({ created, updated });
+
+    // الباركودات البديلة بعد إنشاء الأصناف كي يتوفر معرّفها. The alternatives after the items exist, so their ids are known.
+    const wanted = toWrite.filter((w) => w.missingAlts.length > 0);
+    for (const part of chunks(wanted)) {
+      const ids = new Map<string, string>();
+      const found = await trx
+        .selectFrom('items')
+        .select(['id', 'barcode'])
+        .where(
+          'barcode',
+          'in',
+          part.map((w) => w.row.barcode),
+        )
+        .where('deleted_at', 'is', null)
+        .execute();
+      for (const f of found) ids.set(f.barcode, f.id);
+      const values = part.flatMap((w) =>
+        w.missingAlts.map((barcode) => ({
+          id: newId(),
+          company_id: actor.companyId,
+          item_id: ids.get(w.row.barcode) as string,
+          barcode,
+          created_by: actor.userId,
+          updated_by: actor.userId,
+          deleted_at: null,
+        })),
+      );
+      for (const vs of chunks(values)) {
+        try {
+          await trx.insertInto('item_barcodes').values(vs).execute();
+        } catch (err) {
+          if ((err as { code?: string }).code === '23505')
+            throw new AppError('IMPORT_CONFLICT', 409, 'A concurrent change conflicts; retry');
+          throw err;
+        }
+      }
+    }
+    return report({ created, updated, aliasesAdded: aliasesPlanned });
   });
 };

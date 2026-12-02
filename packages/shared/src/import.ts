@@ -16,7 +16,8 @@ export type ImportField =
   | 'category'
   | 'accountNo'
   | 'baseUnit'
-  | 'tolerancePct';
+  | 'tolerancePct'
+  | 'barcodes';
 
 // أسماء الأعمدة المقبولة (بعد التطبيع: حروف صغيرة، بلا فراغات أو _ أو -، وأشكال الألف واحدة).
 // Accepted column names (normalised: lowercase, no spaces/_/-, one alef form).
@@ -30,6 +31,15 @@ const ALIASES: Record<ImportField, string[]> = {
   accountNo: ['accountno', 'account', 'رقمالحساب', 'الحساب'],
   baseUnit: ['unit', 'baseunit', 'الوحدة', 'وحدة', 'الوحدهالاساسيه', 'الوحدةالاساسية'],
   tolerancePct: ['tolerancepct', 'tolerance', 'نسبةالتفاوت', 'التفاوت'],
+  // باركودات بديلة مفصولة بـ | في خلية واحدة. Alternative barcodes separated by | in one cell.
+  barcodes: [
+    'barcodes',
+    'altbarcodes',
+    'alternativebarcodes',
+    'الباركوداتالبديلة',
+    'باركوداتبديلة',
+    'باركوداتاضافية',
+  ],
 };
 
 const headerKey = (h: string): string => normalizeSearch(h).replace(/[\s_\-.]/g, '');
@@ -50,6 +60,8 @@ export interface ImportRow {
   accountNo?: string;
   baseUnit?: string;
   tolerancePct?: string;
+  // باركودات بديلة صالحة بلا تكرار وبلا الباركود الأساسي. Valid alternative barcodes, deduplicated and without the primary one.
+  altBarcodes?: string[];
 }
 
 export interface ImportRowError {
@@ -97,6 +109,7 @@ const FIELD_SCHEMAS = {
   accountNo: shortText,
   baseUnit: shortText,
   tolerancePct: percentSchema,
+  barcodes: shortText,
 } as const;
 const NUMERIC: ReadonlySet<ImportField> = new Set<ImportField>(['price', 'tolerancePct']);
 const REQUIRED: readonly ImportField[] = ['barcode', 'name'];
@@ -145,8 +158,25 @@ export const parseItemsCsv = (text: string): ParsedImport => {
   for (const r of body) {
     const out: Record<string, string> = {};
     const rowErrors: ImportRowError[] = [];
+    const alts: string[] = [];
     for (const [field, idx] of columnOf) {
       const raw = r.cells[idx] ?? '';
+      if (field === 'barcodes') {
+        // كل جزء يُتحقق منه باركوداً مستقلاً؛ الفارغ يُهمل. Each part is validated as a barcode on its own; blanks are skipped.
+        for (const part of raw.split('|').map((x) => x.trim())) {
+          if (part === '') continue;
+          const ok = barcodeSchema.safeParse(part);
+          if (ok.success) alts.push(ok.data);
+          else
+            rowErrors.push({
+              line: r.line,
+              field: 'barcodes',
+              code: 'INVALID_VALUE',
+              message: `Invalid barcode: ${part.slice(0, 40)}`,
+            });
+        }
+        continue;
+      }
       if (raw === '') continue; // الخلية الفارغة = اترك القيمة كما هي. Blank = leave the value as it is.
       const value = NUMERIC.has(field) ? normalizeNumberText(raw) : raw;
       const parsed = FIELD_SCHEMAS[field].safeParse(value);
@@ -174,6 +204,20 @@ export const parseItemsCsv = (text: string): ParsedImport => {
         });
       else seenBarcode.set(out['barcode'], r.line);
     }
+    // الباركودات البديلة: بلا تكرار داخل الخلية ولا الأساسي نفسه، ولا يظهر أي منها في صف آخر أساسياً أو بديلاً.
+    // Alternatives: no repeats inside the cell, none equal to the primary, and none may appear on another line as primary or alternative.
+    const altSet = [...new Set(alts)].filter((a) => a !== out['barcode']);
+    for (const a of altSet) {
+      const first = seenBarcode.get(a);
+      if (first !== undefined)
+        rowErrors.push({
+          line: r.line,
+          field: 'barcodes',
+          code: 'DUPLICATE_IN_FILE',
+          message: `Barcode ${a} already appears on line ${first}`,
+        });
+      else seenBarcode.set(a, r.line);
+    }
     if (out['sku']) {
       const key = out['sku'].toLowerCase();
       const first = seenSku.get(key);
@@ -188,12 +232,17 @@ export const parseItemsCsv = (text: string): ParsedImport => {
     }
 
     if (rowErrors.length > 0) errors.push(...rowErrors);
-    else rows.push({ line: r.line, ...(out as Omit<ImportRow, 'line'>) });
+    else
+      rows.push({
+        line: r.line,
+        ...(out as Omit<ImportRow, 'line' | 'altBarcodes'>),
+        ...(altSet.length > 0 ? { altBarcodes: altSet } : {}),
+      });
   }
   return { rows, errors, ignoredColumns, totalRows: body.length };
 };
 
 // قالب جاهز للتنزيل: BOM كي يفتحه Excel بالعربية صحيحاً. A downloadable template; BOM so Excel opens Arabic correctly.
 export const ITEMS_IMPORT_TEMPLATE =
-  '﻿barcode,name,sku,price,category,supplier,unit,tolerance_pct,account_no\r\n' +
-  '6281000000011,"مثال: عصير برتقال 1 لتر",SKU-001,1.25,مشروبات,مورد المثال,قطعة,2,\r\n';
+  '﻿barcode,name,sku,price,category,supplier,unit,tolerance_pct,account_no,barcodes\r\n' +
+  '6281000000011,"مثال: عصير برتقال 1 لتر",SKU-001,1.25,مشروبات,مورد المثال,قطعة,2,,6281000000028|6281000000035\r\n';
