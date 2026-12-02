@@ -359,6 +359,8 @@
       "over": "Over",
       "short": "Short"
     },
+    "exportReconciliation": "Export reconciliation",
+    "reconciliationNotClosed": "The reconciliation file is available only after the task is closed.",
     "export": "Export CSV",
     "damaged": "Damaged",
     "damagedQuantity": "Total damaged"

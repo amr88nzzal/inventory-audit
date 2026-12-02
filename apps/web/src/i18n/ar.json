@@ -359,6 +359,8 @@
       "over": "زيادة",
       "short": "نقص"
     },
+    "exportReconciliation": "تصدير التسوية",
+    "reconciliationNotClosed": "التسوية تُصدَّر بعد إغلاق المهمة فقط.",
     "export": "تصدير CSV",
     "damaged": "التالف",
     "damagedQuantity": "إجمالي التالف"
