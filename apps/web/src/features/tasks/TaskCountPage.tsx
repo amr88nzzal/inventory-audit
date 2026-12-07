@@ -1,4 +1,9 @@
-import { FILE_MAX_BYTES, scanEventSchema } from '@inventory/shared';
+import {
+  FILE_MAX_BYTES,
+  evaluateQuantity,
+  isQuantityExpression,
+  scanEventSchema,
+} from '@inventory/shared';
 import {
   ActionIcon,
   Alert,
@@ -330,7 +335,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     ev.preventDefault();
     if (busy) return;
     const code = barcode.trim();
-    const qty = quantity.trim();
+    // الكمية رقم أو معادلة بسيطة (4*24+6*12)؛ غير الصالح يبقى نصاً فيرفضه المخطط. The quantity is a number or a simple expression (4*24+6*12); invalid text stays as is so the schema rejects it.
+    const qty = evaluateQuantity(quantity) ?? quantity.trim();
     if (damagedMode && !damagePhoto) {
       setError('count.errDamagePhoto');
       beep('error');
@@ -477,7 +483,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   // تعديل الكمية: السجل للإضافة فقط، فنُبطل الإدخال القديم ونضيف عدّاً جديداً بالكمية الصحيحة في دفعة واحدة.
   // Quantity edit: the log is append-only, so void the old entry and add a new count with the right quantity in one batch.
   // استبدال كمية قراءة: إبطال القديمة وإضافة جديدة (الإضافة فقط). Replace a reading's quantity: void the old one and append a new one (append-only).
-  const replaceQty = async (entry: Entry, text: string) => {
+  const replaceQty = async (entry: Entry, raw: string) => {
+    const text = evaluateQuantity(raw) ?? raw;
     const at = new Date().toISOString();
     const newId = crypto.randomUUID();
     const parsed = scanEventSchema.safeParse({
@@ -726,9 +733,16 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                   label={t('count.quantity')}
                   value={quantity}
                   onChange={(e) => setQuantity(e.currentTarget.value)}
+                  description={
+                    isQuantityExpression(quantity)
+                      ? evaluateQuantity(quantity) !== null
+                        ? t('count.exprResult', { value: formatQty(evaluateQuantity(quantity)!) })
+                        : t('count.exprInvalid')
+                      : undefined
+                  }
                   disabled={!running}
-                  inputMode="decimal"
-                  w={110}
+                  inputMode="text"
+                  w={150}
                   dir="ltr"
                 />
                 <ActionIcon
