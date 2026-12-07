@@ -61,6 +61,14 @@ describe('outcomeFor with the task lookup', () => {
     expect(o.tone).toBe('success');
     expect(o.detail).toBe('سُجّل · 629 · إعادة عدّ، الجولة 2 · عددتَ منه سابقاً: 30 علبة');
   });
+  it('an out-of-scope item is a red "not recorded" outcome with its name', () => {
+    expect(outcomeFor({ kind: 'outOfScope', name: 'شاي' }, '629')).toEqual({
+      tone: 'error',
+      title: 'خارج نطاق المهمة',
+      detail: 'شاي · لم يُسجَّل · 629',
+    });
+  });
+
   it('a restricted item is a warning with the barcode', () => {
     expect(outcomeFor({ kind: 'restricted' }, '629')).toEqual({
       tone: 'warning',

@@ -554,6 +554,7 @@
     "damagedActive": "Damaged mode: every scan is recorded as damaged and needs a new photo.",
     "damagePhoto": "Damage photo",
     "damagePhotoHint": "Required. JPEG, PNG or WebP up to 5 MB.",
+    "errOutOfScope": "This item is outside the task scope (category or supplier), so it was not recorded.",
     "errDamagePhoto": "The damage photo is required: take or pick one, then try again",
     "errDamagePhotoSize": "The photo is larger than 5 MB",
     "resultDamaged": "Recorded as damaged: {{qty}}",

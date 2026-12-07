@@ -58,6 +58,7 @@ interface Lookup {
   } | null;
   mine: { entries: number; baseQuantity: string };
   restricted: boolean;
+  outOfScope?: boolean;
 }
 type Mode = 'quick' | 'confirm';
 interface Entry {
@@ -80,6 +81,7 @@ interface Entry {
 // رفض الخادم لحدث العدّ بحسب رمزه. The server's refusal of a count event, by code.
 const REJECT_ERRORS: Record<string, string> = {
   RECOUNT_RESTRICTED: 'scans.errRecount',
+  ITEM_OUT_OF_SCOPE: 'count.errOutOfScope',
   INVALID_UNIT: 'count.errGeneric',
   INVALID_LOCATION: 'count.errGeneric',
   INVALID_PHOTO: 'count.errDamagePhoto',
@@ -306,8 +308,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     setBarcode(barcodeOfHit);
     setError(null);
     const info = await lookup(barcodeOfHit);
-    if (info?.restricted) {
-      setError('scans.errRecount');
+    if (info?.restricted || info?.outOfScope) {
+      setError(info.restricted ? 'scans.errRecount' : 'count.errOutOfScope');
       beep('error');
       return;
     }
@@ -347,8 +349,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     let info: Lookup | null = card?.barcode === code ? card : null;
     if (code && /^\S+$/u.test(code) && (mode === 'quick' || armed !== code)) {
       info = await lookup(code);
-      if (info?.restricted) {
-        setError('scans.errRecount');
+      if (info?.restricted || info?.outOfScope) {
+        setError(info.restricted ? 'scans.errRecount' : 'count.errOutOfScope');
         beep('error');
         return;
       }
