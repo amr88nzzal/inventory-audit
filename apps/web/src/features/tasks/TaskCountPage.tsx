@@ -482,9 +482,9 @@ export const TaskCountPage = ({ id }: { id: string }) => {
 
   // تعديل الكمية: السجل للإضافة فقط، فنُبطل الإدخال القديم ونضيف عدّاً جديداً بالكمية الصحيحة في دفعة واحدة.
   // Quantity edit: the log is append-only, so void the old entry and add a new count with the right quantity in one batch.
-  const saveEdit = async (entry: Entry) => {
-    if (!editing) return;
-    const text = evaluateQuantity(editing.text) ?? editing.text.trim();
+  // استبدال كمية قراءة: إبطال القديمة وإضافة جديدة (الإضافة فقط). Replace a reading's quantity: void the old one and append a new one (append-only).
+  const replaceQty = async (entry: Entry, raw: string) => {
+    const text = evaluateQuantity(raw) ?? raw;
     const at = new Date().toISOString();
     const newId = crypto.randomUUID();
     const parsed = scanEventSchema.safeParse({
@@ -525,6 +525,16 @@ export const TaskCountPage = ({ id }: { id: string }) => {
 
   // حذف عدّة: إبطال (السجل للإضافة فقط) ثم إزالتها من القائمة وتحديث ما عدّه المستخدم.
   // Deleting an entry: a void (the log is append-only), then drop it from the list and refresh what the user counted.
+  const saveEdit = (entry: Entry) => (editing ? replaceQty(entry, editing.text.trim()) : undefined);
+  // زرّا +/− بجانب القراءة: خطوة واحدة ولا تنزل الكمية عن الصفر. The +/− buttons beside a reading: one step, never down to zero.
+  const adjust = (entry: Entry, delta: 1 | -1) => {
+    const next = stepQty(entry.quantity, delta);
+    if (!(Number(next) > 0)) {
+      setEditError('count.errQuantity');
+      return;
+    }
+    return replaceQty(entry, next);
+  };
   const voidEntry = async (entry: Entry) => {
     setDeleting(null);
     barcodeRef.current?.focus();
@@ -607,162 +617,196 @@ export const TaskCountPage = ({ id }: { id: string }) => {
 
   return (
     <Stack>
-      <Link to="/tasks/$id" params={{ id }}>
-        {t('count.back')}
-      </Link>
-      <Title order={1} size="h2">
-        {`${t('count.title')} — #${k.taskNo} ${k.title}`}
-      </Title>
-      {!running && <Alert color="orange">{t('count.notRunning')}</Alert>}
-      <Group justify="space-between" align="flex-end">
-        <SegmentedControl
-          aria-label={t('count.mode')}
-          value={mode}
-          onChange={pickMode}
-          disabled={!running}
-          data={[
-            { value: 'quick', label: t('count.modeQuick') },
-            { value: 'confirm', label: t('count.modeConfirm') },
-          ]}
-        />
-        <Switch
-          label={t('count.sound')}
-          checked={sound}
-          onChange={(e) => toggleSound(e.currentTarget.checked)}
-        />
-      </Group>
-      <Text size="sm" c="dimmed">
-        {mode === 'quick' ? t('count.modeQuickHint') : t('count.modeConfirmHint')}
-      </Text>
-      {locationOptions.length > 0 && (
-        <Select
-          label={t('count.location')}
-          description={t('count.locationHint')}
-          data={locationOptions}
-          value={locationId}
-          onChange={pickLocation}
-          placeholder={t('count.noLocation')}
-          clearable
-          searchable
-          disabled={!running}
-          maw={420}
-        />
-      )}
-      <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
-        <Group align="flex-end">
-          <TextInput
-            ref={barcodeRef}
-            label={t('count.barcode')}
-            description={t('count.barcodeHint')}
-            value={barcode}
-            onChange={(e) => setBarcode(e.currentTarget.value)}
-            disabled={!running}
-            autoComplete="off"
-            dir="ltr"
-          />
-          <Group gap={4} align="flex-end" wrap="nowrap">
-            <ActionIcon
-              variant="default"
-              size="lg"
-              aria-label={t('count.minus')}
-              disabled={!running}
-              onClick={() => setQuantity((q) => stepQty(q, -1))}
-            >
-              −
-            </ActionIcon>
-            <TextInput
-              ref={qtyRef}
-              label={t('count.quantity')}
-              value={quantity}
-              onChange={(e) => setQuantity(e.currentTarget.value)}
-              description={
-                isQuantityExpression(quantity)
-                  ? evaluateQuantity(quantity) !== null
-                    ? t('count.exprResult', { value: formatQty(evaluateQuantity(quantity)!) })
-                    : t('count.exprInvalid')
-                  : undefined
-              }
-              disabled={!running}
-              inputMode="text"
-              w={150}
-              dir="ltr"
-            />
-            <ActionIcon
-              variant="default"
-              size="lg"
-              aria-label={t('count.plus')}
-              disabled={!running}
-              onClick={() => setQuantity((q) => stepQty(q, 1))}
-            >
-              +
-            </ActionIcon>
+      <Paper
+        p="md"
+        radius="md"
+        style={{
+          background: 'var(--mantine-primary-color-filled)',
+          color: 'var(--mantine-color-white)',
+        }}
+      >
+        <Group justify="space-between" align="flex-start">
+          <Group gap="sm" align="flex-start" wrap="nowrap">
+            <Badge variant="white" color="teal" size="lg" radius="sm" dir="ltr">
+              {`#${k.taskNo}`}
+            </Badge>
+            <Stack gap={4}>
+              <Title order={1} size="h3" c="white">
+                {`${t('count.title')} — #${k.taskNo} ${k.title}`}
+              </Title>
+              {locationId && (
+                <Badge variant="light" color="gray" radius="sm" style={{ alignSelf: 'flex-start' }}>
+                  {`${t('count.location')}: ${locationOptions.find((o) => o.value === locationId)?.label ?? ''}`}
+                </Badge>
+              )}
+            </Stack>
           </Group>
-          {card?.found && card.item && card.item.units.length > 0 && (
-            <Select
-              label={t('count.unit')}
-              w={170}
-              allowDeselect={false}
+          <Link
+            to="/tasks/$id"
+            params={{ id }}
+            style={{ color: 'var(--mantine-color-white)', fontWeight: 600 }}
+          >
+            {t('count.back')}
+          </Link>
+        </Group>
+      </Paper>
+      {!running && <Alert color="orange">{t('count.notRunning')}</Alert>}
+      <Paper withBorder p="md" radius="md" shadow="xs">
+        <Stack>
+          <Group justify="space-between" align="flex-end">
+            <SegmentedControl
+              aria-label={t('count.mode')}
+              value={mode}
+              onChange={pickMode}
               disabled={!running}
               data={[
-                { value: '', label: card.item.baseUnit },
-                ...card.item.units.map((u) => ({
-                  value: u.id,
-                  label: `${u.name} (×${formatQty(u.factor)})`,
-                })),
+                { value: 'quick', label: t('count.modeQuick') },
+                { value: 'confirm', label: t('count.modeConfirm') },
               ]}
-              value={unitId}
-              onChange={(v) => setUnitId(v ?? '')}
+            />
+            <Switch
+              label={t('count.sound')}
+              checked={sound}
+              onChange={(e) => toggleSound(e.currentTarget.checked)}
+            />
+          </Group>
+          <Text size="sm" c="dimmed">
+            {mode === 'quick' ? t('count.modeQuickHint') : t('count.modeConfirmHint')}
+          </Text>
+          {locationOptions.length > 0 && (
+            <Select
+              label={t('count.location')}
+              description={t('count.locationHint')}
+              data={locationOptions}
+              value={locationId}
+              onChange={pickLocation}
+              placeholder={t('count.noLocation')}
+              clearable
+              searchable
+              disabled={!running}
+              maw={420}
             />
           )}
-          <Button type="submit" loading={busy} disabled={!running}>
-            {t('count.add')}
-          </Button>
-          <Button variant="default" disabled={!running} onClick={() => setCameraOpen(true)}>
-            {t('count.camera.open')}
-          </Button>
-          <Button
-            variant="default"
-            disabled={!running}
-            onClick={() => {
-              setSearchText('');
-              setSearchOpen(true);
-            }}
-          >
-            {t('count.manualSearch')}
-          </Button>
-        </Group>
-        <Stack gap="xs" mt="sm">
-          <Switch
-            label={t('count.damaged')}
-            description={canUpload ? t('count.damagedHint') : t('count.damagedNoUpload')}
-            checked={damagedMode}
-            disabled={!running || !canUpload}
-            color="orange"
-            onChange={(e) => {
-              setDamagedMode(e.currentTarget.checked);
-              setDamagePhoto(null);
-            }}
-          />
-          {damagedMode && (
-            <>
-              <Alert color="orange" role="status">
-                {t('count.damagedActive')}
-              </Alert>
-              <FileInput
-                label={t('count.damagePhoto')}
-                description={t('count.damagePhotoHint')}
-                accept="image/jpeg,image/png,image/webp"
-                capture="environment"
-                value={damagePhoto}
-                onChange={setDamagePhoto}
-                clearable
-                maw={420}
-                required
+          <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
+            <Group align="flex-end">
+              <TextInput
+                ref={barcodeRef}
+                label={t('count.barcode')}
+                description={t('count.barcodeHint')}
+                value={barcode}
+                onChange={(e) => setBarcode(e.currentTarget.value)}
+                disabled={!running}
+                autoComplete="off"
+                dir="ltr"
+                style={{ flex: 1, minWidth: 220 }}
               />
-            </>
-          )}
+              <Button type="submit" loading={busy} disabled={!running}>
+                {t('count.add')}
+              </Button>
+              <Button variant="default" disabled={!running} onClick={() => setCameraOpen(true)}>
+                {t('count.camera.open')}
+              </Button>
+              <Button
+                variant="default"
+                disabled={!running}
+                onClick={() => {
+                  setSearchText('');
+                  setSearchOpen(true);
+                }}
+              >
+                {t('count.manualSearch')}
+              </Button>
+            </Group>
+            <Group align="flex-end" mt="sm">
+              <Group gap={4} align="flex-end" wrap="nowrap">
+                <ActionIcon
+                  variant="default"
+                  size="lg"
+                  aria-label={t('count.minus')}
+                  disabled={!running}
+                  onClick={() => setQuantity((q) => stepQty(q, -1))}
+                >
+                  −
+                </ActionIcon>
+                <TextInput
+                  ref={qtyRef}
+                  label={t('count.quantity')}
+                  value={quantity}
+                  onChange={(e) => setQuantity(e.currentTarget.value)}
+                  description={
+                    isQuantityExpression(quantity)
+                      ? evaluateQuantity(quantity) !== null
+                        ? t('count.exprResult', { value: formatQty(evaluateQuantity(quantity)!) })
+                        : t('count.exprInvalid')
+                      : undefined
+                  }
+                  disabled={!running}
+                  inputMode="text"
+                  w={150}
+                  dir="ltr"
+                />
+                <ActionIcon
+                  variant="default"
+                  size="lg"
+                  aria-label={t('count.plus')}
+                  disabled={!running}
+                  onClick={() => setQuantity((q) => stepQty(q, 1))}
+                >
+                  +
+                </ActionIcon>
+              </Group>
+              {card?.found && card.item && card.item.units.length > 0 && (
+                <Select
+                  label={t('count.unit')}
+                  w={170}
+                  allowDeselect={false}
+                  disabled={!running}
+                  data={[
+                    { value: '', label: card.item.baseUnit },
+                    ...card.item.units.map((u) => ({
+                      value: u.id,
+                      label: `${u.name} (×${formatQty(u.factor)})`,
+                    })),
+                  ]}
+                  value={unitId}
+                  onChange={(v) => setUnitId(v ?? '')}
+                />
+              )}
+            </Group>
+            <Stack gap="xs" mt="sm">
+              <Switch
+                label={t('count.damaged')}
+                description={canUpload ? t('count.damagedHint') : t('count.damagedNoUpload')}
+                checked={damagedMode}
+                disabled={!running || !canUpload}
+                color="orange"
+                onChange={(e) => {
+                  setDamagedMode(e.currentTarget.checked);
+                  setDamagePhoto(null);
+                }}
+              />
+              {damagedMode && (
+                <>
+                  <Alert color="orange" role="status">
+                    {t('count.damagedActive')}
+                  </Alert>
+                  <FileInput
+                    label={t('count.damagePhoto')}
+                    description={t('count.damagePhotoHint')}
+                    accept="image/jpeg,image/png,image/webp"
+                    capture="environment"
+                    value={damagePhoto}
+                    onChange={setDamagePhoto}
+                    clearable
+                    maw={420}
+                    required
+                  />
+                </>
+              )}
+            </Stack>
+          </form>
         </Stack>
-      </form>
+      </Paper>
       {card && (
         <Paper withBorder p="sm" radius="md" aria-label={t('count.itemCard')} role="group">
           {card.found && card.item ? (
@@ -962,143 +1006,183 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       {entries.length === 0 ? (
         <Text c="dimmed">{t('count.none')}</Text>
       ) : (
-        <Table>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>{t('count.barcode')}</Table.Th>
-              <Table.Th>{t('count.quantity')}</Table.Th>
-              <Table.Th>{t('count.state')}</Table.Th>
-              <Table.Th>
-                <VisuallyHidden>{t('count.actions')}</VisuallyHidden>
-              </Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {entries.map((e) => (
-              <Table.Tr key={e.id}>
-                <Table.Td dir="ltr">
-                  {e.name ? (
-                    <>
-                      <Text span fw={600} dir="auto">
-                        {e.name}
+        <Table.ScrollContainer minWidth={520}>
+          <Table striped highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t('count.barcode')}</Table.Th>
+                <Table.Th>{t('count.quantity')}</Table.Th>
+                <Table.Th>{t('count.state')}</Table.Th>
+                <Table.Th>
+                  <VisuallyHidden>{t('count.actions')}</VisuallyHidden>
+                </Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {entries.map((e) => (
+                <Table.Tr key={e.id}>
+                  <Table.Td dir="ltr">
+                    {e.name ? (
+                      <>
+                        <Text span fw={600} dir="auto">
+                          {e.name}
+                        </Text>
+                        <Text c="dimmed" size="xs">
+                          {e.barcode}
+                        </Text>
+                      </>
+                    ) : (
+                      e.barcode
+                    )}
+                    {e.locationCode && (
+                      <Text c="dimmed" size="xs" dir="auto">
+                        {`${t('count.location')}: ${e.locationCode}`}
                       </Text>
-                      <Text c="dimmed" size="xs">
-                        {e.barcode}
-                      </Text>
-                    </>
-                  ) : (
-                    e.barcode
-                  )}
-                  {e.locationCode && (
-                    <Text c="dimmed" size="xs" dir="auto">
-                      {`${t('count.location')}: ${e.locationCode}`}
-                    </Text>
-                  )}
-                </Table.Td>
-                <Table.Td dir="ltr">
-                  {editing?.id === e.id ? (
-                    <TextInput
-                      aria-label={t('count.newQuantity')}
-                      value={editing.text}
-                      // التركيز وتحديد الكمية السابقة فوراً ليكتب المستخدم الجديدة فوقها؛ Enter يحفظ وEsc يلغي.
-                      // Focus and select the previous quantity at once so the new one is typed over it; Enter saves, Esc cancels.
-                      ref={(el) => {
-                        if (el && document.activeElement !== el) {
-                          el.focus();
-                          el.select();
-                        }
-                      }}
-                      onKeyDown={(ev) => {
-                        if (ev.key === 'Enter') {
-                          ev.preventDefault();
-                          void saveEdit(e);
-                        } else if (ev.key === 'Escape') {
-                          ev.stopPropagation();
-                          setEditing(null);
-                          barcodeRef.current?.focus();
-                        }
-                      }}
-                      onChange={(ev) => setEditing({ id: e.id, text: ev.currentTarget.value })}
-                      inputMode="decimal"
-                      w={90}
-                      dir="ltr"
-                    />
-                  ) : (
-                    `${formatQty(e.quantity)}${e.unitName ? ` ${e.unitName}` : ''}`
-                  )}
-                </Table.Td>
-                <Table.Td>
-                  {e.status === 'duplicate'
-                    ? t('count.duplicate')
-                    : e.damaged
-                      ? t('count.damagedLabel')
-                      : e.unknownItem
-                        ? t('count.unknown')
-                        : t('count.saved')}
-                </Table.Td>
-                <Table.Td>
-                  {e.status !== 'duplicate' &&
-                    !e.damaged &&
-                    (editing?.id === e.id ? (
-                      <Group gap="xs" wrap="nowrap">
-                        <Button size="xs" onClick={() => void saveEdit(e)}>
-                          {t('count.saveEdit')}
+                    )}
+                  </Table.Td>
+                  <Table.Td dir="ltr">
+                    {editing?.id === e.id ? (
+                      <TextInput
+                        aria-label={t('count.newQuantity')}
+                        value={editing.text}
+                        // التركيز وتحديد الكمية السابقة فوراً ليكتب المستخدم الجديدة فوقها؛ Enter يحفظ وEsc يلغي.
+                        // Focus and select the previous quantity at once so the new one is typed over it; Enter saves, Esc cancels.
+                        ref={(el) => {
+                          if (el && document.activeElement !== el) {
+                            el.focus();
+                            el.select();
+                          }
+                        }}
+                        onKeyDown={(ev) => {
+                          if (ev.key === 'Enter') {
+                            ev.preventDefault();
+                            void saveEdit(e);
+                          } else if (ev.key === 'Escape') {
+                            ev.stopPropagation();
+                            setEditing(null);
+                            barcodeRef.current?.focus();
+                          }
+                        }}
+                        onChange={(ev) => setEditing({ id: e.id, text: ev.currentTarget.value })}
+                        inputMode="decimal"
+                        w={90}
+                        dir="ltr"
+                      />
+                    ) : e.status !== 'duplicate' && !e.damaged ? (
+                      <Group gap={4} wrap="nowrap" justify="flex-end">
+                        <ActionIcon
+                          size="sm"
+                          variant="light"
+                          color="red"
+                          aria-label={t('count.entryMinus', { barcode: e.barcode })}
+                          onClick={() => void adjust(e, -1)}
+                        >
+                          −
+                        </ActionIcon>
+                        <Text
+                          span
+                          fw={700}
+                        >{`${formatQty(e.quantity)}${e.unitName ? ` ${e.unitName}` : ''}`}</Text>
+                        <ActionIcon
+                          size="sm"
+                          variant="light"
+                          color="teal"
+                          aria-label={t('count.entryPlus', { barcode: e.barcode })}
+                          onClick={() => void adjust(e, 1)}
+                        >
+                          +
+                        </ActionIcon>
+                      </Group>
+                    ) : (
+                      `${formatQty(e.quantity)}${e.unitName ? ` ${e.unitName}` : ''}`
+                    )}
+                  </Table.Td>
+                  <Table.Td>
+                    <Badge
+                      variant="light"
+                      color={
+                        e.status === 'duplicate'
+                          ? 'gray'
+                          : e.damaged
+                            ? 'orange'
+                            : e.unknownItem
+                              ? 'red'
+                              : 'teal'
+                      }
+                    >
+                      {e.status === 'duplicate'
+                        ? t('count.duplicate')
+                        : e.damaged
+                          ? t('count.damagedLabel')
+                          : e.unknownItem
+                            ? t('count.unknown')
+                            : t('count.saved')}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td>
+                    {e.status !== 'duplicate' &&
+                      !e.damaged &&
+                      (editing?.id === e.id ? (
+                        <Group gap="xs" wrap="nowrap">
+                          <Button size="xs" onClick={() => void saveEdit(e)}>
+                            {t('count.saveEdit')}
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="subtle"
+                            onClick={() => {
+                              setEditing(null);
+                              barcodeRef.current?.focus();
+                            }}
+                          >
+                            {t('count.cancelEdit')}
+                          </Button>
+                        </Group>
+                      ) : (
+                        <Button
+                          size="xs"
+                          variant="default"
+                          onClick={() => {
+                            setEditError(null);
+                            setEditing({ id: e.id, text: e.quantity });
+                          }}
+                        >
+                          {t('count.edit')}
                         </Button>
+                      ))}
+                    {e.status !== 'duplicate' &&
+                      editing?.id !== e.id &&
+                      (deleting === e.id ? (
+                        <Group gap="xs" wrap="nowrap" mt={4}>
+                          <Button size="xs" color="red" onClick={() => void voidEntry(e)}>
+                            {t('count.confirmDelete')}
+                          </Button>
+                          <Button size="xs" variant="subtle" onClick={() => setDeleting(null)}>
+                            {t('count.cancelEdit')}
+                          </Button>
+                        </Group>
+                      ) : (
                         <Button
                           size="xs"
                           variant="subtle"
-                          onClick={() => {
-                            setEditing(null);
-                            barcodeRef.current?.focus();
-                          }}
+                          color="red"
+                          mt={4}
+                          onClick={() => setDeleting(e.id)}
                         >
-                          {t('count.cancelEdit')}
+                          {t('count.delete')}
                         </Button>
-                      </Group>
-                    ) : (
-                      <Button
-                        size="xs"
-                        variant="default"
-                        onClick={() => {
-                          setEditError(null);
-                          setEditing({ id: e.id, text: e.quantity });
-                        }}
-                      >
-                        {t('count.edit')}
+                      ))}
+                    {e.unknownItem && canRegister && (
+                      <Button size="xs" variant="light" onClick={() => setRegistering(e.barcode)}>
+                        {t('pending.register')}
                       </Button>
-                    ))}
-                  {e.status !== 'duplicate' &&
-                    editing?.id !== e.id &&
-                    (deleting === e.id ? (
-                      <Group gap="xs" wrap="nowrap" mt={4}>
-                        <Button size="xs" color="red" onClick={() => void voidEntry(e)}>
-                          {t('count.confirmDelete')}
-                        </Button>
-                        <Button size="xs" variant="subtle" onClick={() => setDeleting(null)}>
-                          {t('count.cancelEdit')}
-                        </Button>
-                      </Group>
-                    ) : (
-                      <Button
-                        size="xs"
-                        variant="subtle"
-                        color="red"
-                        mt={4}
-                        onClick={() => setDeleting(e.id)}
-                      >
-                        {t('count.delete')}
-                      </Button>
-                    ))}
-                  {e.unknownItem && canRegister && (
-                    <Button size="xs" variant="light" onClick={() => setRegistering(e.barcode)}>
-                      {t('pending.register')}
-                    </Button>
-                  )}
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+                    )}
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       )}
       <Link to="/tasks/$id/scans" params={{ id }} search={parseScansSearch({})}>
         {t('count.toLog')}

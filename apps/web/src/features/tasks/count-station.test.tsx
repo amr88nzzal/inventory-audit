@@ -829,7 +829,9 @@ describe('count station: damaged quantity', () => {
     await u.click(sw);
     await u.upload(await photoInput(), file());
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
-    const row = (await screen.findByText('تالف', { selector: 'td' })).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('تالف', { selector: 'td span' })).closest(
+      'tr',
+    ) as HTMLElement;
     expect(within(row).queryByRole('button', { name: /تعديل/ })).not.toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'حذف' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'عدّادات الجلسة' })).toHaveTextContent('الإدخالات: 0');
@@ -971,6 +973,38 @@ describe('count station: editing and search ergonomics', () => {
     await screen.findByRole('button', { name: /حليب/ });
     await u.type(box, 'ب{Enter}');
     expect(server.calls.some((c) => c.key.startsWith('GET /tasks/t1/lookup'))).toBe(false);
+  });
+});
+
+describe('count station: inline +/- on readings', () => {
+  const counted = async (server = session) => {
+    const srv = server({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created('e1')]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    await screen.findByText('سُجّل');
+    return { srv, u };
+  };
+
+  it('+ voids the reading and appends a new one with quantity + 1', async () => {
+    const { srv, u } = await counted();
+    srv.calls.length = 0;
+    await u.click(screen.getByRole('button', { name: 'زيادة كمية 629' }));
+    await waitFor(() => expect(scans(srv)).toHaveLength(1));
+    const [v, c] = events(scans(srv)[0]!);
+    expect(v).toMatchObject({ kind: 'void', voidsId: 'e1' });
+    expect(c).toMatchObject({ kind: 'count', barcode: '629', quantity: '2' });
+  });
+
+  it('− never goes below a positive quantity: at 1 it sends nothing and shows the error', async () => {
+    const { srv, u } = await counted();
+    srv.calls.length = 0;
+    await u.click(screen.getByRole('button', { name: 'إنقاص كمية 629' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('الكمية يجب أن تكون رقماً موجباً');
+    expect(scans(srv)).toHaveLength(0);
   });
 });
 

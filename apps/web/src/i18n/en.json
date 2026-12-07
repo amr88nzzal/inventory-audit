@@ -506,6 +506,8 @@
     "exprResult": "= {{value}}",
     "exprInvalid": "Invalid formula",
     "sound": "Result sound",
+    "entryMinus": "Decrease quantity of {{barcode}}",
+    "entryPlus": "Increase quantity of {{barcode}}",
     "minus": "Decrease quantity",
     "plus": "Increase quantity",
     "unit": "Unit",

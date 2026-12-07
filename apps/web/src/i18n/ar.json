@@ -506,6 +506,8 @@
     "exprResult": "= {{value}}",
     "exprInvalid": "معادلة غير صالحة",
     "sound": "صوت النتيجة",
+    "entryMinus": "إنقاص كمية {{barcode}}",
+    "entryPlus": "زيادة كمية {{barcode}}",
     "minus": "إنقاص الكمية",
     "plus": "زيادة الكمية",
     "unit": "الوحدة",
