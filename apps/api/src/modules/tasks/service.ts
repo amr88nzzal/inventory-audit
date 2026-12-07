@@ -41,6 +41,9 @@ export interface TaskView {
   blindCount: boolean;
   aggregateLocations: boolean;
   tolerancePct: string | null;
+  /** حصر الأصناف بفئات/موردين؛ null بلا حصر. Item restriction by categories/suppliers; null = none. */
+  scopeCategories: string[] | null;
+  scopeSuppliers: string[] | null;
   notes: string | null;
   closingNote: string | null;
   startedAt: string | null;
@@ -69,6 +72,8 @@ export interface Row {
   aggregate_locations: boolean;
   tolerance_pct: string | null;
   closing_note: string | null;
+  scope_categories: string[] | null;
+  scope_suppliers: string[] | null;
   notes: string | null;
   started_at: Date | null;
   closed_at: Date | null;
@@ -95,6 +100,8 @@ const baseSelect = (trx: Trx) =>
       't.aggregate_locations',
       't.tolerance_pct',
       't.closing_note',
+      't.scope_categories',
+      't.scope_suppliers',
       't.notes',
       't.started_at',
       't.closed_at',
@@ -139,6 +146,8 @@ const toView = (r: Row, assignees: TaskView['assignees']): TaskView => ({
   blindCount: r.blind_count,
   aggregateLocations: r.aggregate_locations,
   tolerancePct: r.tolerance_pct === null ? null : new Decimal(r.tolerance_pct).toFixed(),
+  scopeCategories: r.scope_categories,
+  scopeSuppliers: r.scope_suppliers,
   notes: r.notes,
   closingNote: r.closing_note,
   startedAt: iso(r.started_at),
@@ -330,6 +339,8 @@ export const createTask = (
         blind_count: input.blindCount,
         aggregate_locations: input.aggregateLocations,
         tolerance_pct: input.tolerancePct ?? null,
+        scope_categories: input.scopeCategories ?? null,
+        scope_suppliers: input.scopeSuppliers ?? null,
         notes: input.notes ?? null,
         created_by: actor.userId,
         updated_by: actor.userId,
@@ -437,6 +448,8 @@ export const updateTask = (
           : {}),
         ...(input.tolerancePct !== undefined ? { tolerance_pct: input.tolerancePct } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        ...(input.scopeCategories !== undefined ? { scope_categories: input.scopeCategories } : {}),
+        ...(input.scopeSuppliers !== undefined ? { scope_suppliers: input.scopeSuppliers } : {}),
         version: eb('version', '+', 1),
         updated_at: new Date(),
         updated_by: actor.userId,

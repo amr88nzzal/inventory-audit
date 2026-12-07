@@ -1,5 +1,6 @@
 import {
   IMPORT_ERRORS_CAP,
+  inScope,
   escapeLike,
   searchTerms,
   offsetOf,
@@ -65,28 +66,43 @@ export const uploadBalances = (
         },
       );
 
-    const itemOf = new Map<string, string>();
+    const itemOf = new Map<
+      string,
+      { id: string; category: string | null; supplier: string | null }
+    >();
     for (const part of chunks(parsed.rows.map((r) => r.barcode))) {
       const found = await trx
         .selectFrom('items')
-        .select(['id', 'barcode'])
+        .select(['id', 'barcode', 'category', 'supplier'])
         .where('barcode', 'in', part)
         .where('deleted_at', 'is', null)
         .execute();
-      for (const f of found) itemOf.set(f.barcode, f.id);
+      for (const f of found) itemOf.set(f.barcode, f);
     }
     const dbErrors: ImportRowError[] = [];
     const good: { itemId: string; quantity: string }[] = [];
     for (const r of parsed.rows) {
-      const itemId = itemOf.get(r.barcode);
-      if (!itemId)
+      const item = itemOf.get(r.barcode);
+      if (!item)
         dbErrors.push({
           line: r.line,
           field: null,
           code: 'ITEM_NOT_FOUND',
           message: 'No item has this barcode',
         });
-      else good.push({ itemId, quantity: r.quantity });
+      else if (
+        !inScope(
+          { categories: task.scope_categories, suppliers: task.scope_suppliers },
+          { category: item.category, supplier: item.supplier },
+        )
+      )
+        dbErrors.push({
+          line: r.line,
+          field: null,
+          code: 'ITEM_OUT_OF_SCOPE',
+          message: 'The item is outside the task scope',
+        });
+      else good.push({ itemId: item.id, quantity: r.quantity });
     }
     const all = [...parsed.errors, ...dbErrors].sort((a, b) => a.line - b.line);
     const report: BalancesReport = {

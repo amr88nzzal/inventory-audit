@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { percentSchema } from './items';
 import { paginationSchema } from './pagination';
+import { scopeListSchema } from './task-scope';
 import { DECIMAL_PATTERN } from './units';
 
 export const TASK_STATUSES = ['draft', 'in_progress', 'closed', 'cancelled'] as const;
@@ -40,6 +41,8 @@ export const createTaskSchema = z
     // تفاوت المهمة % (أولوية أدنى من تفاوت الصنف). Task tolerance % (lower priority than the item's).
     tolerancePct: percentSchema.optional(),
     notes: notesSchema.optional(),
+    scopeCategories: scopeListSchema.optional(),
+    scopeSuppliers: scopeListSchema.optional(),
   })
   .strict();
 
@@ -54,6 +57,8 @@ export const updateTaskSchema = z
     aggregateLocations: z.boolean().optional(),
     tolerancePct: percentSchema.nullable().optional(),
     notes: notesSchema.nullable().optional(),
+    scopeCategories: scopeListSchema.nullable().optional(),
+    scopeSuppliers: scopeListSchema.nullable().optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), { message: 'Nothing to update' });
