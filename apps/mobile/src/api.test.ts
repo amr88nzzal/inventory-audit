@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiClient } from './api';
 import type { FetchLike, Session } from './api';
 
@@ -36,6 +36,50 @@ describe('api client', () => {
     expect(c.init.body).toBe(body);
     expect(c.init.headers['Content-Type']).toBe('image/jpeg');
     expect(c.init.headers['Authorization']).toBe('Bearer a1');
+  });
+
+  it('getPage keeps the meta next to the data', async () => {
+    const t = setup(async () => reply(200, { data: [1], meta: { summary: { items: 1 } } }), {
+      accessToken: 'a1',
+      refreshToken: 'r1',
+    });
+    expect(await t.api.getPage('/x')).toEqual({ data: [1], meta: { summary: { items: 1 } } });
+  });
+
+  it('getPage gives an empty meta when the server sends none', async () => {
+    const t = setup(async () => reply(200, { data: [] }), {
+      accessToken: 'a1',
+      refreshToken: 'r1',
+    });
+    expect(await t.api.getPage('/x')).toEqual({ data: [], meta: {} });
+  });
+
+  it('getText returns the raw body and reads it as text, not JSON', async () => {
+    const json = vi.fn(async () => {
+      throw new Error('not json');
+    });
+    const t = setup(async () => ({ status: 200, json, text: async () => 'a,b\n1,2' }), {
+      accessToken: 'a1',
+      refreshToken: 'r1',
+    });
+    expect(await t.api.getText('/export')).toBe('a,b\n1,2');
+    expect(json).not.toHaveBeenCalled();
+  });
+
+  it('getText turns an error reply into an ApiError with the server code', async () => {
+    const t = setup(async () => reply(403, { error: { code: 'FORBIDDEN', message: 'no' } }), {
+      accessToken: 'a1',
+      refreshToken: 'r1',
+    });
+    await expect(t.api.getText('/export')).rejects.toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it('getText without a text reader is a bad response, never an empty file', async () => {
+    const t = setup(async () => reply(200, {}), { accessToken: 'a1', refreshToken: 'r1' });
+    await expect(t.api.getText('/export')).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
   });
 
   it('login sends X-Client: mobile and stores both tokens', async () => {

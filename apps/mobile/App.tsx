@@ -12,6 +12,7 @@ import {
   SafeAreaView,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -49,6 +50,15 @@ import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
 import { describeQueue } from './src/queue-view';
 import { buildVoidEvent, describeMyCounts, loadMyCounts, voidMyCount } from './src/my-counts';
 import type { MyCount } from './src/my-counts';
+import {
+  csvTitle,
+  loadResultsCsv,
+  loadTaskReport,
+  reportErrorMessage,
+  rowLine,
+  summaryLines,
+} from './src/task-report';
+import type { TaskReport } from './src/task-report';
 import { loadProgress } from './src/task-progress';
 import type { Progress } from './src/task-progress';
 import { submitDamaged } from './src/damaged';
@@ -148,6 +158,11 @@ export const App = () => {
   // كلمة مرور مؤقتة: شاشة تغيير إجبارية قبل أي عمل. Temporary password: a forced change screen before any work.
   const [showQueue, setShowQueue] = useState(false);
   const [showMine, setShowMine] = useState(false);
+  // تقرير المهمة للمشرف. The supervisor's task report.
+  const [showReport, setShowReport] = useState(false);
+  const [report, setReport] = useState<TaskReport | null>(null);
+  const [reportMsg, setReportMsg] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
   const [mine, setMine] = useState<MyCount[]>([]);
   // العدّة المطلوب تأكيد إبطالها (خطوة تأكيد ثانية). The count awaiting void confirmation (a second step).
   const [confirmVoid, setConfirmVoid] = useState<string | null>(null);
@@ -658,6 +673,91 @@ export const App = () => {
       </Screen>
     );
 
+  const openReport = async (): Promise<void> => {
+    if (!task) return;
+    setShowReport(true);
+    setReport(null);
+    setReportMsg('');
+    setReportBusy(true);
+    try {
+      setReport(await loadTaskReport(api, task.id));
+    } catch (e) {
+      setReportMsg(reportErrorMessage(e));
+    }
+    setReportBusy(false);
+  };
+  const shareCsv = async (): Promise<void> => {
+    if (!task || reportBusy) return;
+    setReportBusy(true);
+    setReportMsg('');
+    try {
+      const csv = await loadResultsCsv(api, task.id);
+      await Share.share({ title: csvTitle(task.taskNo), message: csv });
+    } catch (e) {
+      setReportMsg(reportErrorMessage(e));
+    }
+    setReportBusy(false);
+  };
+
+  if (showReport && task)
+    return (
+      <Screen
+        title="تقرير المهمة"
+        subtitle={`#${task.taskNo} ${task.title}${report?.frozen ? ' · نتيجة مجمَّدة' : ''}`}
+      >
+        <Notice tone="error" text={reportMsg} />
+        {reportBusy && !report && <Notice text="جارٍ التحميل…" />}
+        {report && (
+          <>
+            <Card>
+              {summaryLines(report.summary).map((l) => (
+                <View key={l.label} style={styles.reportLine}>
+                  <Text style={styles.itemSub}>{l.label}</Text>
+                  <Text style={[styles.reportValue, { color: toneColor[l.tone] }]}>{l.value}</Text>
+                </View>
+              ))}
+            </Card>
+            <Text style={styles.itemName}>
+              {report.rows.length === 0 ? 'لا فروقات' : `أكبر الفروقات (${report.rows.length})`}
+            </Text>
+            {report.rows.map((r) => {
+              const l = rowLine(r);
+              return (
+                <Card key={r.itemId}>
+                  <Text style={styles.itemName}>{l.title}</Text>
+                  <Text
+                    style={[
+                      styles.itemSub,
+                      { color: toneColor[r.status === 'over' ? 'warning' : 'error'] },
+                    ]}
+                  >
+                    {l.detail}
+                  </Text>
+                </Card>
+              );
+            })}
+          </>
+        )}
+        <Btn
+          title={reportBusy ? 'جارٍ العمل…' : 'مشاركة النتائج (CSV)'}
+          variant="primary"
+          disabled={reportBusy}
+          onPress={() => {
+            shareCsv().catch((e: Error) => setReportMsg(e.message));
+          }}
+        />
+        <Btn
+          title="تحديث"
+          variant="secondary"
+          disabled={reportBusy}
+          onPress={() => {
+            openReport().catch((e: Error) => setReportMsg(e.message));
+          }}
+        />
+        <Btn title="رجوع" variant="ghost" onPress={() => setShowReport(false)} />
+      </Screen>
+    );
+
   if (showMine)
     return (
       <Screen title="عدّاتي" subtitle={`${mine.length} عدّة في هذه المهمة`}>
@@ -1020,6 +1120,13 @@ export const App = () => {
           />
           <Btn flex title="الطابور" onPress={() => setShowQueue(true)} />
         </View>
+        <Btn
+          title="تقرير المهمة (للمشرف)"
+          variant="secondary"
+          onPress={() => {
+            openReport().catch((e: Error) => setReportMsg(e.message));
+          }}
+        />
         <View style={styles.row2}>
           <Btn
             flex
@@ -1089,6 +1196,8 @@ const styles = StyleSheet.create({
   },
   taskCardNo: { fontSize: 14, fontWeight: '700', color: colors.primary },
   taskCardTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
+  reportLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  reportValue: { fontSize: 18, fontWeight: '700' },
   progressTrack: {
     height: 8,
     borderRadius: 4,

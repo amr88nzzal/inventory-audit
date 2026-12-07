@@ -15,7 +15,12 @@ export interface SessionStore {
 export type FetchLike = (
   url: string,
   init: { method: string; headers: Record<string, string>; body?: unknown },
-) => Promise<{ status: number; json: () => Promise<unknown> }>;
+) => Promise<{
+  status: number;
+  json: () => Promise<unknown>;
+  // لقراءة الأجسام النصية (CSV)؛ اختياري كي لا تتأثر المحاكاة القديمة. For text bodies (CSV); optional so older mocks are unaffected.
+  text?: () => Promise<string>;
+}>;
 
 export class ApiError extends Error {
   constructor(
@@ -32,6 +37,7 @@ export class ApiError extends Error {
 
 interface Envelope {
   data?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
   error?: { code?: string; message?: string };
 }
 
@@ -53,8 +59,10 @@ export const createApiClient = (deps: {
       binary?: { content: unknown; type: string };
       auth?: boolean;
       headers?: Record<string, string>;
+      // نص خام بدل JSON (تصدير CSV). Raw text instead of JSON (a CSV export).
+      text?: boolean;
     } = {},
-  ): Promise<{ status: number; body: Envelope }> => {
+  ): Promise<{ status: number; body: Envelope; text?: string }> => {
     const headers: Record<string, string> = {
       'X-Client': 'mobile',
       Accept: 'application/json',
@@ -78,6 +86,13 @@ export const createApiClient = (deps: {
       throw new ApiError(null, 'NETWORK', 'Network request failed');
     }
     let body: Envelope = {};
+    if (opts.text && res.status >= 200 && res.status < 300 && res.text) {
+      try {
+        return { status: res.status, body, text: await res.text() };
+      } catch {
+        throw new ApiError(null, 'NETWORK', 'Network request failed');
+      }
+    }
     try {
       body = (await res.json()) as Envelope;
     } catch {
@@ -128,13 +143,22 @@ export const createApiClient = (deps: {
       body?: unknown;
       binary?: { content: unknown; type: string };
       headers?: Record<string, string>;
+      text?: boolean;
     } = {},
+    // يعيد الغلاف كاملاً (data وmeta) أو النص الخام. Returns the whole envelope (data and meta) or the raw text.
+    whole = false,
   ): Promise<T> => {
     session ??= await deps.store.load();
     let r = await raw(method, path, { ...opts, auth: true });
     if (r.status === 401 && session && (await refresh()))
       r = await raw(method, path, { ...opts, auth: true });
-    if (r.status >= 200 && r.status < 300) return r.body.data as T;
+    if (r.status >= 200 && r.status < 300) {
+      if (opts.text) {
+        if (r.text === undefined) throw new ApiError(502, 'BAD_RESPONSE', 'Missing text body');
+        return r.text as T;
+      }
+      return (whole ? { data: r.body.data, meta: r.body.meta ?? {} } : r.body.data) as T;
+    }
     throw new ApiError(
       r.status,
       r.body.error?.code ?? 'HTTP_ERROR',
@@ -171,6 +195,11 @@ export const createApiClient = (deps: {
     },
     isSignedIn: async () => (session ??= await deps.store.load()) !== null,
     get: <T>(path: string) => request<T>('GET', path),
+    // القراءة مع الميتا (الملخص والترقيم). A read that keeps the meta (summary and paging).
+    getPage: <T>(path: string) =>
+      request<{ data: T; meta: Record<string, unknown> }>('GET', path, {}, true),
+    // نص خام (CSV). Raw text (CSV).
+    getText: (path: string) => request<string>('GET', path, { text: true }),
     // رفع ملف خام (صورة) بنوعه. Upload a raw file (an image) with its type.
     upload: <T>(path: string, content: unknown, type: string) =>
       request<T>('POST', path, { binary: { content, type } }),
