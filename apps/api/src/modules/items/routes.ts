@@ -4,6 +4,7 @@ import {
   ImportFileError,
   ITEMS_IMPORT_TEMPLATE,
   addItemBarcodeSchema,
+  bulkDeleteItemsSchema,
   createItemSchema,
   itemListQuerySchema,
   updateItemSchema,
@@ -17,6 +18,7 @@ import type { RequirePermission } from '../rbac';
 import { importItems } from './import';
 import {
   addItemBarcode,
+  bulkDeleteItems,
   createItem,
   deleteItem,
   getItem,
@@ -104,6 +106,17 @@ export const createItemRouter = (deps: ItemDeps, requirePermission: RequirePermi
     const input = parseInput(createItemSchema, req.body);
     res.status(201).json({ data: await createItem(deps, actorOf(req), input), meta: {} });
   });
+
+  // حذف جماعي (بالمعرّفات أو بالفلتر مع عدد متوقع). يسبق /items/:id كي لا يُفهم bulk-delete معرّفاً.
+  // Bulk delete (by ids or by filter with an expected count). Declared before /items/:id so bulk-delete is not read as an id.
+  router.post(
+    '/items/bulk-delete',
+    requirePermission('inventory.item.delete'),
+    async (req, res) => {
+      const input = parseInput(bulkDeleteItemsSchema, req.body);
+      res.json({ data: await bulkDeleteItems(deps, actorOf(req), input), meta: {} });
+    },
+  );
 
   router.get('/items/:id', requirePermission('inventory.item.read'), async (req, res) => {
     res.json({ data: await getItem(deps, actorOf(req), idParam(req)), meta: {} });
