@@ -13,6 +13,7 @@ import {
   Pressable,
   ScrollView,
   Share,
+  Switch,
   StyleSheet,
   Text,
   TextInput,
@@ -22,6 +23,14 @@ import {
 import { createApiClient } from './src/api';
 import type { Session } from './src/api';
 import { playFeedback } from './src/feedback';
+import {
+  BARCODE_TYPES,
+  DEFAULT_SETTINGS,
+  loadSettings,
+  saveSettings,
+  toggleType,
+} from './src/settings';
+import type { Settings } from './src/settings';
 import type { FeedbackKind } from './src/feedback';
 import { isPasswordChangeRequired, submitPasswordChange } from './src/password';
 import { findRecount, loadMyRecounts } from './src/recounts';
@@ -100,11 +109,40 @@ const HAPTIC_TYPE = {
   error: Haptics.NotificationFeedbackType.Error,
   warning: Haptics.NotificationFeedbackType.Warning,
 } as const;
+// الإعدادات الجارية تُقرأ من متغير وحدة كي تعمل `feedback` أينما استُدعيت. The live settings sit in a module variable so `feedback` works wherever it is called.
+let liveSettings: Settings = DEFAULT_SETTINGS;
+// Metro يضمّن ملفات wav ويعيد رقم المصدر (require الثابتة هي الطريقة الوحيدة). Metro bundles wav files and returns a source id (a static require is the only way).
+/* eslint-disable @typescript-eslint/no-require-imports */
+const SOUND_SOURCE = {
+  success: require('./assets/sounds/success.wav') as number,
+  warning: require('./assets/sounds/warning.wav') as number,
+  error: require('./assets/sounds/error.wav') as number,
+} as const;
+/* eslint-enable @typescript-eslint/no-require-imports */
+const players = new Map<FeedbackKind, { seekTo: (s: number) => Promise<void>; play: () => void }>();
+// الصوت يُحمَّل عند أول استعمال فقط؛ إن غابت الوحدة الأصلية (Expo Go قديم) يبقى المسح يعمل بصمت.
+// The sound loads on first use only; if the native module is missing (an old Expo Go) scanning keeps working silently.
+const playSound = async (kind: FeedbackKind): Promise<void> => {
+  try {
+    let p = players.get(kind);
+    if (!p) {
+      const { createAudioPlayer } = await import('expo-audio');
+      p = createAudioPlayer(SOUND_SOURCE[kind]);
+      players.set(kind, p);
+    }
+    await p.seekTo(0);
+    p.play();
+  } catch {
+    /* لا صوت: لا يمنع المسح. No sound: never blocks scanning. */
+  }
+};
 const feedback = (kind: FeedbackKind): void => {
-  void playFeedback(kind, {
-    haptic: (k) => Haptics.notificationAsync(HAPTIC_TYPE[k]),
-    vibrate: (pattern) => Vibration.vibrate(pattern),
-  });
+  if (liveSettings.sound) void playSound(kind);
+  if (liveSettings.vibration)
+    void playFeedback(kind, {
+      haptic: (k) => Haptics.notificationAsync(HAPTIC_TYPE[k]),
+      vibrate: (pattern) => Vibration.vibrate(pattern),
+    });
 };
 
 interface TaskLite {
@@ -158,6 +196,10 @@ export const App = () => {
   // كلمة مرور مؤقتة: شاشة تغيير إجبارية قبل أي عمل. Temporary password: a forced change screen before any work.
   const [showQueue, setShowQueue] = useState(false);
   const [showMine, setShowMine] = useState(false);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [showSettings, setShowSettings] = useState(false);
+  // الإضاءة (الفلاش) لا تُحفظ: تُطفأ مع كل فتح للكاميرا. The torch is not saved: it goes off each time the camera opens.
+  const [torch, setTorch] = useState(false);
   // تقرير المهمة للمشرف. The supervisor's task report.
   const [showReport, setShowReport] = useState(false);
   const [report, setReport] = useState<TaskReport | null>(null);
@@ -188,8 +230,12 @@ export const App = () => {
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
 
   useEffect(() => {
+    liveSettings = settings;
+  }, [settings]);
+  useEffect(() => {
     void api.isSignedIn().then(setSignedIn);
     void loadQueue(AsyncStorage).then(setQueue);
+    void loadSettings(AsyncStorage).then(setSettings);
     // آخر مهمة مختارة تبقى متاحة دون اتصال. The last chosen task stays available offline.
     void AsyncStorage.getItem(CAMERA_KEY).then((v) => setCameraOn(v !== 'off'));
     void AsyncStorage.getItem(DEVICE_SCANNER_KEY).then((v) => setDeviceScanner(v === 'on'));
@@ -384,7 +430,21 @@ export const App = () => {
     // ماسح الجهاز يبقى جاهزاً للقراءة التالية. The device scanner stays ready for the next read.
     if (deviceScanner) manualRef.current?.focus();
   };
+  const changeSettings = (next: Settings): void => {
+    setSettings(next);
+    void saveSettings(AsyncStorage, next);
+  };
+  const toggleBarcodeType = (id: (typeof BARCODE_TYPES)[number]['id']): void => {
+    const next = toggleType(settings.barcodeTypes, id);
+    if (!next) {
+      setMessage('يجب أن يبقى نوع واحد على الأقل');
+      return;
+    }
+    setMessage('');
+    changeSettings({ ...settings, barcodeTypes: next });
+  };
   const toggleCamera = (): void => {
+    setTorch(false);
     setCameraOn((on) => {
       void AsyncStorage.setItem(CAMERA_KEY, on ? 'off' : 'on');
       return !on;
@@ -846,6 +906,64 @@ export const App = () => {
       </Screen>
     );
 
+  if (showSettings)
+    return (
+      <Screen title="الإعدادات" subtitle="تُحفظ على هذا الجهاز">
+        <Card>
+          <View style={styles.reportLine}>
+            <Text style={styles.itemName}>صوت المسح</Text>
+            <Switch
+              accessibilityLabel="صوت المسح"
+              value={settings.sound}
+              onValueChange={(v) => changeSettings({ ...settings, sound: v })}
+            />
+          </View>
+          <Text style={styles.itemSub}>
+            صفارة عند قراءة باركود، ونغمة مختلفة لغير المعرّف والتحذير.
+          </Text>
+          <View style={styles.reportLine}>
+            <Text style={styles.itemName}>اهتزاز المسح</Text>
+            <Switch
+              accessibilityLabel="اهتزاز المسح"
+              value={settings.vibration}
+              onValueChange={(v) => changeSettings({ ...settings, vibration: v })}
+            />
+          </View>
+          <Text style={styles.itemSub}>اهتزاز قصير عند كل قراءة، ومضاعف للخطأ والتحذير.</Text>
+        </Card>
+        {(['1d', '2d'] as const).map((dim) => (
+          <Card key={dim}>
+            <Text style={styles.itemName}>
+              {dim === '1d' ? 'باركود خطي (1D)' : 'باركود ثنائي الأبعاد (2D)'}
+            </Text>
+            {BARCODE_TYPES.filter((t) => t.dim === dim).map((t) => (
+              <View key={t.id} style={styles.reportLine}>
+                <Text style={styles.itemSub}>{t.label}</Text>
+                <Switch
+                  accessibilityLabel={t.label}
+                  value={settings.barcodeTypes.includes(t.id)}
+                  onValueChange={() => toggleBarcodeType(t.id)}
+                />
+              </View>
+            ))}
+          </Card>
+        ))}
+        <Text style={styles.itemSub}>
+          الكاميرا تقرأ الأنواع المحددة فقط، فتحديد ما تحتاجه يسرّع القراءة ويمنع قراءة رموز غير
+          مقصودة. ماسح جهاز الـ PDA يُضبط من إعدادات الجهاز نفسه.
+        </Text>
+        <Notice tone="error" text={message} />
+        <Btn
+          title="رجوع"
+          variant="ghost"
+          onPress={() => {
+            setMessage('');
+            setShowSettings(false);
+          }}
+        />
+      </Screen>
+    );
+
   if (!task)
     return (
       <Screen title="اختر مهمة الجرد" subtitle="المهام الجارية المسندة إليك">
@@ -881,6 +999,7 @@ export const App = () => {
             loadTasks().catch((e: Error) => setMessage(e.message));
           }}
         />
+        <Btn title="الإعدادات" variant="ghost" onPress={() => setShowSettings(true)} />
         <Notice text={message} />
       </Screen>
     );
@@ -966,9 +1085,8 @@ export const App = () => {
             {permission?.granted ? (
               <CameraView
                 style={styles.camera}
-                barcodeScannerSettings={{
-                  barcodeTypes: ['ean13', 'ean8', 'upc_a', 'code128', 'qr'],
-                }}
+                enableTorch={torch}
+                barcodeScannerSettings={{ barcodeTypes: settings.barcodeTypes }}
                 onBarcodeScanned={(r) => {
                   onScan(r.data).catch((e: Error) => setMessage(`خطأ: ${e.message}`));
                 }}
@@ -984,6 +1102,13 @@ export const App = () => {
             )}
             <View pointerEvents="none" style={styles.frame} />
           </View>
+        )}
+        {cameraOn && permission?.granted && (
+          <Btn
+            title={torch ? 'الإضاءة: مفعّلة' : 'الإضاءة'}
+            variant={torch ? 'primary' : 'secondary'}
+            onPress={() => setTorch((v) => !v)}
+          />
         )}
         <View style={styles.manualRow}>
           <TextInput
@@ -1120,6 +1245,7 @@ export const App = () => {
           />
           <Btn flex title="الطابور" onPress={() => setShowQueue(true)} />
         </View>
+        <Btn title="الإعدادات" variant="secondary" onPress={() => setShowSettings(true)} />
         <Btn
           title="تقرير المهمة (للمشرف)"
           variant="secondary"
