@@ -47,6 +47,23 @@ const upload = async (u: ReturnType<typeof userEvent.setup>, name = 'items.csv',
   const input = document.querySelector('input[type="file"]') as HTMLInputElement;
   await u.upload(input, new File([body], name, { type: 'text/csv' }));
 };
+// حقل Mantine Select يظهر بتسميته مرتين (الحقل والقائمة): نأخذ الأول. A Mantine Select shows its label twice (field and list): take the first.
+const pickField = async (label: string | RegExp) =>
+  (await screen.findAllByLabelText(label)).find((e) => e.tagName === 'INPUT') as HTMLInputElement;
+// يفتح القائمة ويختار الخيار من قائمة هذا الحقل وحدها (aria-labelledby). Opens the list and picks from this field's own list (aria-labelledby).
+const choose = async (
+  u: ReturnType<typeof userEvent.setup>,
+  label: string | RegExp,
+  option: string,
+) => {
+  const input = await pickField(label);
+  await u.click(input);
+  const labelId = input.labels?.[0]?.id ?? '';
+  const list = document.querySelector<HTMLElement>(
+    `[role="listbox"][aria-labelledby="${labelId}"]`,
+  )!;
+  await u.click(within(list).getByText(option));
+};
 const posts = (calls: { key: string; body: unknown }[]) =>
   calls.filter((c) => c.key.startsWith('POST /items/import'));
 
@@ -204,5 +221,49 @@ describe('items import', () => {
     );
     expect(await screen.findByText('قيمة غير صالحة')).toBeInTheDocument();
     expect((await screen.findAllByText(/ولم يُكتب شيء/)).length).toBeGreaterThan(0);
+  });
+
+  it('advanced: reads Windows-1256 with a semicolon delimiter and posts a canonical CSV', async () => {
+    const server = session(IMPORT, {
+      'POST /items/import?mode=preview&skipInvalid=false': () => ok(CLEAN),
+    });
+    await renderApp('/items/import');
+    const u = userEvent.setup();
+    // «مثال» بترميز Windows-1256 بعد `1;`. "مثال" in Windows-1256 after `1;`.
+    const head = new TextEncoder().encode('code;title\n1;');
+    const bytes = new Uint8Array([...head, 0xe3, 0xcb, 0xc7, 0xe1, 0x0a]);
+    await screen.findByText('ملف CSV');
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await u.upload(input, new File([bytes], 'items.csv', { type: 'text/csv' }));
+    await u.click(screen.getByRole('checkbox', { name: 'خيارات متقدمة' }));
+    // الترميز. Encoding.
+    await choose(u, 'ترميز الملف', 'Windows-1256 (عربي قديم)');
+    // لا تعرّف تلقائي لـ code/title فيُطلب التعيين ويبقى التطبيق مغلقاً. No auto match for code/title: mapping is required and preview stays off.
+    expect(await screen.findByText(/حدّد العمود المقابل/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'معاينة' })).toBeDisabled();
+    await choose(u, /الباركود/, 'code');
+    await choose(u, /الاسم/, 'title');
+    await u.click(screen.getByRole('button', { name: 'معاينة' }));
+    await waitFor(() => expect(posts(server.calls)).toHaveLength(1));
+    const body = String(posts(server.calls)[0]?.body);
+    expect(body).toContain('barcode,name');
+    expect(body).toContain('1,مثال');
+  });
+
+  it('advanced: without a header row the columns are numbered and every row is data', async () => {
+    const server = session(IMPORT, {
+      'POST /items/import?mode=preview&skipInvalid=false': () => ok(CLEAN),
+    });
+    await renderApp('/items/import');
+    const u = userEvent.setup();
+    await upload(u, 'items.csv', '1,a\n2,b\n');
+    await u.click(screen.getByRole('checkbox', { name: 'خيارات متقدمة' }));
+    await u.click(await screen.findByRole('checkbox', { name: 'الصف الأول عناوين أعمدة' }));
+    expect(await screen.findByText('عدد الصفوف: 2')).toBeInTheDocument();
+    await choose(u, /الباركود/, '#1');
+    await choose(u, /الاسم/, '#2');
+    await u.click(screen.getByRole('button', { name: 'معاينة' }));
+    await waitFor(() => expect(posts(server.calls)).toHaveLength(1));
+    expect(String(posts(server.calls)[0]?.body)).toContain('1,a\r\n2,b');
   });
 });

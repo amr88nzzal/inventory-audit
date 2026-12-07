@@ -221,7 +221,40 @@
     "duplicateColumns": "A column appears twice in the header",
     "invalidRows": "The file has invalid rows and nothing was written. Fix or skip them.",
     "conflict": "Conflicts with a concurrent change. Try again.",
-    "nothingValid": "There are no valid rows to write"
+    "nothingValid": "There are no valid rows to write",
+    "adv": {
+      "toggle": "Advanced options",
+      "toggleHint": "Choose the encoding, delimiter and header row, and map each field to a column (for accounting-software files).",
+      "encoding": "File encoding",
+      "enc": {
+        "utf-8": "UTF-8 (default)",
+        "windows-1256": "Windows-1256 (legacy Arabic)"
+      },
+      "delimiter": "Delimiter",
+      "del": {
+        "auto": "Auto",
+        "comma": "Comma ,",
+        "semicolon": "Semicolon ;",
+        "tab": "Tab"
+      },
+      "hasHeader": "First row is the column headers",
+      "mapping": "Column mapping",
+      "notMapped": "Not used",
+      "missing": "Map the required fields: {{fields}}",
+      "rows": "Rows: {{count}}",
+      "field": {
+        "barcode": "Barcode",
+        "name": "Name",
+        "sku": "SKU",
+        "price": "Price",
+        "category": "Category",
+        "supplier": "Supplier",
+        "baseUnit": "Unit",
+        "tolerancePct": "Tolerance %",
+        "accountNo": "Account no.",
+        "barcodes": "Alternative barcodes (separated by |)"
+      }
+    }
   },
   "tasks": {
     "title": "Count tasks",

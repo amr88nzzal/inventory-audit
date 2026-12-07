@@ -110,6 +110,8 @@ export {
   IMPORT_MAX_BYTES,
   IMPORT_MAX_ROWS,
   ImportFileError,
+  guessImportField,
+  ITEMS_IMPORT_COLUMNS,
   ITEMS_IMPORT_TEMPLATE,
   normalizeNumberText,
   parseItemsCsv,
@@ -212,3 +214,12 @@ export type {
 } from './variance-approval';
 export { SCOPE_MAX_VALUES, hasScope, inScope, scopeListSchema } from './task-scope';
 export type { ScopedItem, TaskScope } from './task-scope';
+export {
+  buildMappedCsv,
+  CSV_ENCODINGS,
+  decodeCsvBytes,
+  guessMapping,
+  missingRequired,
+  readCsvTable,
+} from './csv-mapping';
+export type { CsvEncoding, CsvTable, MappingTarget } from './csv-mapping';

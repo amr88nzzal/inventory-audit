@@ -246,3 +246,27 @@ export const parseItemsCsv = (text: string): ParsedImport => {
 export const ITEMS_IMPORT_TEMPLATE =
   '﻿barcode,name,sku,price,category,supplier,unit,tolerance_pct,account_no,barcodes\r\n' +
   '6281000000011,"مثال: عصير برتقال 1 لتر",SKU-001,1.25,مشروبات,مورد المثال,قطعة,2,,6281000000028|6281000000035\r\n';
+
+// عنوان العمود القياسي لكل حقل (ما يفهمه الخادم)، مع إلزاميته؛ يستعمله تعيين الأعمدة في الواجهة.
+// The canonical header for each field (what the server understands) and whether it is required; used by the column mapping in the UI.
+export const ITEMS_IMPORT_COLUMNS: readonly {
+  field: ImportField;
+  header: string;
+  required: boolean;
+}[] = [
+  { field: 'barcode', header: 'barcode', required: true },
+  { field: 'name', header: 'name', required: true },
+  { field: 'sku', header: 'sku', required: false },
+  { field: 'price', header: 'price', required: false },
+  { field: 'category', header: 'category', required: false },
+  { field: 'supplier', header: 'supplier', required: false },
+  { field: 'baseUnit', header: 'unit', required: false },
+  { field: 'tolerancePct', header: 'tolerance_pct', required: false },
+  { field: 'accountNo', header: 'account_no', required: false },
+  { field: 'barcodes', header: 'barcodes', required: false },
+];
+
+// يخمّن حقل الاستيراد من عنوان عمود بالأسماء المقبولة نفسها؛ null إن لم يُعرف.
+// Guesses the import field from a column header using the same accepted names; null if unknown.
+export const guessImportField = (header: string): ImportField | null =>
+  ALIAS_INDEX.get(headerKey(header)) ?? null;
