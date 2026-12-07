@@ -25,6 +25,7 @@ export const ItemsImportPage = () => {
           ['import.stat.totalRows', r.totalRows],
           ['import.stat.created', num(r, 'created')],
           ['import.stat.updated', num(r, 'updated')],
+          ['import.stat.aliasesAdded', num(r, 'aliasesAdded')],
           ['import.stat.unchanged', num(r, 'unchanged')],
           ['import.stat.skipped', r.skipped],
           ['import.stat.errorsTotal', r.errorsTotal],
