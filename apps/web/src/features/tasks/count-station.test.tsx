@@ -416,6 +416,30 @@ describe('count station: delete, shortcuts, sound', () => {
     expect(screen.getByText('سُجّل')).toBeInTheDocument();
   });
 
+  it('an out-of-scope item is refused before saving: nothing is posted and the reason is shown', async () => {
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info({ outOfScope: true })),
+      'POST /tasks/t1/scans': () => ok([created('e1')]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent('خارج نطاق المهمة');
+    expect(scans(server)).toHaveLength(0);
+  });
+
+  it('a server refusal ITEM_OUT_OF_SCOPE shows the same reason', async () => {
+    session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () =>
+        ok([{ id: 'r', status: 'rejected', code: 'ITEM_OUT_OF_SCOPE' }]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent('خارج نطاق المهمة');
+  });
+
   it('Ctrl+Z deletes the last entry; Esc clears the field; F2 focuses the quantity', async () => {
     const server = saved();
     await renderApp('/tasks/t1/count');

@@ -4,6 +4,8 @@ export interface TaskLookup {
   item: { name: string; baseUnit: string } | null;
   mine: { entries: number; baseQuantity: string };
   restricted: boolean;
+  // الصنف خارج نطاق المهمة؛ الخوادم الأقدم لا ترسله. The item is outside the task scope; older servers do not send it.
+  outOfScope?: boolean;
 }
 
 export type LookupFeedback =
@@ -11,6 +13,8 @@ export type LookupFeedback =
   | { kind: 'unknown' }
   // صنف تحت إعادة عدّ لمراجع آخر: سيرفضه الخادم عند المزامنة. Under someone else's recount: the server will refuse it on sync.
   | { kind: 'restricted' }
+  // صنف خارج فئة/مورّد المهمة: سيرفضه الخادم دائماً. An item outside the task's category/supplier: the server will always refuse it.
+  | { kind: 'outOfScope'; name: string }
   // لا اتصال أو خطأ مؤقت: يُحفظ المسح في الطابور دون حكم عليه. Offline or a transient error: queued, no verdict.
   | { kind: 'offline' };
 
@@ -23,6 +27,7 @@ export const lookupFeedback = async (
     const r = await lookup();
     if (r.restricted) return { kind: 'restricted' };
     if (!r.found || !r.item) return { kind: 'unknown' };
+    if (r.outOfScope === true) return { kind: 'outOfScope', name: r.item.name };
     const mine =
       r.mine.entries > 0 ? { mine: { quantity: r.mine.baseQuantity, unit: r.item.baseUnit } } : {};
     return { kind: 'found', name: r.item.name, ...mine };

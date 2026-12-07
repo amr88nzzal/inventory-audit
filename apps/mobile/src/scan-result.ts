@@ -33,6 +33,12 @@ export const outcomeFor = (
       title: 'الصنف قيد إعادة عدّ لمراجع آخر',
       detail: `قد يُرفض عند المزامنة · ${barcode}`,
     };
+  if (fb.kind === 'outOfScope')
+    return {
+      tone: 'error',
+      title: 'خارج نطاق المهمة',
+      detail: `${fb.name} · لم يُسجَّل · ${barcode}`,
+    };
   if (fb.kind === 'unknown') return { tone: 'error', title: 'باركود غير معرّف', detail: barcode };
   return { tone: 'warning', title: 'حُفظ دون اتصال', detail: barcode };
 };

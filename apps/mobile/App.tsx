@@ -33,6 +33,7 @@ import {
   editQueuedQuantity,
   manualBarcode,
   pushRecent,
+  removeQueuedScan,
   replaceRecent,
   replaceSentCount,
   setRecentName,
@@ -336,7 +337,20 @@ export const App = () => {
     const fb = await lookupFeedback(() =>
       api.get<TaskLookup>(`/tasks/${task.id}/lookup/${encodeURIComponent(barcode)}`),
     );
-    feedback(fb.kind === 'found' ? 'success' : fb.kind === 'unknown' ? 'error' : 'warning');
+    // صنف خارج النطاق لن يقبله الخادم أبداً: نسحبه من الطابور والقائمة بدل تركه فاشلاً. An out-of-scope item is never accepted by the server: pull it from the queue and the list instead of leaving it to fail.
+    if (fb.kind === 'outOfScope') {
+      await removeQueuedScan(AsyncStorage, scanId);
+      setQueue(await loadQueue(AsyncStorage));
+      setRecent((l) => l.filter((r) => r.id !== scanId));
+      setScanned((n) => Math.max(0, n - 1));
+    }
+    feedback(
+      fb.kind === 'found'
+        ? 'success'
+        : fb.kind === 'unknown' || fb.kind === 'outOfScope'
+          ? 'error'
+          : 'warning',
+    );
     if (fb.kind === 'unknown') setLastUnknown(barcode);
     if (fb.kind === 'found') setRecent((l) => setRecentName(l, scanId, fb.name));
     setOutcome(outcomeFor(fb, barcode, findRecount(recounts, barcode)?.round));

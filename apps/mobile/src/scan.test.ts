@@ -22,6 +22,25 @@ describe('lookupFeedback', () => {
     ).toEqual({ kind: 'found', name: 'شاي', mine: { quantity: '30', unit: 'علبة' } });
   });
 
+  it('an out-of-scope item carries its name; an older server without the flag is just found', async () => {
+    expect(await lookupFeedback(async () => reply({ outOfScope: true }))).toEqual({
+      kind: 'outOfScope',
+      name: 'شاي',
+    });
+    expect(await lookupFeedback(async () => reply({ outOfScope: false }))).toMatchObject({
+      kind: 'found',
+    });
+  });
+
+  it('restricted wins over out-of-scope, and an unknown barcode is never out-of-scope', async () => {
+    expect(await lookupFeedback(async () => reply({ restricted: true, outOfScope: true }))).toEqual(
+      { kind: 'restricted' },
+    );
+    expect(
+      await lookupFeedback(async () => reply({ found: false, item: null, outOfScope: true })),
+    ).toEqual({ kind: 'unknown' });
+  });
+
   it('an unknown barcode is found:false, an answer rather than an error', async () => {
     expect(await lookupFeedback(async () => reply({ found: false, item: null }))).toEqual({
       kind: 'unknown',
