@@ -116,6 +116,18 @@ describe('replaceSentCount', () => {
       ],
     });
   });
+  it('keeps the note of the replaced count, and omits it when there is none', async () => {
+    const post = vi.fn().mockResolvedValue([
+      { id: 'v', status: 'created' },
+      { id: 'new', status: 'created' },
+    ]);
+    await replaceSentCount({ post }, { ...input, note: 'علبة مفتوحة' });
+    await replaceSentCount({ post }, input);
+    const ev = (i: number) =>
+      (post.mock.calls[i]![1] as { events: Record<string, unknown>[] }).events[1]!;
+    expect(ev(0)['note']).toBe('علبة مفتوحة');
+    expect('note' in ev(1)).toBe(false);
+  });
   it('keeps the location of the replaced count, and omits it when there is none', async () => {
     const post = vi.fn().mockResolvedValue([
       { id: 'v', status: 'created' },
