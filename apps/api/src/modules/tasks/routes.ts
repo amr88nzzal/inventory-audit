@@ -24,6 +24,7 @@ import { AppError } from '../../errors';
 import { parseInput } from '../../validation';
 import type { PermissionService, RequirePermission } from '../rbac';
 import { listBalances, uploadBalances } from './balances';
+import { scopeOptions } from './scope-options';
 import { approveVariance, listVarianceApprovals } from './approvals';
 import { closeTask } from './close';
 import { listRecounts, myRecounts, requestRecounts } from './recounts';
@@ -82,6 +83,15 @@ export const createTaskRouter = (
   router.get('/tasks/summary', requirePermission('inventory.task.read'), async (req, res) => {
     res.json({ data: await taskSummary(deps, actorOf(req), await seesAll(req)), meta: {} });
   });
+
+  // خيارات نطاق المهمة (فئات وموردون)؛ قبل /tasks/:id. Task scope options (categories and suppliers); before /tasks/:id.
+  router.get(
+    '/tasks/scope-options',
+    requirePermission('inventory.task.read_all'),
+    async (req, res) => {
+      res.json({ data: await scopeOptions(deps, actorOf(req)), meta: {} });
+    },
+  );
 
   // قبل /tasks/:id كي لا يُفهم الاسم معرّفاً. Before /tasks/:id so the name is never read as an id.
   router.get(

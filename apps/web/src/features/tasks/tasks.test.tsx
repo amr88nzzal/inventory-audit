@@ -370,6 +370,96 @@ describe('task detail', () => {
       startsAt: null,
       tolerancePct: null,
       notes: null,
+      scopeCategories: null,
+      scopeSuppliers: null,
     });
+  });
+
+  it('create: the scope fields list the item categories and suppliers and are sent only when chosen', async () => {
+    const server = session(SUP, {
+      [BASE]: () => listBody([]),
+      'GET /tasks/scope-options': () =>
+        ok({ categories: ['ألبان', 'لحوم'], suppliers: ['A', 'B'] }),
+      [`GET /tasks/assignable-users?warehouseId=${W1}`]: () => ok([]),
+      'POST /tasks': () => ok(T1),
+    });
+    await renderApp('/tasks');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'إنشاء مهمة' }));
+    const dialog = await screen.findByRole('dialog');
+    await u.type(within(dialog).getByLabelText(/العنوان/), 'جرد الألبان');
+    await u.click(combo(within(dialog), /المستودع/));
+    await pick(u, 'MAIN — الرئيسي');
+    await waitFor(() => expect(combo(within(dialog), /حصر بالفئات/)).toBeEnabled());
+    await u.click(combo(within(dialog), /حصر بالفئات/));
+    await pick(u, 'ألبان');
+    await u.click(combo(within(dialog), /حصر بالموردين/));
+    await pick(u, 'B');
+    await u.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(server.calls.find((c) => c.key === 'POST /tasks')?.body).toEqual({
+      title: 'جرد الألبان',
+      warehouseId: W1,
+      assigneeIds: [],
+      blindCount: false,
+      aggregateLocations: true,
+      scopeCategories: ['ألبان'],
+      scopeSuppliers: ['B'],
+    });
+  });
+
+  it('without permission to read the options the scope fields are off and the task is created without scope', async () => {
+    const server = session(SUP, {
+      [BASE]: () => listBody([]),
+      'GET /tasks/scope-options': () => fail(403, 'FORBIDDEN'),
+      [`GET /tasks/assignable-users?warehouseId=${W1}`]: () => ok([]),
+      'POST /tasks': () => ok(T1),
+    });
+    await renderApp('/tasks');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'إنشاء مهمة' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(combo(within(dialog), /حصر بالفئات/)).toBeDisabled());
+    await u.type(within(dialog).getByLabelText(/العنوان/), 'x');
+    await u.click(combo(within(dialog), /المستودع/));
+    await pick(u, 'MAIN — الرئيسي');
+    await u.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const body = server.calls.find((c) => c.key === 'POST /tasks')?.body as Record<string, unknown>;
+    expect(body).not.toHaveProperty('scopeCategories');
+    expect(body).not.toHaveProperty('scopeSuppliers');
+  });
+
+  it('edit: shows the saved scope even if no item has it any more, and clearing sends null', async () => {
+    const server = detail(
+      { ...T1, scopeCategories: ['قديمة'], scopeSuppliers: null },
+      {
+        'GET /tasks/scope-options': () => ok({ categories: ['ألبان'], suppliers: [] }),
+        [`GET /tasks/assignable-users?warehouseId=${W1}`]: () =>
+          ok([{ id: U9, displayName: 'سعيد' }]),
+        'PATCH /tasks/t1': () => ok(T1),
+      },
+    );
+    await renderApp('/tasks/t1');
+    const u = userEvent.setup();
+    expect(await screen.findByText('قديمة')).toBeInTheDocument();
+    await u.click(await screen.findByRole('button', { name: 'تعديل' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('قديمة')).toBeInTheDocument();
+    await u.click(combo(within(dialog), /حصر بالفئات/));
+    await pick(u, 'قديمة');
+    await u.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(server.calls.find((c) => c.key === 'PATCH /tasks/t1')?.body).toMatchObject({
+      scopeCategories: null,
+      scopeSuppliers: null,
+    });
+  });
+
+  it('the detail page shows the scope, or "all items" when there is none', async () => {
+    detail({ ...T1, scopeCategories: ['ألبان', 'لحوم'], scopeSuppliers: null });
+    await renderApp('/tasks/t1');
+    expect(await screen.findByText('ألبان، لحوم')).toBeInTheDocument();
+    expect(screen.getByText('كل الأصناف')).toBeInTheDocument();
   });
 });

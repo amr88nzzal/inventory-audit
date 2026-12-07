@@ -32,6 +32,8 @@ interface FormValues {
   aggregateLocations: boolean;
   tolerancePct: string;
   notes: string;
+  scopeCategories: string[];
+  scopeSuppliers: string[];
 }
 export const TASK_ERRORS = {
   VERSION_CONFLICT: 'tasks.versionConflict',
@@ -54,6 +56,8 @@ const empty: FormValues = {
   aggregateLocations: true,
   tolerancePct: '',
   notes: '',
+  scopeCategories: [],
+  scopeSuppliers: [],
 };
 const fromTask = (k: Task): FormValues => ({
   title: k.title,
@@ -64,6 +68,8 @@ const fromTask = (k: Task): FormValues => ({
   aggregateLocations: k.aggregateLocations,
   tolerancePct: k.tolerancePct ?? '',
   notes: k.notes ?? '',
+  scopeCategories: k.scopeCategories ?? [],
+  scopeSuppliers: k.scopeSuppliers ?? [],
 });
 
 // نبني الحمولة ثم نمرّرها على مخطط الخادم نفسه (shared). Build the payload, then run it through the server's own schema (shared).
@@ -82,14 +88,24 @@ const payloadOf = (v: FormValues, mode: 'create' | 'edit', version: number) => {
     if (startsAt) base['startsAt'] = startsAt;
     if (tol) base['tolerancePct'] = tol;
     if (notes) base['notes'] = notes;
+    if (v.scopeCategories.length > 0) base['scopeCategories'] = v.scopeCategories;
+    if (v.scopeSuppliers.length > 0) base['scopeSuppliers'] = v.scopeSuppliers;
   } else {
     base['version'] = version;
     base['startsAt'] = startsAt;
     base['tolerancePct'] = tol === '' ? null : tol;
     base['notes'] = notes === '' ? null : notes;
+    base['scopeCategories'] = v.scopeCategories.length > 0 ? v.scopeCategories : null;
+    base['scopeSuppliers'] = v.scopeSuppliers.length > 0 ? v.scopeSuppliers : null;
   }
   return base;
 };
+
+// القيم المختارة سابقاً تبقى في القائمة حتى لو لم تعد في الأصناف. Previously chosen values stay in the list even if no item has them any more.
+const withSelected = (list: string[] | undefined, selected: string[]): string[] => [
+  ...(list ?? []),
+  ...selected.filter((v) => !(list ?? []).includes(v)),
+];
 
 export const TaskFormModal = ({
   opened,
@@ -135,6 +151,15 @@ export const TaskFormModal = ({
         )
       ).data,
     enabled: opened && warehouseId !== '',
+    retry: false,
+  });
+  // الفئات والموردون المتاحون للنطاق؛ إن رُفض الطلب (بلا صلاحية) يبقى الحقلان معطّلين والمهمة بلا نطاق.
+  // Categories and suppliers to pick a scope from; if denied (no permission) the fields stay disabled and the task has no scope.
+  const scopeOpts = useQuery({
+    queryKey: ['task-scope-options'],
+    queryFn: async () =>
+      (await api.get<{ categories: string[]; suppliers: string[] }>('/tasks/scope-options')).data,
+    enabled: opened,
     retry: false,
   });
   const peopleDenied = people.error instanceof ApiError && people.error.status === 403;
@@ -232,6 +257,41 @@ export const TaskFormModal = ({
                 value={field.value}
                 onChange={field.onChange}
                 error={errors.assigneeIds ? t('tasks.assigneesInvalid') : undefined}
+              />
+            )}
+          />
+          <Controller
+            control={control}
+            name="scopeCategories"
+            render={({ field }) => (
+              <MultiSelect
+                label={t('tasks.scopeCategories')}
+                description={t('tasks.scopeHint')}
+                searchable
+                clearable
+                clearButtonProps={{ 'aria-label': t('tasks.scopeClear') }}
+                disabled={!scopeOpts.data && field.value.length === 0}
+                data={withSelected(scopeOpts.data?.categories, field.value)}
+                value={field.value}
+                onChange={field.onChange}
+                error={errors.scopeCategories ? t('tasks.scopeInvalid') : undefined}
+              />
+            )}
+          />
+          <Controller
+            control={control}
+            name="scopeSuppliers"
+            render={({ field }) => (
+              <MultiSelect
+                label={t('tasks.scopeSuppliers')}
+                searchable
+                clearable
+                clearButtonProps={{ 'aria-label': t('tasks.scopeClear') }}
+                disabled={!scopeOpts.data && field.value.length === 0}
+                data={withSelected(scopeOpts.data?.suppliers, field.value)}
+                value={field.value}
+                onChange={field.onChange}
+                error={errors.scopeSuppliers ? t('tasks.scopeInvalid') : undefined}
               />
             )}
           />

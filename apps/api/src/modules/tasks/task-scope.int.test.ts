@@ -222,3 +222,16 @@ describe('task scope by category / supplier', () => {
     expect((await as(adminB.token).get(`/tasks/${tk.id}`)).status).toBe(404);
   });
 });
+
+describe('scope options', () => {
+  it('lists distinct categories and suppliers of live active items, sorted; needs read_all; isolated', async () => {
+    const r = await as(adminA.token).get('/tasks/scope-options');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.data).toEqual({ categories: ['ألبان', 'لحوم'], suppliers: ['A', 'B'] });
+    expect((await as(emp.token).get('/tasks/scope-options')).status).toBe(403);
+    expect((await as(adminB.token).get('/tasks/scope-options')).body.data).toEqual({
+      categories: [],
+      suppliers: [],
+    });
+  });
+});
