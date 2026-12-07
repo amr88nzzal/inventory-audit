@@ -48,6 +48,7 @@ import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
 import { describeQueue } from './src/queue-view';
 import { buildVoidEvent, describeMyCounts, loadMyCounts, voidMyCount } from './src/my-counts';
 import type { MyCount } from './src/my-counts';
+import { submitDamaged } from './src/damaged';
 import { submitUnknownItem } from './src/register-unknown';
 import { decodeBase64 } from './src/base64';
 import { makeUuid } from './src/uuid';
@@ -159,6 +160,12 @@ export const App = () => {
   const [sending, setSending] = useState(false);
   const shotCamera = useRef<CameraView>(null);
   const uploaded = useRef(new Map<string, string>());
+  // تسجيل تالف: الباركود والكمية والصورة، ومعرّف الحدث ثابت عبر إعادة المحاولة. Damaged: barcode, quantity, photo; the event id stays the same across retries.
+  const [damaging, setDamaging] = useState(false);
+  const [dmg, setDmg] = useState({ barcode: '', qty: '1' });
+  const [dmgPhoto, setDmgPhoto] = useState<Photo | null>(null);
+  const dmgEventId = useRef(newId());
+  const dmgUploaded = useRef(new Map<string, string>());
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
 
   useEffect(() => {
@@ -472,6 +479,50 @@ export const App = () => {
     if (shot?.base64) photoData.current.set(shot.uri, shot.base64);
     if (shot) setPhotos((p) => ({ ...p, [which]: { uri: shot.uri, mime: 'image/jpeg' } }));
   };
+  const captureDamage = async (): Promise<void> => {
+    const shot = await shotCamera.current?.takePictureAsync({ quality: 0.6, base64: true });
+    if (!shot) return;
+    if (shot.base64) photoData.current.set(shot.uri, shot.base64);
+    setDmgPhoto({ uri: shot.uri, mime: 'image/jpeg' });
+  };
+  const sendDamaged = async (): Promise<void> => {
+    if (!task || sending) return;
+    setSending(true);
+    const err = await submitDamaged(
+      {
+        api,
+        load: async (uri) => {
+          const b64 = photoData.current.get(uri);
+          if (b64) {
+            const bytes = decodeBase64(b64);
+            return { content: bytes, size: bytes.length };
+          }
+          const blob = await (await fetch(uri)).blob();
+          return { content: blob, size: blob.size };
+        },
+        uploaded: dmgUploaded.current,
+      },
+      {
+        taskId: task.id,
+        barcode: dmg.barcode,
+        quantity: dmg.qty,
+        photo: dmgPhoto,
+        eventId: dmgEventId.current,
+        now: Date.now(),
+        ...(locationId ? { locationId } : {}),
+      },
+    );
+    setSending(false);
+    if (err) return setMessage(err);
+    feedback('warning');
+    setMessage('');
+    setOutcome({ tone: 'warning', title: 'سُجّل التالف', detail: dmg.barcode });
+    setDamaging(false);
+    setDmg({ barcode: '', qty: '1' });
+    setDmgPhoto(null);
+    dmgEventId.current = newId();
+    dmgUploaded.current.clear();
+  };
   const sendUnknown = async (): Promise<void> => {
     if (!lastUnknown || sending) return;
     setSending(true);
@@ -506,6 +557,47 @@ export const App = () => {
     setPhotos({ product: null, barcode: null });
     uploaded.current.clear();
   };
+
+  if (damaging)
+    return (
+      <Screen title="تسجيل كمية تالفة" subtitle="تُحسب منفصلة عن العدّ السليم، والصورة إلزامية">
+        <Field
+          label="الباركود"
+          value={dmg.barcode}
+          onChangeText={(v) => setDmg({ ...dmg, barcode: v })}
+        />
+        <Field
+          label="الكمية التالفة"
+          value={dmg.qty}
+          keyboardType="decimal-pad"
+          onChangeText={(v) => setDmg({ ...dmg, qty: v })}
+        />
+        {permission?.granted && <CameraView ref={shotCamera} style={styles.photo} />}
+        <Btn
+          title={dmgPhoto ? 'صورة التلف ✔ (أعد الالتقاط)' : 'التقاط صورة التلف'}
+          onPress={() => {
+            captureDamage().catch((e: Error) => setMessage(e.message));
+          }}
+        />
+        <Btn
+          title={sending ? 'جارٍ الإرسال…' : 'تسجيل التالف'}
+          variant="primary"
+          disabled={sending}
+          onPress={() => {
+            sendDamaged().catch((e: Error) => setMessage(e.message));
+          }}
+        />
+        <Notice tone="error" text={message} />
+        <Btn
+          title="رجوع"
+          variant="ghost"
+          onPress={() => {
+            setMessage('');
+            setDamaging(false);
+          }}
+        />
+      </Screen>
+    );
 
   if (registering && lastUnknown)
     return (
@@ -730,6 +822,15 @@ export const App = () => {
             onPress={toggleDeviceScanner}
           />
         </View>
+        <Btn
+          title="تسجيل تالف (بصورة)"
+          variant="secondary"
+          onPress={() => {
+            setMessage('');
+            setDmg({ barcode: recent[0]?.barcode ?? '', qty: '1' });
+            setDamaging(true);
+          }}
+        />
         {cameraOn && (
           <View style={styles.cameraBox}>
             {permission?.granted ? (
