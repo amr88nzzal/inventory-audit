@@ -518,6 +518,7 @@
     "delete": "Delete",
     "confirmDelete": "Confirm delete",
     "resultDeleted": "Entry deleted",
+    "undoLast": "Undo last scan",
     "errDelete": "Could not delete the entry, try again.",
     "shortcuts": "Shortcuts: Esc clear · F2 quantity · Ctrl+Z delete last entry",
     "manualSearch": "Search item manually",

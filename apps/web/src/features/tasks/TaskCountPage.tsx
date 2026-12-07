@@ -995,9 +995,20 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           {stats.perHour !== null && ` · ${t('count.sessionRate', { count: stats.perHour })}`}
         </Text>
       </Group>
-      <Title order={2} size="h4">
-        {t('count.recent')}
-      </Title>
+      <Group justify="space-between" align="center">
+        <Title order={2} size="h4">
+          {t('count.recent')}
+        </Title>
+        <Button
+          size="xs"
+          variant="light"
+          color="red"
+          disabled={!undoable || busy}
+          onClick={() => undoable && void voidEntry(undoable)}
+        >
+          {t('count.undoLast')}
+        </Button>
+      </Group>
       {editError && (
         <Alert color="red" role="alert">
           {t(editError)}
