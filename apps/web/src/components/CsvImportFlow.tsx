@@ -1,4 +1,14 @@
-import { IMPORT_MAX_BYTES } from '@inventory/shared';
+import {
+  buildMappedCsv,
+  CSV_ENCODINGS,
+  CsvError,
+  decodeCsvBytes,
+  guessMapping,
+  IMPORT_MAX_BYTES,
+  missingRequired,
+  readCsvTable,
+} from '@inventory/shared';
+import type { CsvDelimiter, CsvEncoding, MappingTarget } from '@inventory/shared';
 import {
   Alert,
   Badge,
@@ -7,6 +17,7 @@ import {
   Checkbox,
   FileInput,
   Group,
+  Select,
   Stack,
   Table,
   Text,
@@ -15,7 +26,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../api/client';
 import { errorKey } from '../api/errors';
@@ -75,6 +86,23 @@ const downloadTemplate = (text: string, filename: string): void => {
 
 // معاينة أولاً ثم تطبيق بتأكيد يعرض الأثر؛ الملف يُقرأ في المتصفح ويُرسل نصاً. مشترك بين استيراد الأصناف ولقطة الرصيد.
 // Preview first, then apply behind a confirmation showing the impact; the file is read in the browser and sent as text. Shared by the items import and the balance snapshot.
+// قراءة بايتات الملف (FileReader احتياطاً لبيئات بلا arrayBuffer). Read a file's bytes (FileReader as a fallback where arrayBuffer is missing).
+const readBytes = (f: File): Promise<ArrayBuffer> =>
+  typeof f.arrayBuffer === 'function'
+    ? f.arrayBuffer()
+    : new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result as ArrayBuffer);
+        r.onerror = () => reject(r.error);
+        r.readAsArrayBuffer(f);
+      });
+
+export interface AdvancedImport {
+  // الحقول المتاحة للتعيين؛ `labelKey` مفتاح ترجمة اسمها. The fields available for mapping; `labelKey` is the translation key of its name.
+  targets: (MappingTarget & { labelKey: string })[];
+  guess: (header: string) => string | null;
+}
+
 export const CsvImportFlow = ({
   endpoint,
   template,
@@ -83,6 +111,7 @@ export const CsvImportFlow = ({
   confirmMessage,
   onApplied,
   afterResult,
+  advanced,
 }: {
   endpoint: string;
   template: { text: string; filename: string };
@@ -92,6 +121,8 @@ export const CsvImportFlow = ({
   confirmMessage: (r: ImportReport, t: TFunction) => string;
   onApplied?: (qc: QueryClient) => Promise<void>;
   afterResult?: React.ReactNode;
+  // يفعّل «خيارات متقدمة»: الترميز والفاصل وصف الرأس وتعيين الأعمدة. Enables the «advanced options»: encoding, delimiter, header row and column mapping.
+  advanced?: AdvancedImport;
 }) => {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -101,11 +132,62 @@ export const CsvImportFlow = ({
   const [report, setReport] = useState<ImportReport | null>(null);
   const [skipInvalid, setSkipInvalid] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [adv, setAdv] = useState(false);
+  const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
+  const [encoding, setEncoding] = useState<CsvEncoding>('utf-8');
+  const [delimiter, setDelimiter] = useState<'auto' | CsvDelimiter>('auto');
+  const [hasHeader, setHasHeader] = useState(true);
+  const [mapping, setMapping] = useState<Record<string, number | undefined>>({});
+
+  // الجدول المقروء بالخيارات الحالية؛ خطأ القراءة يظهر بدل الانهيار. The table read with the current options; a read error is shown instead of crashing.
+  const table = useMemo(() => {
+    if (!advanced || !adv || !bytes) return null;
+    try {
+      return readCsvTable(decodeCsvBytes(bytes, encoding), {
+        hasHeader,
+        ...(delimiter === 'auto' ? {} : { delimiter }),
+      });
+    } catch (e) {
+      if (e instanceof CsvError) return 'bad' as const;
+      throw e;
+    }
+  }, [advanced, adv, bytes, encoding, delimiter, hasHeader]);
+  const mappedText =
+    advanced && table && table !== 'bad' ? buildMappedCsv(table, advanced.targets, mapping) : null;
+  const sendText = adv && advanced ? mappedText : text;
+  // تغيير أي خيار قراءة يعيد التعيين التلقائي ويبطل المعاينة. Changing any read option redoes the auto mapping and voids the preview.
+  const reread = (next: {
+    encoding?: CsvEncoding;
+    delimiter?: 'auto' | CsvDelimiter;
+    hasHeader?: boolean;
+    bytes?: ArrayBuffer | null;
+  }) => {
+    const b = next.bytes === undefined ? bytes : next.bytes;
+    const enc = next.encoding ?? encoding;
+    const del = next.delimiter ?? delimiter;
+    const hh = next.hasHeader ?? hasHeader;
+    if (next.encoding) setEncoding(enc);
+    if (next.delimiter) setDelimiter(del);
+    if (next.hasHeader !== undefined) setHasHeader(hh);
+    if (next.bytes !== undefined) setBytes(b);
+    setReport(null);
+    run.reset();
+    if (!advanced || !b) return setMapping({});
+    try {
+      const t = readCsvTable(decodeCsvBytes(b, enc), {
+        hasHeader: hh,
+        ...(del === 'auto' ? {} : { delimiter: del }),
+      });
+      setMapping(guessMapping(t.columns, advanced.guess));
+    } catch {
+      setMapping({});
+    }
+  };
 
   const run = useMutation({
     mutationFn: async (mode: 'preview' | 'apply') => {
       const q = new URLSearchParams({ mode, skipInvalid: String(skipInvalid) });
-      return (await api.postText<ImportReport>(`${endpoint}?${q.toString()}`, text ?? '')).data;
+      return (await api.postText<ImportReport>(`${endpoint}?${q.toString()}`, sendText ?? '')).data;
     },
     onSuccess: async (r) => {
       setReport(r);
@@ -124,12 +206,21 @@ export const CsvImportFlow = ({
     setFile(f);
     setReport(null);
     setText(null);
+    setBytes(null);
+    setMapping({});
     setFileError(null);
     run.reset();
     if (!f) return;
     if (!/\.(csv|txt)$/i.test(f.name)) return setFileError('import.badExtension');
     if (f.size > IMPORT_MAX_BYTES) return setFileError('import.tooBig');
     setText(await f.text());
+    if (advanced && adv) reread({ bytes: await readBytes(f) });
+  };
+  const toggleAdvanced = async (on: boolean) => {
+    setAdv(on);
+    setReport(null);
+    run.reset();
+    if (on && file && !fileError && !bytes) reread({ bytes: await readBytes(file) });
   };
 
   const applied = report?.mode === 'apply';
@@ -159,6 +250,81 @@ export const CsvImportFlow = ({
             clearable
             error={fileError ? t(fileError) : undefined}
           />
+          {advanced && (
+            <Checkbox
+              label={t('import.adv.toggle')}
+              description={t('import.adv.toggleHint')}
+              checked={adv}
+              onChange={(e) => void toggleAdvanced(e.currentTarget.checked)}
+            />
+          )}
+          {advanced && adv && bytes && (
+            <Stack gap="xs">
+              <Group grow align="flex-start">
+                <Select
+                  label={t('import.adv.encoding')}
+                  allowDeselect={false}
+                  data={CSV_ENCODINGS.map((v) => ({ value: v, label: t(`import.adv.enc.${v}`) }))}
+                  value={encoding}
+                  onChange={(v) => v && reread({ encoding: v as CsvEncoding })}
+                />
+                <Select
+                  label={t('import.adv.delimiter')}
+                  allowDeselect={false}
+                  data={[
+                    { value: 'auto', label: t('import.adv.del.auto') },
+                    { value: ',', label: t('import.adv.del.comma') },
+                    { value: ';', label: t('import.adv.del.semicolon') },
+                    { value: '\t', label: t('import.adv.del.tab') },
+                  ]}
+                  value={delimiter}
+                  onChange={(v) => v && reread({ delimiter: v as 'auto' | CsvDelimiter })}
+                />
+              </Group>
+              <Checkbox
+                label={t('import.adv.hasHeader')}
+                checked={hasHeader}
+                onChange={(e) => reread({ hasHeader: e.currentTarget.checked })}
+              />
+              {table === 'bad' && <Alert color="red">{t('import.badCsv')}</Alert>}
+              {table && table !== 'bad' && (
+                <>
+                  <Text fw={600}>{t('import.adv.mapping')}</Text>
+                  {advanced.targets.map((tg) => (
+                    <Select
+                      key={tg.field}
+                      label={t(tg.labelKey)}
+                      withAsterisk={tg.required}
+                      placeholder={t('import.adv.notMapped')}
+                      clearable={!tg.required}
+                      data={table.columns.map((c, i) => ({ value: String(i), label: c }))}
+                      value={mapping[tg.field] === undefined ? null : String(mapping[tg.field])}
+                      onChange={(v) => {
+                        setMapping({ ...mapping, [tg.field]: v === null ? undefined : Number(v) });
+                        setReport(null);
+                        run.reset();
+                      }}
+                    />
+                  ))}
+                  {missingRequired(advanced.targets, mapping).length > 0 && (
+                    <Alert color="orange">
+                      {t('import.adv.missing', {
+                        fields: advanced.targets
+                          .filter((tg) =>
+                            missingRequired(advanced.targets, mapping).includes(tg.field),
+                          )
+                          .map((tg) => t(tg.labelKey))
+                          .join('، '),
+                      })}
+                    </Alert>
+                  )}
+                  <Text c="dimmed" size="sm">
+                    {t('import.adv.rows', { count: table.rows.length })}
+                  </Text>
+                </>
+              )}
+            </Stack>
+          )}
           <Checkbox
             label={t('import.skipInvalid')}
             description={t('import.skipInvalidHint')}
@@ -173,7 +339,7 @@ export const CsvImportFlow = ({
           <Group>
             <Button
               onClick={() => run.mutate('preview')}
-              disabled={text === null}
+              disabled={sendText === null}
               loading={run.isPending && run.variables === 'preview'}
             >
               {t('import.preview')}

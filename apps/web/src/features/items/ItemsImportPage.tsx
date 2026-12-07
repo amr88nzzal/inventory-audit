@@ -1,4 +1,4 @@
-import { ITEMS_IMPORT_TEMPLATE } from '@inventory/shared';
+import { guessImportField, ITEMS_IMPORT_COLUMNS, ITEMS_IMPORT_TEMPLATE } from '@inventory/shared';
 import { Anchor, List, Stack, Text, Title } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +20,13 @@ export const ItemsImportPage = () => {
       <Text c="dimmed">{t('import.intro')}</Text>
       <CsvImportFlow
         endpoint="/items/import"
+        advanced={{
+          targets: ITEMS_IMPORT_COLUMNS.map((c) => ({
+            ...c,
+            labelKey: `import.adv.field.${c.field}`,
+          })),
+          guess: guessImportField,
+        }}
         template={{ text: ITEMS_IMPORT_TEMPLATE, filename: 'items-template.csv' }}
         stats={(r) => [
           ['import.stat.totalRows', r.totalRows],
