@@ -48,6 +48,8 @@ import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
 import { describeQueue } from './src/queue-view';
 import { buildVoidEvent, describeMyCounts, loadMyCounts, voidMyCount } from './src/my-counts';
 import type { MyCount } from './src/my-counts';
+import { loadProgress } from './src/task-progress';
+import type { Progress } from './src/task-progress';
 import { submitDamaged } from './src/damaged';
 import { submitUnknownItem } from './src/register-unknown';
 import { decodeBase64 } from './src/base64';
@@ -133,6 +135,7 @@ export const App = () => {
   // المهمة الجارية والكمية للمسحة التالية. The current task and the quantity for the next scan.
   const [tasks, setTasks] = useState<TaskLite[]>([]);
   const [task, setTask] = useState<TaskLite | null>(null);
+  const [progress, setProgress] = useState<Map<string, Progress>>(new Map());
   const [qty, setQty] = useState('1');
   // الكاميرا قابلة للإخفاء، وماسح الجهاز الخارجي يكتب في حقل الباركود بلا لوحة مفاتيح. The camera can be hidden, and an external device scanner types into the barcode field with no soft keyboard.
   const [cameraOn, setCameraOn] = useState(true);
@@ -182,6 +185,7 @@ export const App = () => {
   const loadTasks = async (): Promise<void> => {
     const list = await api.get<TaskLite[]>('/tasks?status=in_progress&pageSize=100');
     setTasks(list);
+    void loadProgress(api).then(setProgress);
     if (list.length === 1 && !task) await chooseTask(list[0] as TaskLite);
     if (list.length === 0) setMessage('لا مهام جارية مسندة إليك');
   };
@@ -735,6 +739,18 @@ export const App = () => {
           <Card key={t.id}>
             <Text style={styles.taskCardNo}>{`#${t.taskNo}`}</Text>
             <Text style={styles.taskCardTitle}>{t.title}</Text>
+            {progress.get(t.id) && (
+              <View accessible accessibilityLabel={progress.get(t.id)?.label}>
+                <View style={styles.progressTrack}>
+                  <View
+                    style={[styles.progressFill, { width: `${progress.get(t.id)?.percent ?? 0}%` }]}
+                  />
+                </View>
+                <Text style={styles.itemSub}>
+                  {`${progress.get(t.id)?.label} · ${progress.get(t.id)?.percent}%`}
+                </Text>
+              </View>
+            )}
             <Btn
               title="ابدأ الجرد"
               variant="primary"
@@ -1059,6 +1075,14 @@ const styles = StyleSheet.create({
   },
   taskCardNo: { fontSize: 14, fontWeight: '700', color: colors.primary },
   taskCardTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.border,
+    overflow: 'hidden',
+    marginVertical: 6,
+  },
+  progressFill: { height: 8, backgroundColor: colors.primary },
   manualRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   manualInput: {
     flex: 1,
