@@ -96,6 +96,8 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
     [t('tasks.blindCount'), yes(k.blindCount)],
     [t('tasks.aggregateLocations'), yes(k.aggregateLocations)],
     [t('tasks.tolerancePct'), k.tolerancePct ?? '—'],
+    [t('tasks.scopeCategories'), k.scopeCategories?.join('، ') ?? t('tasks.scopeAll')],
+    [t('tasks.scopeSuppliers'), k.scopeSuppliers?.join('، ') ?? t('tasks.scopeAll')],
     [t('tasks.balances'), t('tasks.balancesCount', { count: k.balancesCount })],
     [t('tasks.startedAt'), formatDateTime(k.startedAt, i18n.language)],
     [t('tasks.closedAt'), formatDateTime(k.closedAt, i18n.language)],

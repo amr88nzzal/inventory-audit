@@ -12,6 +12,8 @@ export interface Task {
   blindCount: boolean;
   aggregateLocations: boolean;
   tolerancePct: string | null;
+  scopeCategories: string[] | null;
+  scopeSuppliers: string[] | null;
   notes: string | null;
   closingNote: string | null;
   startedAt: string | null;
