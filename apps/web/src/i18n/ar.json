@@ -193,7 +193,8 @@
       "updated": "أصناف ستتحدّث",
       "unchanged": "مطابقة (دون تغيير)",
       "skipped": "صفوف متجاوَزة",
-      "errorsTotal": "أخطاء"
+      "errorsTotal": "أخطاء",
+      "aliasesAdded": "باركودات بديلة ستُضاف"
     },
     "ignoredColumns": "أعمدة غير معروفة تم تجاهلها: {{cols}}",
     "errors": "الأخطاء",

@@ -14,6 +14,7 @@ const REPORT = {
   created: 3,
   updated: 1,
   unchanged: 0,
+  aliasesAdded: 7,
   skipped: 0,
   errorsTotal: 1,
   errors: [{ line: 4, field: 'price', code: 'INVALID_VALUE', message: 'Invalid' }],
@@ -122,6 +123,8 @@ describe('items import', () => {
     expect(await screen.findByText('قيمة غير صالحة')).toBeInTheDocument();
     expect(posts(server.calls)[0]?.body).toBe(CSV);
     expect(screen.getByText(/color/)).toBeInTheDocument();
+    // عدد الباركودات البديلة ضمن الإحصاءات. The alternative-barcode count is among the stats.
+    expect(screen.getByText('باركودات بديلة ستُضاف').parentElement).toHaveTextContent('7');
     expect(screen.getByRole('button', { name: 'تطبيق الاستيراد' })).toBeDisabled();
     expect(screen.getByText(/صحّحها أو فعّل/)).toBeInTheDocument();
 

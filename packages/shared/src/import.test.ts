@@ -80,3 +80,34 @@ describe('parseItemsCsv', () => {
     expect(r.rows).toHaveLength(1);
   });
 });
+
+describe('parseItemsCsv: alternative barcodes', () => {
+  it('reads | separated alternatives, trims, dedupes and drops the primary', () => {
+    const r = parseItemsCsv('barcode,name,barcodes\n111,A, 222 | 333 |222||111');
+    expect(r.errors).toEqual([]);
+    expect(r.rows[0]).toEqual({ line: 2, barcode: '111', name: 'A', altBarcodes: ['222', '333'] });
+  });
+  it('accepts Arabic headers; a blank cell leaves no alternatives', () => {
+    const r = parseItemsCsv('الباركود,الاسم,الباركودات البديلة\n111,A,\n112,B,555');
+    expect(r.rows[0]).toEqual({ line: 2, barcode: '111', name: 'A' });
+    expect(r.rows[1]?.altBarcodes).toEqual(['555']);
+  });
+  it('rejects an invalid alternative (spaces) with the barcodes field and keeps other rows', () => {
+    const r = parseItemsCsv('barcode,name,barcodes\n111,A,a b\n112,B,');
+    expect(r.errors).toMatchObject([{ line: 2, field: 'barcodes', code: 'INVALID_VALUE' }]);
+    expect(r.rows.map((x) => x.barcode)).toEqual(['112']);
+  });
+  it('an alternative may not repeat on another line as primary or alternative (either order)', () => {
+    const a = parseItemsCsv('barcode,name,barcodes\n111,A,222\n222,B,');
+    expect(a.errors).toMatchObject([{ line: 3, field: 'barcode', code: 'DUPLICATE_IN_FILE' }]);
+    const b = parseItemsCsv('barcode,name,barcodes\n222,B,\n111,A,222');
+    expect(b.errors).toMatchObject([{ line: 3, field: 'barcodes', code: 'DUPLICATE_IN_FILE' }]);
+    const c = parseItemsCsv('barcode,name,barcodes\n111,A,300\n112,B,300');
+    expect(c.errors).toMatchObject([{ line: 3, field: 'barcodes' }]);
+  });
+  it('the template still imports cleanly and shows the column', () => {
+    const r = parseItemsCsv(ITEMS_IMPORT_TEMPLATE);
+    expect(r.errors).toEqual([]);
+    expect(r.rows[0]?.altBarcodes).toEqual(['6281000000028', '6281000000035']);
+  });
+});
