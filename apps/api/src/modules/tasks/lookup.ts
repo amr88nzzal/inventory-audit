@@ -1,4 +1,4 @@
-import { BARCODE_PATTERN, escapeLike, searchTerms } from '@inventory/shared';
+import { BARCODE_PATTERN, escapeLike, inScope, searchTerms } from '@inventory/shared';
 import { sql } from 'kysely';
 import { withTenant } from '../../db';
 import { AppError } from '../../errors';
@@ -19,6 +19,8 @@ export interface BarcodeLookup {
   mine: { entries: number; baseQuantity: string };
   /** الصنف عليه إعادة عدّ لمراجع آخر فلا يعدّه هذا المستخدم. The item is under recount by another reviewer, so this user cannot count it. */
   restricted: boolean;
+  /** الصنف خارج نطاق المهمة (فئة/مورّد) فلن يُقبل عدّه. The item is outside the task scope (category/supplier), so counting it will be rejected. */
+  outOfScope: boolean;
 }
 
 // بحث قبل التسجيل لبطاقة الصنف في شاشة العدّ: الاسم والوحدات وما عدّه المستخدم سابقاً.
@@ -33,10 +35,10 @@ export const lookupBarcode = (
 ): Promise<BarcodeLookup> =>
   withTenant(deps.db, actor, async ({ trx }) => {
     if (!BARCODE_PATTERN.test(barcode)) throw new AppError('NOT_FOUND', 404, 'Barcode not valid');
-    await loadVisible(trx, actor, taskId, false);
+    const task = await loadVisible(trx, actor, taskId, false);
     const item = await trx
       .selectFrom('items')
-      .select(['id', 'name', 'sku', 'base_unit'])
+      .select(['id', 'name', 'sku', 'base_unit', 'category', 'supplier'])
       .where((eb) =>
         eb.or([
           eb('barcode', '=', barcode),
@@ -61,6 +63,7 @@ export const lookupBarcode = (
         item: null,
         mine: { entries: 0, baseQuantity: '0' },
         restricted: false,
+        outOfScope: false,
       };
 
     const units = await trx
@@ -109,6 +112,10 @@ export const lookupBarcode = (
       },
       mine: { entries: Number(mine.n), baseQuantity: mine.q },
       restricted: Boolean(rc && rc.assignee_id !== actor.userId),
+      outOfScope: !inScope(
+        { categories: task.scope_categories, suppliers: task.scope_suppliers },
+        { category: item.category, supplier: item.supplier },
+      ),
     };
   });
 

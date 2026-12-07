@@ -162,6 +162,8 @@ export interface AuditTasksTable extends AuditColumns {
   tolerance_pct: string | null;
   closed_by: string | null;
   closing_note: string | null;
+  scope_categories: string[] | null;
+  scope_suppliers: string[] | null;
 }
 
 export interface AuditTaskResultsTable {

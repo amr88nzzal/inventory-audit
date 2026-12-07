@@ -210,3 +210,5 @@ export type {
   SetVarianceThresholdInput,
   UpdateVarianceReasonInput,
 } from './variance-approval';
+export { SCOPE_MAX_VALUES, hasScope, inScope, scopeListSchema } from './task-scope';
+export type { ScopedItem, TaskScope } from './task-scope';

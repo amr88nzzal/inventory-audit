@@ -1,4 +1,4 @@
-import { offsetOf, pageMeta, toBaseQuantity } from '@inventory/shared';
+import { inScope, offsetOf, pageMeta, toBaseQuantity } from '@inventory/shared';
 import type { PageMeta, ScanBatch, ScanEvent, ScanListQuery } from '@inventory/shared';
 import { withTenant } from '../../db';
 import { AppError } from '../../errors';
@@ -52,7 +52,12 @@ const sameInstant = (a: Date, b: string): boolean => a.getTime() === new Date(b)
 const handleEvent = async (
   trx: Trx,
   actor: Actor,
-  task: { id: string; warehouse_id: string },
+  task: {
+    id: string;
+    warehouse_id: string;
+    scope_categories: string[] | null;
+    scope_suppliers: string[] | null;
+  },
   e: ScanEvent,
 ): Promise<ScanResult> => {
   let itemId: string | null = null;
@@ -90,7 +95,7 @@ const handleEvent = async (
     barcode = e.barcode;
     const item = await trx
       .selectFrom('items')
-      .select('id')
+      .select(['id', 'category', 'supplier'])
       // الباركود الأصلي أو بديل حيّ للصنف. The item's own barcode, or a live alias of it.
       .where((eb) =>
         eb.or([
@@ -111,6 +116,16 @@ const handleEvent = async (
       .executeTakeFirst();
     itemId = item?.id ?? null;
     unknownItem = itemId === null;
+    // صنف خارج نطاق المهمة (فئة/مورّد): يُرفض، والتالف مثله. الباركود المجهول لا نطاق له فيبقى لمسار المواد غير المعرّفة.
+    // An item outside the task scope (category/supplier) is rejected, damaged records included. An unknown barcode has no scope, so it keeps the unknown-item path.
+    if (
+      item &&
+      !inScope(
+        { categories: task.scope_categories, suppliers: task.scope_suppliers },
+        { category: item.category, supplier: item.supplier },
+      )
+    )
+      return reject(e.id, 'ITEM_OUT_OF_SCOPE', 'This item is outside the task scope');
     // صنف عليه إعادة عدّ: لا يعدّه إلا المراجع المسند، وتُسجَّل في جولته. التالف خارج الجولات فلا يخضع لهذا.
     // An item under recount: only the assigned reviewer counts it, in its round. A damaged record is outside the rounds, so it is exempt.
     if (itemId && e.kind === 'count') {
