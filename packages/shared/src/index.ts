@@ -160,6 +160,7 @@ export type {
 } from './tasks';
 export { BALANCES_IMPORT_TEMPLATE, BALANCE_PATTERN, parseBalancesCsv } from './balances-import';
 export type { BalanceField, BalanceRow, ParsedBalances } from './balances-import';
+export { evaluateQuantity, isQuantityExpression } from './quantity-expr';
 export { SCAN_BATCH_MAX, scanBatchSchema, scanEventSchema, scanListQuerySchema } from './scans';
 export type { ScanBatch, ScanEvent, ScanListQuery } from './scans';
 export { buildVarianceReport } from './variance-report';

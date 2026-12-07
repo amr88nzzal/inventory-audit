@@ -973,3 +973,62 @@ describe('count station: editing and search ergonomics', () => {
     expect(server.calls.some((c) => c.key.startsWith('GET /tasks/t1/lookup'))).toBe(false);
   });
 });
+
+describe('count station: quantity formulas and jump-to-quantity', () => {
+  const setup = async (confirm: boolean) => {
+    const srv = session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created('e1')]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    if (confirm) await u.click(await screen.findByText('بتأكيد الكمية'));
+    await u.type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    return { srv, u };
+  };
+
+  it('confirm mode: after the scan the quantity is focused with its text selected; a formula is saved as its result', async () => {
+    const { srv, u } = await setup(true);
+    const qty = screen.getByLabelText('الكمية') as HTMLInputElement;
+    await waitFor(() => expect(qty).toHaveFocus());
+    expect(qty.selectionStart).toBe(0);
+    expect(qty.selectionEnd).toBe(qty.value.length);
+    await u.keyboard('4*24++6*12');
+    expect(await screen.findByText('= 168')).toBeInTheDocument();
+    await u.keyboard('{Enter}');
+    await waitFor(() => expect(scans(srv)).toHaveLength(1));
+    expect(events(scans(srv)[0]!)[0]).toMatchObject({ kind: 'count', quantity: '168' });
+  });
+
+  it('an invalid formula is flagged, never sent, and keeps the typed text', async () => {
+    const { srv, u } = await setup(true);
+    const qty = screen.getByLabelText('الكمية');
+    await waitFor(() => expect(qty).toHaveFocus());
+    await u.keyboard('4*{Enter}');
+    expect(await screen.findByText('معادلة غير صالحة')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('الكمية يجب أن تكون رقماً موجباً');
+    expect(scans(srv)).toHaveLength(0);
+    expect(qty).toHaveValue('4*');
+  });
+
+  it('a plain number shows no formula hint', async () => {
+    const { u } = await setup(true);
+    await waitFor(() => expect(screen.getByLabelText('الكمية')).toHaveFocus());
+    await u.keyboard('12');
+    expect(screen.queryByText(/^=/)).not.toBeInTheDocument();
+    expect(screen.queryByText('معادلة غير صالحة')).not.toBeInTheDocument();
+  });
+
+  it('editing a saved reading also accepts a formula', async () => {
+    const { srv, u } = await setup(false);
+    await screen.findByText('سُجّل');
+    srv.calls.length = 0;
+    await u.click(screen.getByRole('button', { name: 'تعديل الكمية' }));
+    const f = screen.getByLabelText('الكمية الجديدة');
+    await u.clear(f);
+    await u.type(f, '3*5');
+    await u.click(screen.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(scans(srv)).toHaveLength(1));
+    expect(events(scans(srv)[0]!)[1]).toMatchObject({ kind: 'count', quantity: '15' });
+  });
+});
