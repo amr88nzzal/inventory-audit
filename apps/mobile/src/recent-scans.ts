@@ -18,6 +18,8 @@ export interface RecentScan {
   quantity: string;
   // موقع العدّة إن وُجد، ليبقى عند استبدالها بتعديل الكمية. The count's location, so it survives a quantity-edit replacement.
   locationId?: string;
+  // ملاحظة السطر إن وُجدت، لتبقى عند تعديل الكمية. The line note if any, so it survives a quantity edit.
+  note?: string;
 }
 
 // الأحدث أولاً وبحد أقصى. Newest first, capped.
@@ -79,6 +81,7 @@ export const replaceSentCount = async (
     now: Date;
     voidId: string;
     locationId?: string;
+    note?: string;
   },
 ): Promise<string | null> => {
   const at = input.now.toISOString();
@@ -93,6 +96,7 @@ export const replaceSentCount = async (
           quantity: input.quantity,
           scannedAt: at,
           ...(input.locationId ? { locationId: input.locationId } : {}),
+          ...(input.note ? { note: input.note } : {}),
         },
       ],
     });

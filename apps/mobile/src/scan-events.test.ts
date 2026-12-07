@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
-import { buildScanOp, parseQuantity, sendScanOp } from './scan-events';
+import { buildScanOp, NOTE_MAX, parseNote, parseQuantity, sendScanOp } from './scan-events';
 
 const op = buildScanOp({
   id: '00000000-0000-4000-8000-000000000001',
@@ -56,5 +56,42 @@ describe('sendScanOp', () => {
   it('fails when the server omits the event result', async () => {
     const empty = { post: async <T>(): Promise<T> => [] as T };
     await expect(sendScanOp(empty, queued)).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+  });
+});
+
+describe('parseNote', () => {
+  it('blank means no note, otherwise trims', () => {
+    expect(parseNote('')).toBeUndefined();
+    expect(parseNote('   ')).toBeUndefined();
+    expect(parseNote('  علبة مفتوحة ')).toBe('علبة مفتوحة');
+  });
+  it('allows exactly the max length and rejects one more', () => {
+    expect(parseNote('x'.repeat(NOTE_MAX))).toBe('x'.repeat(NOTE_MAX));
+    expect(parseNote('x'.repeat(NOTE_MAX + 1))).toBeNull();
+  });
+});
+
+describe('note on the scan op', () => {
+  it('is carried into the payload and the sent event, and omitted when absent', async () => {
+    const withNote = buildScanOp({
+      id: '00000000-0000-4000-8000-000000000002',
+      taskId: 'T',
+      barcode: '123',
+      quantity: '2',
+      now: 0,
+      note: 'تالف جزئياً',
+    });
+    expect(withNote.payload.note).toBe('تالف جزئياً');
+    expect('note' in op.payload).toBe(false);
+    const post = vi.fn().mockResolvedValue([{ id: withNote.id, status: 'created' }]);
+    await sendScanOp({ post }, { ...queued, ...withNote });
+    expect(
+      (post.mock.calls[0]![1] as { events: Record<string, unknown>[] }).events[0]!['note'],
+    ).toBe('تالف جزئياً');
+    const post2 = vi.fn().mockResolvedValue([{ id: op.id, status: 'created' }]);
+    await sendScanOp({ post: post2 }, queued);
+    expect(
+      'note' in (post2.mock.calls[0]![1] as { events: Record<string, unknown>[] }).events[0]!,
+    ).toBe(false);
   });
 });

@@ -13,6 +13,8 @@ export interface ScanPayload {
   scannedAt: string;
   locationId?: string;
   unitId?: string;
+  // ملاحظة اختيارية على السطر. An optional note on the line.
+  note?: string;
 }
 export const SCAN_KIND = 'scan';
 
@@ -24,6 +26,7 @@ export const buildScanOp = (input: {
   now: number;
   locationId?: string;
   unitId?: string;
+  note?: string;
 }): { id: string; kind: string; payload: ScanPayload } => ({
   id: input.id,
   kind: SCAN_KIND,
@@ -34,6 +37,7 @@ export const buildScanOp = (input: {
     scannedAt: new Date(input.now).toISOString(),
     ...(input.locationId ? { locationId: input.locationId } : {}),
     ...(input.unitId ? { unitId: input.unitId } : {}),
+    ...(input.note ? { note: input.note } : {}),
   },
 });
 
@@ -46,6 +50,15 @@ export const parseQuantity = (text: string): string | null => {
     .replace(/[٫,،]/g, '.');
   if (!/^\d{1,12}(\.\d{1,3})?$/.test(t)) return null;
   return Number(t) > 0 ? t : null;
+};
+
+// ملاحظة السطر: فراغ = بلا ملاحظة، وإلا 1–200 محرفاً؛ null إن زادت عن الحد.
+// Line note: blank = no note, else 1–200 chars; null when over the limit.
+export const NOTE_MAX = 200;
+export const parseNote = (text: string): string | null | undefined => {
+  const t = text.trim();
+  if (!t) return undefined;
+  return t.length > NOTE_MAX ? null : t;
 };
 
 interface ScanResultRow {
@@ -72,6 +85,7 @@ export const sendScanOp = async (api: ScanTransport, op: QueuedOp): Promise<void
         scannedAt: p.scannedAt,
         ...(p.locationId ? { locationId: p.locationId } : {}),
         ...(p.unitId ? { unitId: p.unitId } : {}),
+        ...(p.note ? { note: p.note } : {}),
       },
     ],
   });

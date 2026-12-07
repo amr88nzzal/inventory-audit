@@ -55,7 +55,9 @@ import { loadLocations, loadSavedLocation, locationLabel, saveLocation } from '.
 import type { Loc } from './src/locations';
 import { colors, toneColor } from './src/theme';
 import { Btn, Card, Field, Notice, Screen } from './src/ui';
-import { buildScanOp, parseQuantity, sendScanOp } from './src/scan-events';
+import { buildScanOp, NOTE_MAX, parseNote, parseQuantity, sendScanOp } from './src/scan-events';
+import { linkBarcodeToItem, searchItems } from './src/item-search';
+import type { ItemHit } from './src/item-search';
 import { describeQueue } from './src/queue-view';
 import { buildVoidEvent, describeMyCounts, loadMyCounts, voidMyCount } from './src/my-counts';
 import type { MyCount } from './src/my-counts';
@@ -186,6 +188,13 @@ export const App = () => {
   const [task, setTask] = useState<TaskLite | null>(null);
   const [progress, setProgress] = useState<Map<string, Progress>>(new Map());
   const [qty, setQty] = useState('1');
+  // ملاحظة اختيارية تُلحق بالمسحة التالية ثم تُفرَّغ. An optional note attached to the next scan, then cleared.
+  const [noteText, setNoteText] = useState('');
+  // البحث عن صنف: 'add' يضيف عدّة له، و'link' يربط الباركود المجهول به. Item search: 'add' counts it, 'link' links the unknown barcode to it.
+  const [searching, setSearching] = useState<'add' | 'link' | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [hits, setHits] = useState<ItemHit[]>([]);
+  const [searchBusy, setSearchBusy] = useState(false);
   // الكاميرا قابلة للإخفاء، وماسح الجهاز الخارجي يكتب في حقل الباركود بلا لوحة مفاتيح. The camera can be hidden, and an external device scanner types into the barcode field with no soft keyboard.
   const [cameraOn, setCameraOn] = useState(true);
   const [deviceScanner, setDeviceScanner] = useState(false);
@@ -341,6 +350,7 @@ export const App = () => {
         voidId: newId(),
         now: new Date(),
         ...(entry.locationId ? { locationId: entry.locationId } : {}),
+        ...(entry.note ? { note: entry.note } : {}),
       });
       if (err) {
         setMessage(err);
@@ -368,6 +378,16 @@ export const App = () => {
     }
     // الحفظ في الطابور أولاً وفي كل حال؛ البحث الفوري للتغذية الراجعة فقط.
     // Queue first, always; the instant lookup is feedback only.
+    const note = parseNote(noteText);
+    if (note === null) {
+      feedback('warning');
+      setOutcome({
+        tone: 'warning',
+        title: 'الملاحظة طويلة',
+        detail: `الحد الأقصى ${NOTE_MAX} محرفاً`,
+      });
+      return;
+    }
     const scanId = newId();
     setQueue(
       await addToQueue(
@@ -379,11 +399,13 @@ export const App = () => {
           quantity,
           now: Date.now(),
           ...(locationId ? { locationId } : {}),
+          ...(note ? { note } : {}),
         }),
         Date.now(),
       ),
     );
     setQty('1');
+    setNoteText('');
     setScanned((n) => n + 1);
     setRecent((l) =>
       pushRecent(l, {
@@ -392,6 +414,7 @@ export const App = () => {
         name: null,
         quantity,
         ...(locationId ? { locationId } : {}),
+        ...(note ? { note } : {}),
       }),
     );
     setOutcome({ tone: 'idle', title: 'جارٍ التسجيل…', detail: barcode });
@@ -616,6 +639,43 @@ export const App = () => {
     dmgEventId.current = newId();
     dmgUploaded.current.clear();
   };
+  const runSearch = async (): Promise<void> => {
+    if (!task) return;
+    setSearchBusy(true);
+    try {
+      setHits(await searchItems(api, task.id, searchText));
+      setMessage('');
+    } catch {
+      setMessage('تعذّر البحث، تحقق من الاتصال');
+    } finally {
+      setSearchBusy(false);
+    }
+  };
+  const closeSearch = (): void => {
+    setSearching(null);
+    setSearchText('');
+    setHits([]);
+    setMessage('');
+  };
+  // اختيار صنف: الإضافة تعدّ باركوده الأساسي، والربط يضيف الباركود المجهول بديلاً له والمسحة المجهولة تُحتسب عند الإرسال. Picking: add counts its main barcode; link adds the unknown barcode as an alias and the unknown scan counts on send.
+  const pickHit = async (hit: ItemHit): Promise<void> => {
+    if (searching === 'link' && lastUnknown) {
+      const err = await linkBarcodeToItem(api, hit.id, lastUnknown);
+      if (err) {
+        feedback('warning');
+        setMessage(err);
+        return;
+      }
+      // المسحة المجهولة ما زالت في الطابور فتُقبل عند الإرسال؛ إعادة عدّها هنا تُكرّر الكمية.
+      // The unknown scan is still in the queue and is accepted on send; counting it again here would double the quantity.
+      setLastUnknown(null);
+      closeSearch();
+      setMessage(`رُبط ${hit.name}، ستُحتسب المسحة عند الإرسال`);
+      return;
+    }
+    closeSearch();
+    await onScan(hit.barcode, true);
+  };
   const sendUnknown = async (): Promise<void> => {
     if (!lastUnknown || sending) return;
     setSending(true);
@@ -650,6 +710,42 @@ export const App = () => {
     setPhotos({ product: null, barcode: null });
     uploaded.current.clear();
   };
+
+  if (searching)
+    return (
+      <Screen
+        title={searching === 'link' ? 'ربط الباركود بصنف موجود' : 'إضافة صنف بالبحث'}
+        subtitle={
+          searching === 'link' && lastUnknown
+            ? `الباركود: ${lastUnknown}`
+            : 'بالاسم أو الرمز أو جزء من الباركود'
+        }
+      >
+        <Field label="ابحث (حرفان على الأقل)" value={searchText} onChangeText={setSearchText} />
+        <Btn
+          title={searchBusy ? 'جارٍ البحث…' : 'بحث'}
+          variant="primary"
+          disabled={searchBusy}
+          onPress={() => {
+            runSearch().catch((e: Error) => setMessage(e.message));
+          }}
+        />
+        {hits.map((h) => (
+          <Btn
+            key={h.id}
+            title={`${h.name} · ${h.barcode}`}
+            onPress={() => {
+              pickHit(h).catch((e: Error) => setMessage(e.message));
+            }}
+          />
+        ))}
+        {hits.length === 0 && searchText.trim().length >= 2 && !searchBusy && (
+          <Text style={styles.status}>اضغط بحث لعرض النتائج</Text>
+        )}
+        <Notice tone="error" text={message} />
+        <Btn title="رجوع" variant="ghost" onPress={closeSearch} />
+      </Screen>
+    );
 
   if (damaging)
     return (
@@ -1157,6 +1253,23 @@ export const App = () => {
           />
           <Btn title="+" onPress={() => setQty((q) => stepQty(q, 1))} />
         </View>
+        <TextInput
+          style={styles.manualInput}
+          value={noteText}
+          onChangeText={setNoteText}
+          placeholder="ملاحظة على المسحة التالية (اختياري)"
+          accessibilityLabel="ملاحظة"
+          maxLength={NOTE_MAX + 20}
+        />
+        <Btn
+          title="إضافة صنف بالبحث"
+          variant="secondary"
+          disabled={!task}
+          onPress={() => {
+            setMessage('');
+            setSearching('add');
+          }}
+        />
         <Btn
           title="تراجع عن آخر مسح"
           variant="secondary"
@@ -1213,6 +1326,15 @@ export const App = () => {
               );
             })}
           </View>
+        )}
+        {lastUnknown && outcome.tone === 'error' && (
+          <Btn
+            title={`اربط ${lastUnknown} بصنف موجود`}
+            onPress={() => {
+              setMessage('');
+              setSearching('link');
+            }}
+          />
         )}
         {lastUnknown && outcome.tone === 'error' && (
           <Btn
