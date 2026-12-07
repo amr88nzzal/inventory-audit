@@ -518,6 +518,7 @@
     "delete": "حذف",
     "confirmDelete": "تأكيد الحذف",
     "resultDeleted": "حُذف الإدخال",
+    "undoLast": "تراجع عن آخر مسح",
     "errDelete": "تعذّر حذف الإدخال، حاول مرة أخرى.",
     "shortcuts": "اختصارات: Esc مسح الإدخال · F2 الكمية · Ctrl+Z حذف آخر إدخال",
     "manualSearch": "بحث يدوي عن صنف",

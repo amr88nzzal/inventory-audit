@@ -434,6 +434,22 @@ describe('count station: delete, shortcuts, sound', () => {
     expect(screen.getByLabelText('الكمية')).toHaveFocus();
   });
 
+  it('the undo-last button is disabled when empty and voids the newest entry', async () => {
+    const server = saved();
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    const btn = await screen.findByRole('button', { name: 'تراجع عن آخر مسح' });
+    expect(btn).toBeDisabled();
+    await u.type(await screen.findByLabelText('الباركود'), '629{Enter}');
+    await screen.findByText('سُجّل');
+    expect(btn).toBeEnabled();
+    await u.click(btn);
+    await waitFor(() => expect(scans(server)).toHaveLength(2));
+    expect(events(scans(server)[1]!)[0]).toMatchObject({ kind: 'void', voidsId: 'e1' });
+    await waitFor(() => expect(screen.queryByText('سُجّل')).not.toBeInTheDocument());
+    expect(btn).toBeDisabled();
+  });
+
   it('Ctrl+Z while a barcode is being typed does not delete anything', async () => {
     const server = saved();
     await renderApp('/tasks/t1/count');
