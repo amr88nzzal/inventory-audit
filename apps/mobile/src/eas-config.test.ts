@@ -1,9 +1,11 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- ملف JSON بنية حرة في اختبار حراسة. Free-shaped JSON in a guard test. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 // حراسة إعداد البناء: «preview» يعطي APK يُثبَّت مباشرة، و«production» حزمة للمتجر، ومعرّف الحزمة ثابت.
 // Build config guard: "preview" yields an installable APK, "production" a store bundle, and the package id stays fixed.
-const read = (f: string) => JSON.parse(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
+const read = (f: string): any =>
+  JSON.parse(readFileSync(new URL(`../${f}`, import.meta.url).pathname, 'utf8'));
 
 describe('EAS build config', () => {
   const eas = read('eas.json');
