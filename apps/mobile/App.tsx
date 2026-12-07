@@ -6,6 +6,7 @@ import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentRef } from 'react';
 import {
   I18nManager,
   SafeAreaView,
@@ -30,10 +31,12 @@ import { IDLE_OUTCOME, outcomeFor, stepQty } from './src/scan-result';
 import type { ScanOutcome } from './src/scan-result';
 import {
   editQueuedQuantity,
+  manualBarcode,
   pushRecent,
   replaceRecent,
   replaceSentCount,
   setRecentName,
+  undoLastScan,
   validEdit,
 } from './src/recent-scans';
 import type { RecentScan } from './src/recent-scans';
@@ -97,6 +100,8 @@ interface TaskLite {
   title: string;
 }
 const TASK_KEY = 'inventory.task.current';
+const CAMERA_KEY = 'inventory.scan.camera';
+const DEVICE_SCANNER_KEY = 'inventory.scan.deviceScanner';
 
 export const App = () => {
   const api = useMemo(
@@ -128,6 +133,11 @@ export const App = () => {
   const [tasks, setTasks] = useState<TaskLite[]>([]);
   const [task, setTask] = useState<TaskLite | null>(null);
   const [qty, setQty] = useState('1');
+  // الكاميرا قابلة للإخفاء، وماسح الجهاز الخارجي يكتب في حقل الباركود بلا لوحة مفاتيح. The camera can be hidden, and an external device scanner types into the barcode field with no soft keyboard.
+  const [cameraOn, setCameraOn] = useState(true);
+  const [deviceScanner, setDeviceScanner] = useState(false);
+  const [manual, setManual] = useState('');
+  const manualRef = useRef<ComponentRef<typeof TextInput>>(null);
   // الأصناف المطلوب إعادة عدّها من هذا المستخدم. Items this user was asked to recount.
   const [recounts, setRecounts] = useState<MyRecount[]>([]);
   // كلمة مرور مؤقتة: شاشة تغيير إجبارية قبل أي عمل. Temporary password: a forced change screen before any work.
@@ -155,6 +165,8 @@ export const App = () => {
     void api.isSignedIn().then(setSignedIn);
     void loadQueue(AsyncStorage).then(setQueue);
     // آخر مهمة مختارة تبقى متاحة دون اتصال. The last chosen task stays available offline.
+    void AsyncStorage.getItem(CAMERA_KEY).then((v) => setCameraOn(v !== 'off'));
+    void AsyncStorage.getItem(DEVICE_SCANNER_KEY).then((v) => setDeviceScanner(v === 'on'));
     void AsyncStorage.getItem(TASK_KEY).then((raw) => {
       if (raw) setTask(JSON.parse(raw) as TaskLite);
     });
@@ -267,8 +279,9 @@ export const App = () => {
     setMessage('عُدّلت الكمية');
   };
 
-  const onScan = async (barcode: string): Promise<void> => {
-    if (!gate.current(barcode, Date.now())) return;
+  // المسح اليدوي أو بماسح الجهاز مقصود دائماً فلا يمرّ بمرشّح الكاميرا (يحتاج قراءتين ويقفل المكرر). Manual or device-scanner input is always intentional, so it skips the camera filter (two reads, repeat lock).
+  const onScan = async (barcode: string, intentional = false): Promise<void> => {
+    if (!intentional && !gate.current(barcode, Date.now())) return;
     if (!task) {
       feedback('warning');
       setOutcome({ tone: 'warning', title: 'اختر مهمة أولاً', detail: '' });
@@ -316,6 +329,50 @@ export const App = () => {
     if (fb.kind === 'unknown') setLastUnknown(barcode);
     if (fb.kind === 'found') setRecent((l) => setRecentName(l, scanId, fb.name));
     setOutcome(outcomeFor(fb, barcode, findRecount(recounts, barcode)?.round));
+  };
+
+  const submitManual = async (): Promise<void> => {
+    const code = manualBarcode(manual);
+    if (!code) {
+      feedback('warning');
+      setMessage('باركود غير صالح: بلا مسافات وحتى 64 محرفاً');
+      return;
+    }
+    setMessage('');
+    setManual('');
+    await onScan(code, true);
+    // ماسح الجهاز يبقى جاهزاً للقراءة التالية. The device scanner stays ready for the next read.
+    if (deviceScanner) manualRef.current?.focus();
+  };
+  const toggleCamera = (): void => {
+    setCameraOn((on) => {
+      void AsyncStorage.setItem(CAMERA_KEY, on ? 'off' : 'on');
+      return !on;
+    });
+  };
+  const toggleDeviceScanner = (): void => {
+    setDeviceScanner((on) => {
+      void AsyncStorage.setItem(DEVICE_SCANNER_KEY, on ? 'off' : 'on');
+      return !on;
+    });
+  };
+  const undoLast = async (): Promise<void> => {
+    const last = recent[0];
+    if (!task || !last) return;
+    const r = await undoLastScan(
+      { storage: AsyncStorage, api, taskId: task.id, newId, now: () => new Date() },
+      last,
+    );
+    if (!r.ok) {
+      feedback('warning');
+      setMessage(r.error);
+      return;
+    }
+    setQueue(await loadQueue(AsyncStorage));
+    setRecent((l) => l.filter((x) => x.id !== last.id));
+    setScanned((n) => Math.max(0, n - 1));
+    setOutcome(IDLE_OUTCOME);
+    setMessage(r.how === 'removed' ? 'أُلغي آخر مسح' : 'أُبطل آخر مسح');
   };
 
   if (signedIn === null) return <Text style={styles.center}>…</Text>;
@@ -583,13 +640,17 @@ export const App = () => {
     return (
       <Screen title="اختر مهمة الجرد" subtitle="المهام الجارية المسندة إليك">
         {tasks.map((t) => (
-          <Btn
-            key={t.id}
-            title={`#${t.taskNo} ${t.title}`}
-            onPress={() => {
-              void chooseTask(t);
-            }}
-          />
+          <Card key={t.id}>
+            <Text style={styles.taskCardNo}>{`#${t.taskNo}`}</Text>
+            <Text style={styles.taskCardTitle}>{t.title}</Text>
+            <Btn
+              title="ابدأ الجرد"
+              variant="primary"
+              onPress={() => {
+                void chooseTask(t);
+              }}
+            />
+          </Card>
         ))}
         <Btn
           title="تحديث"
@@ -632,7 +693,10 @@ export const App = () => {
         <Text style={styles.taskTitle} numberOfLines={1}>
           #{task.taskNo} {task.title}
         </Text>
-        <Text style={styles.stat}>{`ممسوح: ${scanned} · بانتظار الإرسال: ${queue.length}`}</Text>
+        <View style={styles.pills}>
+          <Text style={styles.pill}>{`ممسوح: ${scanned}`}</Text>
+          <Text style={styles.pill}>{`بانتظار الإرسال: ${queue.length}`}</Text>
+        </View>
       </View>
       {locations.length > 0 && (
         <Pressable
@@ -652,25 +716,69 @@ export const App = () => {
         </Pressable>
       )}
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <View style={styles.cameraBox}>
-          {permission?.granted ? (
-            <CameraView
-              style={styles.camera}
-              barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'code128', 'qr'] }}
-              onBarcodeScanned={(r) => {
-                onScan(r.data).catch((e: Error) => setMessage(`خطأ: ${e.message}`));
-              }}
-            />
-          ) : (
-            <View style={styles.cameraOff}>
-              <Btn
-                title="السماح بالكاميرا"
-                variant="primary"
-                onPress={() => void requestPermission()}
+        <View style={styles.row2}>
+          <Btn
+            flex
+            title={cameraOn ? 'إخفاء الكاميرا' : 'إظهار الكاميرا'}
+            variant={cameraOn ? 'secondary' : 'primary'}
+            onPress={toggleCamera}
+          />
+          <Btn
+            flex
+            title={deviceScanner ? 'ماسح الجهاز: مفعّل' : 'ماسح الجهاز'}
+            variant={deviceScanner ? 'primary' : 'secondary'}
+            onPress={toggleDeviceScanner}
+          />
+        </View>
+        {cameraOn && (
+          <View style={styles.cameraBox}>
+            {permission?.granted ? (
+              <CameraView
+                style={styles.camera}
+                barcodeScannerSettings={{
+                  barcodeTypes: ['ean13', 'ean8', 'upc_a', 'code128', 'qr'],
+                }}
+                onBarcodeScanned={(r) => {
+                  onScan(r.data).catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+                }}
               />
-            </View>
-          )}
-          <View pointerEvents="none" style={styles.frame} />
+            ) : (
+              <View style={styles.cameraOff}>
+                <Btn
+                  title="السماح بالكاميرا"
+                  variant="primary"
+                  onPress={() => void requestPermission()}
+                />
+              </View>
+            )}
+            <View pointerEvents="none" style={styles.frame} />
+          </View>
+        )}
+        <View style={styles.manualRow}>
+          <TextInput
+            ref={manualRef}
+            style={styles.manualInput}
+            value={manual}
+            onChangeText={setManual}
+            onSubmitEditing={() => {
+              submitManual().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+            }}
+            placeholder={deviceScanner ? 'جاهز للمسح (ماسح الجهاز)' : 'اكتب الباركود ثم اضغط إدخال'}
+            accessibilityLabel="الباركود"
+            autoCapitalize="none"
+            autoCorrect={false}
+            blurOnSubmit={false}
+            returnKeyType="done"
+            autoFocus={deviceScanner}
+            showSoftInputOnFocus={!deviceScanner}
+          />
+          <Btn
+            title="إدخال"
+            variant="primary"
+            onPress={() => {
+              submitManual().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+            }}
+          />
         </View>
         <View
           style={[styles.outcome, { backgroundColor: toneColor[outcome.tone] }]}
@@ -693,6 +801,14 @@ export const App = () => {
           />
           <Btn title="+" onPress={() => setQty((q) => stepQty(q, 1))} />
         </View>
+        <Btn
+          title="تراجع عن آخر مسح"
+          variant="secondary"
+          disabled={recent.length === 0}
+          onPress={() => {
+            undoLast().catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+          }}
+        />
         {recent.length > 0 && (
           <View style={styles.recents}>
             <Text style={styles.recountsTitle}>{`آخر ما جُرد (${recent.length})`}</Text>
@@ -827,9 +943,34 @@ const styles = StyleSheet.create({
   photo: { height: 220 },
   row: { paddingVertical: 6, gap: 4 },
   screen: { flex: 1, padding: 12, gap: 10, backgroundColor: colors.page },
-  header: { gap: 2 },
-  taskTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
-  stat: { fontSize: 14, color: colors.muted },
+  header: { gap: 8, backgroundColor: colors.primary, borderRadius: 16, padding: 12 },
+  taskTitle: { fontSize: 18, fontWeight: '700', color: '#ffffff' },
+  pills: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  pill: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#ffffff',
+    backgroundColor: colors.primaryDark,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    overflow: 'hidden',
+  },
+  taskCardNo: { fontSize: 14, fontWeight: '700', color: colors.primary },
+  taskCardTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
+  manualRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  manualInput: {
+    flex: 1,
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    color: colors.text,
+    textAlign: 'left',
+  },
   cameraBox: { height: 260, borderRadius: 16, overflow: 'hidden', backgroundColor: '#000' },
   cameraOff: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
   frame: {

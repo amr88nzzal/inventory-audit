@@ -4,7 +4,7 @@ import { parseQuantity } from './scan-events';
 import type { ScanPayload } from './scan-events';
 import { loadQueue, saveQueue } from './sync';
 import type { QueueStorage } from './sync';
-import { voidErrorMessage } from './my-counts';
+import { buildVoidEvent, voidErrorMessage, voidMyCount } from './my-counts';
 
 // آخر المواد الممسوحة في الجلسة للتأكد منها وتعديل كميتها. القائمة في الذاكرة فقط؛ السجل الدائم هو «عدّاتي».
 // The latest scans of the session, for double-checking and fixing a quantity. The list is in memory only; the permanent record is "My counts".
@@ -111,4 +111,46 @@ export const replaceSentCount = async (
 export const validEdit = (text: string, current: string): string | null => {
   const q = parseQuantity(text);
   return q !== null && Number(q) !== Number(current) ? q : null;
+};
+
+// يحذف عدّاً ما زال في الطابور (لم يصل الخادم): لا أثر له في السجل فلا حاجة لإبطال. يعيد false إن لم يعد فيه.
+// Removes a count still in the queue (never reached the server): it left no trace in the log, so no void is needed. Returns false when it is no longer queued.
+export const removeQueuedScan = async (storage: QueueStorage, id: string): Promise<boolean> => {
+  const queue = await loadQueue(storage);
+  if (!queue.some((q) => q.id === id)) return false;
+  await saveQueue(
+    storage,
+    queue.filter((q) => q.id !== id),
+  );
+  return true;
+};
+
+export type UndoResult = { ok: true; how: 'removed' | 'voided' } | { ok: false; error: string };
+
+// «تراجع عن آخر مسح»: غير المرسل يُحذف محلياً، والمرسل يُبطَل بحدث إبطال جديد (السجل للإضافة فقط).
+// "Undo last scan": an unsent one is dropped locally, a sent one is voided with a new void event (the log is append-only).
+export const undoLastScan = async (
+  deps: {
+    storage: QueueStorage;
+    api: Pick<ApiClient, 'post'>;
+    taskId: string;
+    newId: () => string;
+    now: () => Date;
+  },
+  last: Pick<RecentScan, 'id'>,
+): Promise<UndoResult> => {
+  if (await removeQueuedScan(deps.storage, last.id)) return { ok: true, how: 'removed' };
+  const error = await voidMyCount(
+    deps.api,
+    deps.taskId,
+    buildVoidEvent(last.id, deps.newId, deps.now),
+  );
+  return error === null ? { ok: true, how: 'voided' } : { ok: false, error };
+};
+
+// الباركود المكتوب يدوياً أو من ماسح الجهاز: أرقام عربية ← لاتينية، بلا مسافات أو محارف تحكم، حتى 64 (مثل مخطط الخادم).
+// A barcode typed by hand or sent by a device scanner: Arabic digits to Latin, no spaces or control characters, up to 64 (like the server schema).
+export const manualBarcode = (text: string): string | null => {
+  const t = text.trim().replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  return /^[^\s\p{Cc}]{1,64}$/u.test(t) ? t : null;
 };
