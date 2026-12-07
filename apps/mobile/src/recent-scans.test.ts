@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
 import {
   editQueuedQuantity,
+  manualBarcode,
+  removeQueuedScan,
+  undoLastScan,
   pushRecent,
   RECENT_MAX,
   replaceRecent,
@@ -147,5 +150,80 @@ describe('replaceSentCount', () => {
     expect(await replaceSentCount({ post: down }, input)).toBe('لا اتصال بالخادم، حاول مرة أخرى');
     const missing = vi.fn().mockResolvedValue([{ id: 'v', status: 'created' }]);
     expect(await replaceSentCount({ post: missing }, input)).toBe('تعذّر الإبطال');
+  });
+});
+
+describe('undo the last scan', () => {
+  const op = (id: string) => ({ id, kind: 'scan', payload: { barcode: 'b', quantity: '1' } });
+  const deps = (storage: QueueStorage, post = vi.fn()) => ({
+    storage,
+    api: { post },
+    taskId: 't1',
+    newId: () => 'void-1',
+    now: () => new Date('2026-12-07T10:00:00Z'),
+  });
+
+  it('drops an unsent count from the queue without calling the server', async () => {
+    const storage = memory();
+    await addToQueue(storage, op('a'), 1);
+    await addToQueue(storage, op('b'), 2);
+    const post = vi.fn();
+    expect(await undoLastScan(deps(storage, post), { id: 'b' })).toEqual({
+      ok: true,
+      how: 'removed',
+    });
+    expect((await loadQueue(storage)).map((q) => q.id)).toEqual(['a']);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('voids a sent count with a new void event that points at it', async () => {
+    const post = vi.fn(async () => [{ id: 'void-1', status: 'created' }]);
+    expect(await undoLastScan(deps(memory(), post), { id: 'sent-1' })).toEqual({
+      ok: true,
+      how: 'voided',
+    });
+    expect(post).toHaveBeenCalledWith('/tasks/t1/scans', {
+      events: [
+        { id: 'void-1', kind: 'void', voidsId: 'sent-1', scannedAt: '2026-12-07T10:00:00.000Z' },
+      ],
+    });
+  });
+
+  it('reports the server refusal and an offline failure as a message, never throws', async () => {
+    const refused = vi.fn(async () => [
+      { id: 'void-1', status: 'rejected', code: 'ALREADY_VOIDED' },
+    ]);
+    expect(await undoLastScan(deps(memory(), refused), { id: 'x' })).toEqual({
+      ok: false,
+      error: 'العدّة مُبطَلة سابقاً',
+    });
+    const offline = vi.fn(async () => {
+      throw new ApiError(0, 'NETWORK', 'x');
+    });
+    expect(await undoLastScan(deps(memory(), offline), { id: 'x' })).toEqual({
+      ok: false,
+      error: 'لا اتصال بالخادم، حاول مرة أخرى',
+    });
+  });
+
+  it('removeQueuedScan leaves other ops alone and returns false when absent', async () => {
+    const storage = memory();
+    await addToQueue(storage, op('a'), 1);
+    expect(await removeQueuedScan(storage, 'zzz')).toBe(false);
+    expect(await loadQueue(storage)).toHaveLength(1);
+  });
+});
+
+describe('manualBarcode', () => {
+  it('trims and keeps a normal barcode', () => {
+    expect(manualBarcode(' 6281000000028\n')).toBe('6281000000028');
+  });
+  it('turns Arabic digits into Latin ones', () => {
+    expect(manualBarcode('٦٢٨١٠٠٠')).toBe('6281000');
+  });
+  it('rejects empty, inner spaces, control characters and over 64 characters', () => {
+    for (const bad of ['', '   ', '12 34', 'ab\u0007c', 'x'.repeat(65)])
+      expect(manualBarcode(bad), bad).toBeNull();
+    expect(manualBarcode('x'.repeat(64))).toBe('x'.repeat(64));
   });
 });
