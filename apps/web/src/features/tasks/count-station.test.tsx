@@ -126,6 +126,31 @@ describe('count station: item card, units, modes', () => {
     expect(await screen.findByText('عددتَ منه: 13 حبة')).toBeInTheDocument();
   });
 
+  it('confirm mode: a GS1 scan with the ]C1 prefix finds the item card', async () => {
+    const server = session({
+      'GET /tasks/t1/lookup/629': () => ok(info()),
+      'POST /tasks/t1/scans': () => ok([created()]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByText('بتأكيد الكمية'));
+    await u.type(screen.getByLabelText('الباركود'), ']C1629{Enter}');
+    expect(await screen.findByRole('group', { name: 'بطاقة الصنف' })).toHaveTextContent('حليب');
+    expect(screen.queryByText(/لا اتصال لعرض بطاقة الصنف/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('الباركود')).toHaveValue('629');
+    expect(scans(server)).toHaveLength(0);
+  });
+
+  it('confirm mode: a server error on lookup is not reported as offline', async () => {
+    session({ 'GET /tasks/t1/lookup/629': () => fail(500, 'INTERNAL') });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.click(await screen.findByText('بتأكيد الكمية'));
+    await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
+    expect(await screen.findByText(/ردّ الخادم بخطأ عند جلب بطاقة الصنف/)).toBeInTheDocument();
+    expect(screen.queryByText(/لا اتصال لعرض بطاقة الصنف/)).not.toBeInTheDocument();
+  });
+
   it('confirm mode: scanning the same barcode again asks for the quantity again', async () => {
     const server = session({
       'GET /tasks/t1/lookup/629': () => ok(info()),
@@ -824,6 +849,10 @@ describe('count station: damaged quantity', () => {
   it('uploads the photo first, then saves a damaged event with its id', async () => {
     const { server, u, sw } = await open();
     await u.click(sw);
+    // زر التقاط مباشر بالكاميرا إلى جانب الرفع. A direct camera capture button beside upload.
+    expect(screen.getByRole('button', { name: 'التقاط صورة' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'رفع صورة' })).toBeInTheDocument();
+    expect(document.querySelector('input[type="file"][capture="environment"]')).not.toBeNull();
     await u.upload(await photoInput(), file());
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
     await waitFor(() => expect(scans(server)).toHaveLength(1));
