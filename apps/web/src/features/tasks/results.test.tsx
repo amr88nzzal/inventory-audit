@@ -24,6 +24,11 @@ const TASK = {
   closedAt: null,
   cancelledAt: null,
   balancesCount: 3,
+  exportState: null as null | {
+    status: string;
+    lastExportedAt: string | null;
+    lastExportKind: string | null;
+  },
   balancesUploadedAt: null,
   assignees: [],
   version: 3,
@@ -389,5 +394,44 @@ describe('damaged in the results', () => {
     const tr = screen.getByText('6290001').closest('tr') as HTMLElement;
     expect(tr.children[idx]).toHaveTextContent('3');
     expect(screen.getByText('إجمالي التالف').parentElement).toHaveTextContent('7');
+  });
+});
+
+describe('export badge, shortage chips and PDF report', () => {
+  it('warns when the task changed since export and exports the PDF', async () => {
+    const server = session(
+      SUP,
+      { 'GET /tasks/t1/reports/pdf': () => ({ body: '%PDF-1.4 fake', headers: {} }) },
+      {
+        ...TASK,
+        exportState: {
+          status: 'changed',
+          lastExportedAt: '2026-12-19T10:00:00Z',
+          lastExportKind: 'summary',
+        },
+      },
+    );
+    await renderApp('/tasks/t1/results');
+    expect(await screen.findByText('تغيّرت منذ التصدير')).toBeInTheDocument();
+    expect(screen.getByText(/صدّر من جديد قبل الإرسال للمحاسبة/)).toBeInTheDocument();
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'تقرير PDF' }));
+    await waitFor(() =>
+      expect(server.calls.some((c) => c.key === 'GET /tasks/t1/reports/pdf')).toBe(true),
+    );
+  });
+
+  it('the shortage chip filters the supervisor results', async () => {
+    const server = session(SUP, {
+      'GET /tasks/t1/results?page=1&pageSize=25&filter=short&sort=difference&tolerancePct=0':
+        () => ({ body: { data: [ROWS[1]], meta: meta({ total: 1 }) } }),
+    });
+    await renderApp('/tasks/t1/results');
+    await screen.findByText('6290001');
+    const u = userEvent.setup();
+    await u.click(screen.getByText(/النقص \(1\)/));
+    await waitFor(() =>
+      expect(resultCalls(server).some((k) => k.includes('filter=short'))).toBe(true),
+    );
   });
 });

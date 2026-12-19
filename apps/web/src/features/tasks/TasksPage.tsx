@@ -23,6 +23,7 @@ import { SortableTh } from '../../components/SortableTh';
 import { formatDateTime } from '../../format';
 import type { PageMeta } from '../warehouses/types';
 import { StatusBadge } from './StatusBadge';
+import { ExportBadge } from './ExportBadge';
 import { TaskFormModal } from './TaskFormModal';
 import { TASK_STATUSES } from './types';
 import type { Task, TaskSearch } from './types';
@@ -144,6 +145,7 @@ export const TasksPage = ({
                     <Table.Th>{t('tasks.name')}</Table.Th>
                     <Table.Th>{t('tasks.warehouse')}</Table.Th>
                     <Table.Th>{t('entity.status')}</Table.Th>
+                    <Table.Th>{t('exportBadge.title')}</Table.Th>
                     {th('startsAt', t('tasks.startsAt'))}
                     <Table.Th>{t('tasks.assignees')}</Table.Th>
                   </Table.Tr>
@@ -160,6 +162,9 @@ export const TasksPage = ({
                       <Table.Td>{k.warehouseName}</Table.Td>
                       <Table.Td>
                         <StatusBadge status={k.status} />
+                      </Table.Td>
+                      <Table.Td>
+                        <ExportBadge state={k.exportState} />
                       </Table.Td>
                       <Table.Td>{formatDateTime(k.startsAt, i18n.language)}</Table.Td>
                       <Table.Td>{k.assignees.length}</Table.Td>

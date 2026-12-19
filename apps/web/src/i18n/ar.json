@@ -179,7 +179,10 @@
     "aliasNotFound": "الباركود البديل غير موجود.",
     "unitBarcode": "باركود الوحدة {{n}}",
     "unitBarcodePh": "باركود التعبئة (اختياري)",
-    "unitBarcodeCol": "باركود التعبئة"
+    "unitBarcodeCol": "باركود التعبئة",
+    "includeHidden": "إظهار المخفية من الاستيراد",
+    "importHiddenBadge": "مخفي من الاستيراد",
+    "restoreHidden": "إظهار"
   },
   "labels": {
     "open": "طباعة ملصقات",
@@ -225,7 +228,9 @@
       "skipped": "صفوف متجاوَزة",
       "errorsTotal": "أخطاء",
       "aliasesAdded": "باركودات بديلة ستُضاف",
-      "theoreticalBalances": "أرصدة نظرية في الملف"
+      "theoreticalBalances": "أرصدة نظرية في الملف",
+      "hidden": "ستُخفى لغيابها",
+      "restored": "تعود للظهور"
     },
     "ignoredColumns": "أعمدة غير معروفة تم تجاهلها: {{cols}}",
     "errors": "الأخطاء",
@@ -298,7 +303,10 @@
     "balancesNotStored": "في الملف {{count}} رصيد نظري؛ لا تُخزَّن الأرصدة هنا ولا ترتبط بمهمة من هذه الصفحة. لربطها افتح صفحة أرصدة المهمة واستورد ملف الدورة هناك.",
     "cycleTemplateHint": "قالب ملف الدورة الكامل (الأصناف وأرصدتها ووحدات التعبئة) لاستيراده من صفحة أرصدة المهمة:",
     "cycleTemplateCsv": "قالب الدورة CSV",
-    "cycleTemplateXlsx": "قالب الدورة Excel"
+    "cycleTemplateXlsx": "قالب الدورة Excel",
+    "hideAbsent": "إخفاء الأصناف الغائبة عن هذا الملف",
+    "hideAbsentHint": "يخفي فقط الأصناف التي مصدرها استيراد سابق؛ المضافة يدويًا لا تُخفى أبدًا، والحاضرة تعود للظهور.",
+    "diffTitle": "ملخص فروق الاستيراد"
   },
   "tasks": {
     "title": "مهام الجرد",
@@ -502,7 +510,8 @@
     "exportSummary": "ملخص الفروقات (Excel)",
     "exportReadings": "سجل القراءات (Excel)",
     "exportUncounted": "أصناف لم تُجرد (Excel)",
-    "exportCombined": "التقرير المجمّع (Excel)"
+    "exportCombined": "التقرير المجمّع (Excel)",
+    "exportPdf": "تقرير PDF"
   },
   "close": {
     "open": "إغلاق المهمة",
@@ -669,7 +678,9 @@
       "unsupported": "المتصفح لا يدعم الكاميرا أو الصفحة ليست على HTTPS. استخدم قارئاً خارجياً أو البحث اليدوي.",
       "error": "تعذّر تشغيل الكاميرا. تأكد أنها غير مستعملة في تطبيق آخر أو استخدم البحث اليدوي.",
       "continuous": "مسح متتابع",
-      "continuousHint": "تبقى الكاميرا مفتوحة وتُسجَّل كل قراءة بالكمية الحالية. لا يُكرَّر الرمز نفسه قبل ثانيتين."
+      "continuousHint": "تبقى الكاميرا مفتوحة وتُسجَّل كل قراءة بالكمية الحالية. لا يُكرَّر الرمز نفسه قبل ثانيتين.",
+      "torchOn": "الفلاش",
+      "torchOff": "إطفاء الفلاش"
     },
     "session": "عدّادات الجلسة",
     "sessionEntries": "الإدخالات: {{count}}",
@@ -699,7 +710,27 @@
     "resultQueued": "حُفظت محلياً بانتظار الإرسال — تابع المسح",
     "resultQueuedMemory": "تعذّر الحفظ المحلي؛ القراءة في الذاكرة فقط بانتظار الإرسال",
     "errConfirmOffline": "لا اتصال لعرض بطاقة الصنف؛ أعد المسح عند عودة الاتصال أو بدّل للوضع السريع.",
-    "errLocationOutOfScope": "هذا الموقع خارج نطاق مواقع المهمة."
+    "errLocationOutOfScope": "هذا الموقع خارج نطاق مواقع المهمة.",
+    "errLookupServer": "ردّ الخادم بخطأ عند جلب بطاقة الصنف؛ أعد المحاولة، وإن تكرر أبلغ المشرف. لم يُحفظ شيء.",
+    "damagePhotoCapture": "التقاط صورة",
+    "damagePhotoRetake": "إعادة الالتقاط",
+    "damagePhotoUpload": "رفع صورة",
+    "damagePhotoRemove": "إزالة الصورة",
+    "summaryLines": "الأسطر",
+    "summaryTotal": "مجموع المجرود",
+    "summaryDamaged": "التالف",
+    "filterAll": "الكل",
+    "filterUnknown": "غير معرّف",
+    "filterMatched": "مطابق",
+    "filterDamaged": "تالف",
+    "readyToScan": "جاهز للمسح",
+    "cameraPanel": "كاميرا المسح",
+    "cameraHide": "إخفاء الكاميرا",
+    "vibration": "اهتزاز",
+    "hideDamaged": "إخفاء التالف",
+    "hideCamera": "إخفاء الكاميرا",
+    "lineSheet": "سطر العدّ",
+    "lineSheetDamagedHint": "سطر التالف لا يُعدَّل؛ يُبطل فقط عند الحاجة."
   },
   "pending": {
     "title": "مواد غير معرّفة",
@@ -999,5 +1030,12 @@
     "inactive": "معطَّل",
     "deleteTitle": "حذف السبب",
     "deleteMessage": "سيُحذف السبب «{{name}}» من القائمة؛ تبقى الاعتمادات القديمة التي استعملته كما هي."
+  },
+  "exportBadge": {
+    "title": "التصدير",
+    "never": "لم تُصدَّر",
+    "exported": "آخر تصدير {{when}}",
+    "changed": "تغيّرت منذ التصدير",
+    "changedHint": "تغيّرت المهمة بعد آخر تصدير؛ صدّر من جديد قبل الإرسال للمحاسبة"
   }
 }

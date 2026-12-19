@@ -18,6 +18,11 @@ export interface ImportReport {
   updated: number;
   // صفوف مطابقة تماماً لما هو مخزَّن فلم تُكتب. Rows identical to what is stored, so not written.
   unchanged: number;
+  // أصناف مصدرها الاستيراد غائبة عن هذا الملف ستُخفى (أو أُخفيت) عند تفعيل الخيار؛ المضافة يدوياً لا تُخفى أبداً.
+  // Import-sourced items absent from this file that will be (or were) hidden when the option is on; manual items never hide.
+  hidden: number;
+  // أصناف مخفية حاضرة في الملف ستعود للظهور. Hidden items present in the file that will reappear.
+  restored: number;
   // باركودات بديلة أُضيفت (أو ستُضاف). Alternative barcodes added (or to be added).
   aliasesAdded: number;
   // صفوف أخطاؤها استُبعدت بـ skipInvalid. Rows with errors left out because of skipInvalid.
@@ -55,6 +60,8 @@ interface Existing {
   account_no: string | null;
   base_unit: string;
   tolerance_pct: string | null;
+  source: 'manual' | 'import';
+  import_hidden: boolean;
 }
 
 // الاستيراد يُنشئ الصنف أو يحدّثه بحسب الباركود، فتكراره بالملف نفسه آمن (لا يضاعف شيئاً).
@@ -65,7 +72,7 @@ export const importItems = (
   deps: ItemDeps,
   actor: Actor,
   parsed: ParsedImport,
-  opts: { mode: 'preview' | 'apply'; skipInvalid: boolean },
+  opts: { mode: 'preview' | 'apply'; skipInvalid: boolean; hideAbsent?: boolean },
 ): Promise<ImportReport> =>
   withTenant(
     deps.db,
@@ -81,7 +88,7 @@ export const importItemsInTrx = async (
   trx: Transaction<Database>,
   actor: Actor,
   parsed: ParsedImport,
-  opts: { mode: 'preview' | 'apply'; skipInvalid: boolean },
+  opts: { mode: 'preview' | 'apply'; skipInvalid: boolean; hideAbsent?: boolean },
 ): Promise<{ report: ImportReport; itemIdByBarcode: Map<string, string> }> => {
   const existing = new Map<string, Existing>();
   for (const part of chunks(parsed.rows.map((r) => r.barcode))) {
@@ -98,12 +105,29 @@ export const importItemsInTrx = async (
         'account_no',
         'base_unit',
         'tolerance_pct',
+        'source',
+        'import_hidden',
       ])
       .where('barcode', 'in', part)
       .where('deleted_at', 'is', null)
       .execute();
     for (const f of found) existing.set(f.barcode, f);
   }
+
+  // الغائب عن الملف من أصناف مصدرها الاستيراد فقط؛ اليدوي لا يُخفى أبداً.
+  // Absent from the file among import-sourced items only; manual items never hide.
+  const presentBarcodes = new Set(parsed.rows.map((r) => r.barcode));
+  const absentRows = opts.hideAbsent
+    ? await trx
+        .selectFrom('items')
+        .select(['id', 'barcode'])
+        .where('deleted_at', 'is', null)
+        .where('source', '=', 'import')
+        .where('import_hidden', '=', false)
+        .execute()
+        .then((rows) => rows.filter((r) => !presentBarcodes.has(r.barcode)))
+    : [];
+  const restored = [...existing.values()].filter((e) => e.import_hidden).length;
 
   // باركود صنف جديد يجب ألا يكون بديلاً حيّاً لصنف آخر. A new item's barcode must not be a live alias of another item.
   const aliasTaken = new Set<string>();
@@ -331,6 +355,7 @@ export const importItemsInTrx = async (
       });
     if (
       cur &&
+      !cur.import_hidden &&
       missingAlts.length === 0 &&
       packUnchanged &&
       row.name === cur.name &&
@@ -358,6 +383,8 @@ export const importItemsInTrx = async (
     validRows: toWrite.length + unchanged,
     ...counts,
     unchanged,
+    hidden: absentRows.length,
+    restored,
     skipped: opts.skipInvalid ? allErrors.length : 0,
     errorsTotal: allErrors.length,
     errors: allErrors.slice(0, IMPORT_ERRORS_CAP),
@@ -403,6 +430,9 @@ export const importItemsInTrx = async (
         company_id: actor.companyId,
         ...m,
         search_text: searchTextOf({ ...m }),
+        source: cur ? cur.source : ('import' as const),
+        import_hidden: false,
+        last_imported_at: new Date(),
         created_by: actor.userId,
         updated_by: actor.userId,
         deleted_at: null,
@@ -426,6 +456,8 @@ export const importItemsInTrx = async (
               account_no: eb.ref('excluded.account_no'),
               base_unit: eb.ref('excluded.base_unit'),
               tolerance_pct: eb.ref('excluded.tolerance_pct'),
+              import_hidden: false,
+              last_imported_at: eb.ref('excluded.last_imported_at'),
               version: sql`items.version + 1`,
               updated_at: sql`now()`,
               updated_by: eb.ref('excluded.updated_by'),
@@ -530,6 +562,21 @@ export const importItemsInTrx = async (
       }
     }
   }
+  // الحاضر المطابق يُلمس بوقت الاستيراد ويعود ظاهراً؛ والغائب المستورد يُخفى إن فُعّل الخيار.
+  // Present-but-unchanged rows are stamped and unhidden; absent import-sourced rows hide when opted in.
+  const presentIds = [...existing.values()].map((e) => e.id);
+  for (const part of chunks(presentIds))
+    await trx
+      .updateTable('items')
+      .set({ import_hidden: false, last_imported_at: new Date() })
+      .where('id', 'in', part)
+      .execute();
+  for (const part of chunks(absentRows.map((r) => r.id)))
+    await trx
+      .updateTable('items')
+      .set({ import_hidden: true, updated_at: new Date(), updated_by: actor.userId })
+      .where('id', 'in', part)
+      .execute();
   // معرّفات كل الصفوف الصالحة بعد الكتابة (جديدة ومحدَّثة ومطابقة) لربط الأرصدة بها.
   // Ids of every valid row after writing (created, updated and unchanged) so balances can bind to them.
   const itemIdByBarcode = new Map<string, string>();

@@ -41,6 +41,8 @@ export interface ItemView {
   baseUnit: string;
   tolerancePct: string | null;
   active: boolean;
+  source: 'manual' | 'import';
+  importHidden: boolean;
   version: number;
   units: { id: string; name: string; factor: string; barcode: string | null }[];
   // الوحدة التي طابق باركودها البحث (by-barcode فقط). The unit whose barcode matched (by-barcode only).
@@ -104,6 +106,8 @@ const toViews = async (trx: Trx, rows: ItemRow[]): Promise<ItemView[]> => {
     baseUnit: r.base_unit,
     tolerancePct: dec(r.tolerance_pct),
     active: r.active,
+    source: r.source,
+    importHidden: r.import_hidden,
     version: r.version,
     units: units
       .filter((u) => u.item_id === r.id)
@@ -551,9 +555,11 @@ const filteredItems = (
     category?: string | undefined;
     supplier?: string | undefined;
     active?: string | undefined;
+    includeHidden?: string | undefined;
   },
 ) => {
   let q = trx.selectFrom('items').where('deleted_at', 'is', null);
+  if (f.includeHidden !== 'true') q = q.where('import_hidden', '=', false);
   if (f.active) q = q.where('active', '=', f.active === 'true');
   if (f.category) q = q.where('category', '=', f.category);
   if (f.supplier) q = q.where('supplier', '=', f.supplier);
@@ -668,6 +674,7 @@ export const updateItem = async (
           ...(input.baseUnit !== undefined ? { base_unit: input.baseUnit } : {}),
           ...(input.tolerancePct !== undefined ? { tolerance_pct: input.tolerancePct } : {}),
           ...(input.active !== undefined ? { active: input.active } : {}),
+          ...(input.importHidden !== undefined ? { import_hidden: input.importHidden } : {}),
           version: eb('version', '+', 1),
           updated_at: new Date(),
           updated_by: actor.userId,

@@ -2,6 +2,7 @@ import {
   FILE_MAX_BYTES,
   evaluateQuantity,
   isQuantityExpression,
+  normalizeBarcode,
   scanEventSchema,
 } from '@inventory/shared';
 import {
@@ -9,8 +10,10 @@ import {
   Alert,
   Badge,
   Button,
-  FileInput,
+  Chip,
+  Drawer,
   Group,
+  Image,
   Modal,
   Paper,
   Select,
@@ -169,7 +172,12 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const { t } = useTranslation();
   const [barcode, setBarcode] = useState('');
   const [quantity, setQuantity] = useState('1');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorState] = useState<string | null>(null);
+  const errorRef = useRef<string | null>(null);
+  const setError = (v: string | null) => {
+    errorRef.current = v;
+    setErrorState(v);
+  };
   // عدد الإرسالات في الطابور (جارٍ + منتظر). Number of submits in the queue (running + waiting).
   const [pendingCount, setPendingCount] = useState(0);
   const busy = pendingCount > 0;
@@ -199,6 +207,18 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   // وضع التالف: كل إدخال يحتاج صورته الخاصة، وتُمسح بعد الحفظ. Damaged mode: each entry needs its own photo, cleared after saving.
   const [damagedMode, setDamagedMode] = useState(false);
   const [damagePhoto, setDamagePhoto] = useState<File | null>(null);
+  const captureInputRef = useRef<HTMLInputElement>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const [damagePhotoUrl, setDamagePhotoUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!damagePhoto) {
+      setDamagePhotoUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(damagePhoto);
+    setDamagePhotoUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [damagePhoto]);
   const uploadedPhotos = useRef(new Map<File, string>());
   const [registering, setRegistering] = useState<{
     barcode: string;
@@ -215,6 +235,18 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     return saved === 'confirm' || saved === 'plusOne' ? saved : 'quick';
   });
   const [sound, setSound] = useState<boolean>(() => readPref('inventory.count.sound', '1') !== '0');
+  // مفاتيح تبسيط الواجهة لكل جهاز: إخفاء التالف/الكاميرا واهتزاز منفصل عن الصوت.
+  // Per-device simplification switches: hide damaged/camera, vibration apart from sound.
+  const [hideDamaged, setHideDamaged] = useState(
+    () => readPref('inventory.count.hideDamaged', '0') === '1',
+  );
+  const [hideCamera, setHideCamera] = useState(
+    () => readPref('inventory.count.hideCamera', '0') === '1',
+  );
+  const [vibration, setVibration] = useState(
+    () => readPref('inventory.count.vibration', '1') !== '0',
+  );
+  const [sheetEntry, setSheetEntry] = useState<Entry | null>(null);
   const [card, setCard] = useState<Lookup | null>(null);
   // الباركود الذي أُكّد بحثه في وضع التأكيد: لا حفظ قبل أن يراه المستخدم. The barcode whose card was shown in confirm mode: no save before the user sees it.
   const [armed, setArmed] = useState<string | null>(null);
@@ -223,6 +255,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const audio = useRef<AudioContext | null>(null);
   // بحث يدوي عن صنف حين يتعذر قراءة الباركود. Manual item search for when the barcode cannot be read.
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraPanel, setCameraPanel] = useState(false);
+  const [entryFilter, setEntryFilter] = useState<'all' | 'unknown' | 'matched' | 'damaged'>('all');
   // مسح متتابع بالكاميرا: للسريع و+1 فقط لأن وضع التأكيد يحتاج إدخال الكمية. Continuous camera scanning: quick and +1 only, since confirm mode needs the quantity typed.
   const [continuousCam, setContinuousCam] = useState(
     () => readPref('inventory.count.camContinuous', 'off') === 'on',
@@ -343,6 +377,13 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     (locations.data ?? []).find((l) => l.id === lid)?.code ?? null;
 
   const beep = (tone: Tone) => {
+    if (vibration) {
+      try {
+        navigator.vibrate?.(tone === 'success' ? 40 : tone === 'warning' ? [60, 40, 60] : 200);
+      } catch {
+        /* لا اهتزاز: لا يؤثر على العدّ. No vibration: never affects counting. */
+      }
+    }
     if (!sound) return;
     try {
       const Ctx =
@@ -383,8 +424,33 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     setSound(on);
     writePref('inventory.count.sound', on ? '1' : '0');
   };
+  const toggleHideDamaged = (on: boolean) => {
+    setHideDamaged(on);
+    writePref('inventory.count.hideDamaged', on ? '1' : '0');
+    if (on) {
+      setDamagedMode(false);
+      setDamagePhoto(null);
+      if (entryFilter === 'damaged') setEntryFilter('all');
+    }
+  };
+  const toggleHideCamera = (on: boolean) => {
+    setHideCamera(on);
+    writePref('inventory.count.hideCamera', on ? '1' : '0');
+    if (on) {
+      setCameraPanel(false);
+      setCameraOpen(false);
+    }
+  };
+  const toggleVibration = (on: boolean) => {
+    setVibration(on);
+    writePref('inventory.count.vibration', on ? '1' : '0');
+  };
   // بحث الباركود؛ الفشل (شبكة أو صلاحية) = لا بطاقة ولا يمنع التسجيل. Barcode lookup; a failure (network/permission) means no card and never blocks saving.
-  const lookup = async (code: string): Promise<Lookup | null> => {
+  // نتيجة البحث مميَّزة: فشل شبكة (لا اتصال) غير خطأ خادم (403/404/500) غير صنف مجهول.
+  // Lookup result is discriminated: a network failure is not a server error is not an unknown item.
+  const lookup = async (
+    code: string,
+  ): Promise<{ info: Lookup | null; failure: 'offline' | 'server' | null }> => {
     try {
       const info = (await api.get<Lookup>(`/tasks/${id}/lookup/${encodeURIComponent(code)}`)).data;
       setCard((prev) => {
@@ -394,10 +460,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         else if (prev?.item?.id !== info.item?.id) setUnitId('');
         return info;
       });
-      return info;
-    } catch {
+      return { info, failure: null };
+    } catch (e) {
       setCard(null);
-      return null;
+      // ApiError يعني أن الخادم ردّ؛ غيره فشل شبكة فعلي. An ApiError means the server answered; anything else is a real network failure.
+      return { info: null, failure: e instanceof ApiError ? 'server' : 'offline' };
     }
   };
   // رمز التقطته الكاميرا: يُملأ الحقل ثم يُرسَل النموذج كأن قارئاً خارجياً مسحه.
@@ -574,6 +641,10 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     const onOnline = () => {
       persistQueue(wakePending(queueOpsRef.current, Date.now()));
       void flushRef.current();
+      // بحث بطاقة فشل لانقطاع: يُعاد إرسال النموذج تلقائياً عند عودة الاتصال.
+      // A card lookup that failed offline resubmits itself when connectivity returns.
+      if (errorRef.current === 'count.errConfirmOffline' && latestRef.current.barcode !== '')
+        formRef.current?.requestSubmit();
     };
     window.addEventListener('online', onOnline);
     const h = setInterval(() => void flushRef.current(), 3000);
@@ -622,8 +693,9 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     // الخطوة 1: بطاقة الصنف. في وضع التأكيد يقف عندها حتى يؤكّد المستخدم الكمية.
     // Step 1: the item card. In confirm mode it stops here until the user confirms the quantity.
     let info: Lookup | null = snap.card?.barcode === code ? snap.card : null;
+    let lookupFailure: 'offline' | 'server' | null = null;
     if (code && /^\S+$/u.test(code) && (snap.mode !== 'confirm' || snap.armed !== code)) {
-      info = await lookup(code);
+      ({ info, failure: lookupFailure } = await lookup(code));
       if (info?.restricted || info?.outOfScope) {
         fail(info.restricted ? 'scans.errRecount' : 'count.errOutOfScope');
         return;
@@ -646,7 +718,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     // التأكيد بلا بطاقة (انقطاع أثناء البحث) لا يُحفظ أعمى: يعود الباركود حتى يرى العدّاد الصنف.
     // Confirm mode with no card (a drop during lookup) never saves blind: the barcode returns until the counter sees the item.
     if (snap.mode === 'confirm' && snap.armed !== code && code && /^\S+$/u.test(code) && !info) {
-      fail('count.errConfirmOffline');
+      // الرسالة بحسب السبب الحقيقي، لا «لا اتصال» لكل فشل. The message follows the real cause, not "offline" for every failure.
+      fail(lookupFailure === 'server' ? 'count.errLookupServer' : 'count.errConfirmOffline');
       return;
     }
     const snapUnit = snap.card?.item?.units.find((u) => u.id === snap.unitId) ?? null;
@@ -798,8 +871,13 @@ export const TaskCountPage = ({ id }: { id: string }) => {
 
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
+    const code = normalizeBarcode(barcode);
+    if (code !== barcode) {
+      latestRef.current.barcode = code;
+      setBarcode(code);
+    }
     enqueue({
-      code: barcode.trim(),
+      code,
       quantityText: mode === 'plusOne' ? '1' : quantity,
       mode,
       damagedMode: mode === 'plusOne' ? false : damagedMode,
@@ -839,7 +917,13 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       barcodeRef.current?.focus();
       return;
     }
-    const info = await lookup(barcodeOfHit);
+    const { info, failure } = await lookup(barcodeOfHit);
+    if (failure) {
+      setError(failure === 'server' ? 'count.errLookupServer' : 'count.errConfirmOffline');
+      beep('error');
+      focusBarcode();
+      return;
+    }
     if (info?.restricted || info?.outOfScope) {
       setError(info.restricted ? 'scans.errRecount' : 'count.errOutOfScope');
       beep('error');
@@ -945,6 +1029,25 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     }
   };
   const stats = sessionStats(log, sessionStart.current, now);
+  // ملخص سريع وتصفية القائمة بنمط تطبيقات الجرد الميدانية، من إدخالات الجلسة فقط فلا دفتري ولا فرق.
+  // Quick summary and list filtering in the field-stocktake pattern, from session entries only: no book qty, no variance.
+  const summary = {
+    lines: entries.length,
+    total: entries.filter((e) => !e.damaged).reduce((a, e) => a + Number(e.quantity || 0), 0),
+    damaged: entries.filter((e) => e.damaged).reduce((a, e) => a + Number(e.quantity || 0), 0),
+    unknown: entries.filter((e) => e.unknownItem && !e.damaged).length,
+    matched: entries.filter((e) => !e.unknownItem && !e.damaged).length,
+    damagedLines: entries.filter((e) => e.damaged).length,
+  };
+  const visibleEntries = entries.filter((e) =>
+    entryFilter === 'all'
+      ? true
+      : entryFilter === 'unknown'
+        ? e.unknownItem && !e.damaged
+        : entryFilter === 'damaged'
+          ? e.damaged
+          : !e.unknownItem && !e.damaged,
+  );
   const undoable = entries.find((e) => e.status === 'created');
 
   // اختصارات: Esc يمسح الإدخال الحالي، F2 للكمية، Ctrl+Z يحذف آخر عدّة (ما لم يكن المستخدم يكتب نصاً).
@@ -1094,6 +1197,46 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           </Stack>
         </Paper>
       )}
+      <Paper withBorder p="md" radius="lg" shadow="xs">
+        <Stack gap="sm">
+          <Group justify="space-between" wrap="wrap">
+            <Group gap="lg">
+              <Text fw={700}>{`${t('count.summaryLines')}: ${summary.lines}`}</Text>
+              <Text
+                fw={700}
+              >{`${t('count.summaryTotal')}: ${formatQty(String(summary.total))}`}</Text>
+              {!hideDamaged && (
+                <Text
+                  fw={700}
+                  c="red"
+                >{`${t('count.summaryDamaged')}: ${formatQty(String(summary.damaged))}`}</Text>
+              )}
+            </Group>
+            {!hideCamera && (
+              <Button
+                size="md"
+                variant={cameraPanel ? 'filled' : 'default'}
+                disabled={!running}
+                onClick={() => setCameraPanel((v) => !v)}
+              >
+                {cameraPanel ? t('count.cameraHide') : t('count.cameraPanel')}
+              </Button>
+            )}
+          </Group>
+          {!hideCamera && cameraPanel && (
+            <CameraScanner
+              continuous={mode !== 'confirm'}
+              onDetect={(code) => {
+                editSeqRef.current += 1;
+                const clean = normalizeBarcode(code);
+                latestRef.current.barcode = clean;
+                setBarcode(clean);
+                setScanned(clean);
+              }}
+            />
+          )}
+        </Stack>
+      </Paper>
       <Paper withBorder p="md" radius="md" shadow="xs">
         <Stack>
           <Group justify="space-between" align="flex-end">
@@ -1109,11 +1252,28 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                 { value: 'plusOne', label: t('count.modePlusOne') },
               ]}
             />
-            <Switch
-              label={t('count.sound')}
-              checked={sound}
-              onChange={(e) => toggleSound(e.currentTarget.checked)}
-            />
+            <Group gap="md" wrap="wrap">
+              <Switch
+                label={t('count.sound')}
+                checked={sound}
+                onChange={(e) => toggleSound(e.currentTarget.checked)}
+              />
+              <Switch
+                label={t('count.vibration')}
+                checked={vibration}
+                onChange={(e) => toggleVibration(e.currentTarget.checked)}
+              />
+              <Switch
+                label={t('count.hideDamaged')}
+                checked={hideDamaged}
+                onChange={(e) => toggleHideDamaged(e.currentTarget.checked)}
+              />
+              <Switch
+                label={t('count.hideCamera')}
+                checked={hideCamera}
+                onChange={(e) => toggleHideCamera(e.currentTarget.checked)}
+              />
+            </Group>
           </Group>
           <Text size="sm" c="dimmed">
             {mode === 'quick'
@@ -1143,6 +1303,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                 size="xl"
                 ref={barcodeRef}
                 label={t('count.barcode')}
+                placeholder={t('count.readyToScan')}
                 description={t('count.barcodeHint')}
                 value={barcode}
                 onChange={(e) => {
@@ -1159,14 +1320,16 @@ export const TaskCountPage = ({ id }: { id: string }) => {
               <Button type="submit" size="xl" aria-busy={busy} disabled={!running}>
                 {t('count.add')}
               </Button>
-              <Button
-                variant="default"
-                size="xl"
-                disabled={!running}
-                onClick={() => setCameraOpen(true)}
-              >
-                {t('count.camera.open')}
-              </Button>
+              {!hideCamera && (
+                <Button
+                  variant="default"
+                  size="xl"
+                  disabled={!running}
+                  onClick={() => setCameraOpen(true)}
+                >
+                  {t('count.camera.open')}
+                </Button>
+              )}
               <Button
                 variant="default"
                 size="xl"
@@ -1242,43 +1405,106 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                 />
               )}
             </Group>
-            <Stack gap="xs" mt="sm">
-              <Switch
-                label={t('count.damaged')}
-                description={
-                  mode === 'plusOne'
-                    ? t('count.damagedPlusOneHint')
-                    : canUpload
-                      ? t('count.damagedHint')
-                      : t('count.damagedNoUpload')
-                }
-                checked={damagedMode && mode !== 'plusOne'}
-                disabled={!running || !canUpload || mode === 'plusOne'}
-                color="orange"
-                onChange={(e) => {
-                  setDamagedMode(e.currentTarget.checked);
-                  setDamagePhoto(null);
-                }}
-              />
-              {damagedMode && mode !== 'plusOne' && (
-                <>
-                  <Alert color="orange" role="status">
-                    {t('count.damagedActive')}
-                  </Alert>
-                  <FileInput
-                    label={t('count.damagePhoto')}
-                    description={t('count.damagePhotoHint')}
-                    accept="image/jpeg,image/png,image/webp"
-                    capture="environment"
-                    value={damagePhoto}
-                    onChange={setDamagePhoto}
-                    clearable
-                    maw={420}
-                    required
-                  />
-                </>
-              )}
-            </Stack>
+            {!hideDamaged && (
+              <Stack gap="xs" mt="sm">
+                <Switch
+                  label={t('count.damaged')}
+                  description={
+                    mode === 'plusOne'
+                      ? t('count.damagedPlusOneHint')
+                      : canUpload
+                        ? t('count.damagedHint')
+                        : t('count.damagedNoUpload')
+                  }
+                  checked={damagedMode && mode !== 'plusOne'}
+                  disabled={!running || !canUpload || mode === 'plusOne'}
+                  color="orange"
+                  onChange={(e) => {
+                    setDamagedMode(e.currentTarget.checked);
+                    setDamagePhoto(null);
+                  }}
+                />
+                {damagedMode && mode !== 'plusOne' && (
+                  <>
+                    <Alert color="orange" role="status">
+                      {t('count.damagedActive')}
+                    </Alert>
+                    <Stack gap="xs">
+                      <Text fw={600} size="sm">
+                        {t('count.damagePhoto')}
+                      </Text>
+                      <Text size="sm" c="dimmed">
+                        {t('count.damagePhotoHint')}
+                      </Text>
+                      {/* زر التقاط يفتح الكاميرا مباشرة، وزر رفع من الجهاز؛ المعاينة تؤكد الصورة قبل الحفظ.
+                        A capture button opens the camera directly, an upload button picks from the device; the preview confirms the photo before saving. */}
+                      <input
+                        ref={captureInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        capture="environment"
+                        hidden
+                        aria-label={t('count.damagePhotoCapture')}
+                        onChange={(e) => {
+                          setDamagePhoto(e.currentTarget.files?.[0] ?? null);
+                          e.currentTarget.value = '';
+                        }}
+                      />
+                      <input
+                        ref={uploadInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        hidden
+                        aria-label={t('count.damagePhotoUpload')}
+                        onChange={(e) => {
+                          setDamagePhoto(e.currentTarget.files?.[0] ?? null);
+                          e.currentTarget.value = '';
+                        }}
+                      />
+                      <Group gap="sm">
+                        <Button
+                          type="button"
+                          size="lg"
+                          color="orange"
+                          onClick={() => captureInputRef.current?.click()}
+                        >
+                          {damagePhoto
+                            ? t('count.damagePhotoRetake')
+                            : t('count.damagePhotoCapture')}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="lg"
+                          variant="default"
+                          onClick={() => uploadInputRef.current?.click()}
+                        >
+                          {t('count.damagePhotoUpload')}
+                        </Button>
+                        {damagePhoto && (
+                          <Button
+                            type="button"
+                            size="lg"
+                            variant="subtle"
+                            color="red"
+                            onClick={() => setDamagePhoto(null)}
+                          >
+                            {t('count.damagePhotoRemove')}
+                          </Button>
+                        )}
+                      </Group>
+                      {damagePhoto && damagePhotoUrl && (
+                        <Image
+                          src={damagePhotoUrl}
+                          alt={t('count.damagePhoto')}
+                          maw={320}
+                          radius="md"
+                        />
+                      )}
+                    </Stack>
+                  </>
+                )}
+              </Stack>
+            )}
           </form>
         </Stack>
       </Paper>
@@ -1491,6 +1717,28 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           )}
         </Stack>
       </Modal>
+      {!hideDamaged && running && mode !== 'plusOne' && canUpload && (
+        <Button
+          size="xl"
+          radius="xl"
+          color="orange"
+          aria-pressed={damagedMode}
+          style={{
+            position: 'fixed',
+            insetInlineEnd: 16,
+            bottom: 84,
+            zIndex: 200,
+            boxShadow: 'var(--mantine-shadow-lg)',
+          }}
+          onClick={() => {
+            setDamagedMode((v) => !v);
+            setDamagePhoto(null);
+            barcodeRef.current?.focus();
+          }}
+        >
+          {t('count.damagedLabel')}
+        </Button>
+      )}
       {registered && (
         <Alert color="green">{t('pending.registered', { barcode: registered })}</Alert>
       )}
@@ -1542,7 +1790,28 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           {t(editError)}
         </Alert>
       )}
-      {entries.length === 0 ? (
+      <Group gap="xs" role="group" aria-label={t('count.filterAll')}>
+        {(
+          [
+            ['all', t('count.filterAll'), summary.lines],
+            ['unknown', t('count.filterUnknown'), summary.unknown],
+            ['matched', t('count.filterMatched'), summary.matched],
+            ['damaged', t('count.filterDamaged'), summary.damagedLines],
+          ] as const
+        )
+          .filter(([value]) => !hideDamaged || value !== 'damaged')
+          .map(([value, label, count]) => (
+            <Chip
+              key={value}
+              size="lg"
+              checked={entryFilter === value}
+              onChange={() => setEntryFilter(value)}
+            >
+              {`${label} (${count})`}
+            </Chip>
+          ))}
+      </Group>
+      {visibleEntries.length === 0 ? (
         <Text c="dimmed">{t('count.none')}</Text>
       ) : (
         <Table.ScrollContainer minWidth={520}>
@@ -1558,8 +1827,18 @@ export const TaskCountPage = ({ id }: { id: string }) => {
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {entries.map((e) => (
-                <Table.Tr key={e.id}>
+              {visibleEntries.map((e) => (
+                <Table.Tr
+                  key={e.id}
+                  onClick={() => {
+                    if (editing?.id === e.id || deleting === e.id) return;
+                    setSheetEntry(e);
+                    setEditing(e.damaged ? null : { id: e.id, text: e.quantity });
+                    setDeleting(null);
+                    setEditError(null);
+                  }}
+                  style={{ cursor: 'pointer' }}
+                >
                   <Table.Td dir="ltr">
                     {e.name ? (
                       <>
@@ -1579,8 +1858,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                       </Text>
                     )}
                   </Table.Td>
-                  <Table.Td dir="ltr">
-                    {editing?.id === e.id ? (
+                  <Table.Td dir="ltr" onClick={(ev) => ev.stopPropagation()}>
+                    {editing?.id === e.id && sheetEntry?.id !== e.id ? (
                       <TextInput
                         aria-label={t('count.newQuantity')}
                         value={editing.text}
@@ -1658,9 +1937,10 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                             : t('count.saved')}
                     </Badge>
                   </Table.Td>
-                  <Table.Td>
+                  <Table.Td onClick={(ev) => ev.stopPropagation()}>
                     {e.status !== 'duplicate' &&
                       !e.damaged &&
+                      sheetEntry?.id !== e.id &&
                       (editing?.id === e.id ? (
                         <Group gap="xs" wrap="nowrap">
                           <Button size="sm" onClick={() => void saveEdit(e)}>
@@ -1733,6 +2013,110 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           </Table>
         </Table.ScrollContainer>
       )}
+      <Drawer
+        opened={sheetEntry !== null}
+        onClose={() => {
+          setSheetEntry(null);
+          setEditing(null);
+          barcodeRef.current?.focus();
+        }}
+        position="bottom"
+        title={t('count.lineSheet')}
+        aria-label={t('count.lineSheet')}
+      >
+        {sheetEntry && (
+          <Stack>
+            <Group justify="space-between" wrap="nowrap">
+              <Stack gap={2}>
+                <Text fw={800} dir="auto">
+                  {sheetEntry.name ?? t('count.unknown')}
+                </Text>
+                <Text size="sm" c="dimmed" dir="ltr">
+                  {sheetEntry.barcode}
+                </Text>
+              </Stack>
+              <Badge
+                variant="light"
+                color={sheetEntry.damaged ? 'orange' : sheetEntry.unknownItem ? 'red' : 'teal'}
+              >
+                {sheetEntry.damaged
+                  ? t('count.damagedLabel')
+                  : sheetEntry.unknownItem
+                    ? t('count.unknown')
+                    : t('count.saved')}
+              </Badge>
+            </Group>
+            {!sheetEntry.damaged &&
+              sheetEntry.status !== 'duplicate' &&
+              editing?.id === sheetEntry.id && (
+                <Group align="flex-end" wrap="nowrap">
+                  <TextInput
+                    label={t('count.newQuantity')}
+                    value={editing.text}
+                    onChange={(ev) =>
+                      setEditing({ id: sheetEntry.id, text: ev.currentTarget.value })
+                    }
+                    inputMode="decimal"
+                    dir="ltr"
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    size="lg"
+                    onClick={() => {
+                      void saveEdit(sheetEntry);
+                      setSheetEntry(null);
+                    }}
+                  >
+                    {t('count.saveEdit')}
+                  </Button>
+                </Group>
+              )}
+            {sheetEntry.damaged && (
+              <Text c="dimmed" size="sm">
+                {t('count.lineSheetDamagedHint')}
+              </Text>
+            )}
+            <Group>
+              {sheetEntry.unknownItem && canRegister && (
+                <Button
+                  variant="light"
+                  onClick={() => {
+                    setRegistering({
+                      barcode: sheetEntry.barcode,
+                      quantity: sheetEntry.quantity,
+                      locationId: sheetEntry.locationId,
+                    });
+                    setSheetEntry(null);
+                  }}
+                >
+                  {t('pending.register')}
+                </Button>
+              )}
+              {sheetEntry.status !== 'duplicate' &&
+                (deleting === sheetEntry.id ? (
+                  <>
+                    <Button
+                      color="red"
+                      onClick={() => {
+                        void voidEntry(sheetEntry);
+                        setSheetEntry(null);
+                      }}
+                    >
+                      {t('count.confirmDelete')}
+                    </Button>
+                    <Button variant="subtle" onClick={() => setDeleting(null)}>
+                      {t('count.cancelEdit')}
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="light" color="red" onClick={() => setDeleting(sheetEntry.id)}>
+                    {t('count.delete')}
+                  </Button>
+                ))}
+            </Group>
+          </Stack>
+        )}
+      </Drawer>
       <Link to="/tasks/$id/scans" params={{ id }} search={parseScansSearch({})}>
         {t('count.toLog')}
       </Link>

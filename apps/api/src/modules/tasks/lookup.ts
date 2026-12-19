@@ -1,4 +1,10 @@
-import { BARCODE_PATTERN, escapeLike, inScope, searchTerms } from '@inventory/shared';
+import {
+  BARCODE_PATTERN,
+  escapeLike,
+  inScope,
+  normalizeBarcode,
+  searchTerms,
+} from '@inventory/shared';
 import { sql } from 'kysely';
 import { Decimal } from 'decimal.js';
 import { withTenant } from '../../db';
@@ -38,6 +44,7 @@ export const lookupBarcode = (
   barcode: string,
 ): Promise<BarcodeLookup> =>
   withTenant(deps.db, actor, async ({ trx }) => {
+    barcode = normalizeBarcode(barcode);
     if (!BARCODE_PATTERN.test(barcode)) throw new AppError('NOT_FOUND', 404, 'Barcode not valid');
     const task = await loadVisible(trx, actor, taskId, false);
     const item = await trx
@@ -166,7 +173,8 @@ export const searchItemsForCount = (
       .selectFrom('items')
       .select(['id', 'barcode', 'sku', 'name', 'base_unit'])
       .where('deleted_at', 'is', null)
-      .where('active', '=', true);
+      .where('active', '=', true)
+      .where('import_hidden', '=', false);
     for (const w of words) {
       const like = `%${escapeLike(w)}%`;
       q = q.where((eb) =>

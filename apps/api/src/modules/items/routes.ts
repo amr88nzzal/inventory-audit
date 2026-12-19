@@ -40,6 +40,7 @@ const importQuerySchema = z
   .object({
     mode: z.enum(['preview', 'apply']).default('preview'),
     skipInvalid: z.enum(['true', 'false']).default('false'),
+    hideAbsent: z.enum(['true', 'false']).default('false'),
   })
   .strict();
 const idParam = (req: Request): string => {
@@ -156,6 +157,7 @@ export const createItemRouter = (deps: ItemDeps, requirePermission: RequirePermi
           {
             mode: q.mode,
             skipInvalid: q.skipInvalid === 'true',
+            hideAbsent: q.hideAbsent === 'true',
           },
         );
         res.json({ data, meta: {} });

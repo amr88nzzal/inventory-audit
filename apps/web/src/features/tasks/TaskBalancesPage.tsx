@@ -131,6 +131,7 @@ export const TaskBalancesPage = ({
               </Title>
               <Text c="dimmed">{t('balances.cycleIntro')}</Text>
               <CsvImportFlow
+                hideAbsentOption
                 endpoint={`/tasks/${id}/cycle-import`}
                 template={{ text: CYCLE_IMPORT_TEMPLATE, filename: 'cycle-template.csv' }}
                 stats={(r) => [
@@ -138,11 +139,19 @@ export const TaskBalancesPage = ({
                   ['import.stat.created', num(r, 'created')],
                   ['import.stat.updated', num(r, 'updated')],
                   ['import.stat.unchanged', num(r, 'unchanged')],
+                  ['import.stat.hidden', num(r, 'hidden')],
+                  ['import.stat.restored', num(r, 'restored')],
                   ['balances.cycleBound', num(r, 'balancesBound')],
                   ['import.stat.skipped', r.skipped],
                   ['import.stat.errorsTotal', r.errorsTotal],
                 ]}
-                writeCount={(r) => num(r, 'created') + num(r, 'updated') + num(r, 'balancesBound')}
+                writeCount={(r) =>
+                  num(r, 'created') +
+                  num(r, 'updated') +
+                  num(r, 'balancesBound') +
+                  num(r, 'hidden') +
+                  num(r, 'restored')
+                }
                 confirmMessage={(r, tr) =>
                   tr('balances.cycleConfirm', {
                     created: num(r, 'created'),

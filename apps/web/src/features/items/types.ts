@@ -10,6 +10,8 @@ export interface Item {
   baseUnit: string;
   tolerancePct: string | null;
   active: boolean;
+  source: 'manual' | 'import';
+  importHidden: boolean;
   version: number;
   units: { id: string; name: string; factor: string; barcode: string | null }[];
   barcodes: { id: string; barcode: string }[];
@@ -21,6 +23,7 @@ export interface ItemSearch {
   category: string;
   supplier: string;
   active: '' | 'true' | 'false';
+  includeHidden: '' | 'true';
   sort: 'name' | 'barcode' | 'createdAt' | 'price';
   dir: 'asc' | 'desc';
 }
@@ -38,6 +41,7 @@ export const parseItemSearch = (raw: Record<string, unknown>): ItemSearch => {
     category: str(raw['category']).slice(0, 120),
     supplier: str(raw['supplier']).slice(0, 120),
     active: active === 'true' || active === 'false' ? active : '',
+    includeHidden: str(raw['includeHidden']) === 'true' ? 'true' : '',
     sort: sort === 'barcode' || sort === 'createdAt' || sort === 'price' ? sort : 'name',
     dir: raw['dir'] === 'desc' ? 'desc' : 'asc',
   };

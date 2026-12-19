@@ -179,7 +179,10 @@
     "aliasNotFound": "Alternative barcode not found.",
     "unitBarcode": "Unit {{n}} barcode",
     "unitBarcodePh": "Pack barcode (optional)",
-    "unitBarcodeCol": "Pack barcode"
+    "unitBarcodeCol": "Pack barcode",
+    "includeHidden": "Show import-hidden",
+    "importHiddenBadge": "Import-hidden",
+    "restoreHidden": "Restore"
   },
   "labels": {
     "open": "Print labels",
@@ -225,7 +228,9 @@
       "skipped": "Skipped rows",
       "errorsTotal": "Errors",
       "aliasesAdded": "Alternative barcodes to add",
-      "theoreticalBalances": "Theoretical balances in the file"
+      "theoreticalBalances": "Theoretical balances in the file",
+      "hidden": "Hidden as absent",
+      "restored": "Restored to view"
     },
     "ignoredColumns": "Unknown columns were ignored: {{cols}}",
     "errors": "Errors",
@@ -298,7 +303,10 @@
     "balancesNotStored": "The file carries {{count}} theoretical balance(s); balances are not stored here and are not linked to a task from this page. To link them, open the task balances page and import the cycle file there.",
     "cycleTemplateHint": "The full cycle-file template (items, their balances and pack units), to import from the task balances page:",
     "cycleTemplateCsv": "Cycle template (CSV)",
-    "cycleTemplateXlsx": "Cycle template (Excel)"
+    "cycleTemplateXlsx": "Cycle template (Excel)",
+    "hideAbsent": "Hide items absent from this file",
+    "hideAbsentHint": "Only previously imported items hide; manually added items never hide, and present items reappear.",
+    "diffTitle": "Import difference summary"
   },
   "tasks": {
     "title": "Count tasks",
@@ -502,7 +510,8 @@
     "exportSummary": "Variance summary (Excel)",
     "exportReadings": "Readings log (Excel)",
     "exportUncounted": "Uncounted items (Excel)",
-    "exportCombined": "Combined report (Excel)"
+    "exportCombined": "Combined report (Excel)",
+    "exportPdf": "PDF report"
   },
   "close": {
     "open": "Close task",
@@ -669,7 +678,9 @@
       "unsupported": "This browser does not support the camera, or the page is not on HTTPS. Use an external scanner or manual search.",
       "error": "Could not start the camera. Make sure no other app is using it, or use manual search.",
       "continuous": "Continuous scanning",
-      "continuousHint": "The camera stays open and each read is saved with the current quantity. The same code is not repeated within 2 seconds."
+      "continuousHint": "The camera stays open and each read is saved with the current quantity. The same code is not repeated within 2 seconds.",
+      "torchOn": "Flash",
+      "torchOff": "Flash off"
     },
     "session": "Session stats",
     "sessionEntries": "Entries: {{count}}",
@@ -699,7 +710,27 @@
     "resultQueued": "Saved locally, awaiting delivery — keep scanning",
     "resultQueuedMemory": "Local saving failed; the reading is in memory only, awaiting delivery",
     "errConfirmOffline": "No connection to show the item card; rescan when back online or switch to quick mode.",
-    "errLocationOutOfScope": "This location is outside the task location scope."
+    "errLocationOutOfScope": "This location is outside the task location scope.",
+    "errLookupServer": "The server returned an error fetching the item card; try again, and tell the supervisor if it repeats. Nothing was saved.",
+    "damagePhotoCapture": "Take photo",
+    "damagePhotoRetake": "Retake photo",
+    "damagePhotoUpload": "Upload photo",
+    "damagePhotoRemove": "Remove photo",
+    "summaryLines": "Lines",
+    "summaryTotal": "Total counted",
+    "summaryDamaged": "Damaged",
+    "filterAll": "All",
+    "filterUnknown": "Unknown",
+    "filterMatched": "Matched",
+    "filterDamaged": "Damaged",
+    "readyToScan": "Ready to scan",
+    "cameraPanel": "Scan camera",
+    "cameraHide": "Hide camera",
+    "vibration": "Vibration",
+    "hideDamaged": "Hide damaged",
+    "hideCamera": "Hide camera",
+    "lineSheet": "Count line",
+    "lineSheetDamagedHint": "A damaged line is not edited; void it if needed."
   },
   "pending": {
     "title": "Unknown items",
@@ -999,5 +1030,12 @@
     "inactive": "Inactive",
     "deleteTitle": "Delete the reason",
     "deleteMessage": "The reason “{{name}}” will be removed from the list; old approvals that used it stay as they are."
+  },
+  "exportBadge": {
+    "title": "Export",
+    "never": "Not exported",
+    "exported": "Last exported {{when}}",
+    "changed": "Changed since export",
+    "changedHint": "The task changed after the last export; export again before sending to accounting"
   }
 }

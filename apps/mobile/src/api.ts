@@ -20,6 +20,8 @@ export type FetchLike = (
   json: () => Promise<unknown>;
   // لقراءة الأجسام النصية (CSV)؛ اختياري كي لا تتأثر المحاكاة القديمة. For text bodies (CSV); optional so older mocks are unaffected.
   text?: () => Promise<string>;
+  // لقراءة الأجسام الثنائية (PDF)؛ اختياري للسبب نفسه. For binary bodies (PDF); optional for the same reason.
+  arrayBuffer?: () => Promise<ArrayBuffer>;
 }>;
 
 export class ApiError extends Error {
@@ -61,8 +63,10 @@ export const createApiClient = (deps: {
       headers?: Record<string, string>;
       // نص خام بدل JSON (تصدير CSV). Raw text instead of JSON (a CSV export).
       text?: boolean;
+      // بايتات خام بدل JSON (تقرير PDF). Raw bytes instead of JSON (a PDF report).
+      bytes?: boolean;
     } = {},
-  ): Promise<{ status: number; body: Envelope; text?: string }> => {
+  ): Promise<{ status: number; body: Envelope; text?: string; bytes?: Uint8Array }> => {
     const headers: Record<string, string> = {
       'X-Client': 'mobile',
       Accept: 'application/json',
@@ -89,6 +93,13 @@ export const createApiClient = (deps: {
     if (opts.text && res.status >= 200 && res.status < 300 && res.text) {
       try {
         return { status: res.status, body, text: await res.text() };
+      } catch {
+        throw new ApiError(null, 'NETWORK', 'Network request failed');
+      }
+    }
+    if (opts.bytes && res.status >= 200 && res.status < 300 && res.arrayBuffer) {
+      try {
+        return { status: res.status, body, bytes: new Uint8Array(await res.arrayBuffer()) };
       } catch {
         throw new ApiError(null, 'NETWORK', 'Network request failed');
       }
@@ -144,6 +155,7 @@ export const createApiClient = (deps: {
       binary?: { content: unknown; type: string };
       headers?: Record<string, string>;
       text?: boolean;
+      bytes?: boolean;
     } = {},
     // يعيد الغلاف كاملاً (data وmeta) أو النص الخام. Returns the whole envelope (data and meta) or the raw text.
     whole = false,
@@ -156,6 +168,10 @@ export const createApiClient = (deps: {
       if (opts.text) {
         if (r.text === undefined) throw new ApiError(502, 'BAD_RESPONSE', 'Missing text body');
         return r.text as T;
+      }
+      if (opts.bytes) {
+        if (r.bytes === undefined) throw new ApiError(502, 'BAD_RESPONSE', 'Missing binary body');
+        return r.bytes as T;
       }
       return (whole ? { data: r.body.data, meta: r.body.meta ?? {} } : r.body.data) as T;
     }
@@ -200,6 +216,9 @@ export const createApiClient = (deps: {
       request<{ data: T; meta: Record<string, unknown> }>('GET', path, {}, true),
     // نص خام (CSV). Raw text (CSV).
     getText: (path: string) => request<string>('GET', path, { text: true }),
+    // بايتات خام (PDF) بنوع قبولها. Raw bytes (PDF) with their Accept type.
+    getBytes: (path: string, accept = 'application/octet-stream') =>
+      request<Uint8Array>('GET', path, { bytes: true, headers: { Accept: accept } }),
     // رفع ملف خام (صورة) بنوعه. Upload a raw file (an image) with its type.
     upload: <T>(path: string, content: unknown, type: string) =>
       request<T>('POST', path, { binary: { content, type } }),

@@ -47,7 +47,7 @@ describe('items bulk delete', () => {
     session(['inventory.item.read']);
     await renderApp('/items');
     await screen.findByRole('link', { name: '6290001' });
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /تحديد/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /حذف كل المطابق/ })).not.toBeInTheDocument();
   });
 
