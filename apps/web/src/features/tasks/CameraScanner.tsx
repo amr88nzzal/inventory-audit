@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Stack, Text } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 
 type Status = 'starting' | 'scanning' | 'denied' | 'unsupported' | 'error';
@@ -26,6 +26,9 @@ export const CameraScanner = ({
   const { t } = useTranslation();
   const video = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<Status>('starting');
+  const trackRef = useRef<MediaStreamTrack | null>(null);
+  const [torchOn, setTorchOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
   // مرجع للدالة كي لا تعيد الكاميرا التشغيل مع كل رسم. A ref so the camera does not restart on every render.
   const cb = useRef(onDetect);
   cb.current = onDetect;
@@ -73,6 +76,9 @@ export const CameraScanner = ({
       }
       const el = video.current;
       if (!el) return;
+      trackRef.current = stream.getVideoTracks?.()[0] ?? stream.getTracks()[0] ?? null;
+      const caps = trackRef.current?.getCapabilities?.() as { torch?: boolean } | undefined;
+      setTorchSupported(Boolean(caps?.torch));
       el.srcObject = stream;
       await el.play().catch(() => undefined);
       setStatus('scanning');
@@ -115,18 +121,64 @@ export const CameraScanner = ({
       </Alert>
     );
   }
+  const toggleTorch = async () => {
+    const track = trackRef.current;
+    if (!track) return;
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet],
+      });
+      setTorchOn(next);
+    } catch {
+      setTorchSupported(false);
+    }
+  };
   return (
     <Stack>
-      <video
-        ref={video}
-        muted
-        playsInline
-        aria-label={t('count.camera.preview')}
-        style={{ width: '100%', maxHeight: '60vh', borderRadius: 8, background: 'black' }}
-      />
-      <Text c="dimmed" size="sm" role="status">
-        {t(status === 'starting' ? 'count.camera.starting' : 'count.camera.aim')}
-      </Text>
+      <div style={{ position: 'relative' }}>
+        <video
+          ref={video}
+          muted
+          playsInline
+          aria-label={t('count.camera.preview')}
+          style={{
+            width: '100%',
+            maxHeight: '60vh',
+            borderRadius: 12,
+            background: 'black',
+            display: 'block',
+          }}
+        />
+        {/* خط مسح ذهبي فوق المعاينة. A gold scan line over the preview. */}
+        <div
+          aria-hidden
+          style={{
+            position: 'absolute',
+            left: '8%',
+            right: '8%',
+            top: '50%',
+            height: 3,
+            borderRadius: 2,
+            background: 'var(--mantine-color-yellow-5)',
+            boxShadow: '0 0 12px var(--mantine-color-yellow-5)',
+          }}
+        />
+      </div>
+      <Group justify="space-between">
+        <Text c="dimmed" size="sm" role="status">
+          {t(status === 'starting' ? 'count.camera.starting' : 'count.camera.aim')}
+        </Text>
+        {torchSupported && (
+          <Button
+            size="md"
+            variant={torchOn ? 'filled' : 'default'}
+            onClick={() => void toggleTorch()}
+          >
+            {t(torchOn ? 'count.camera.torchOff' : 'count.camera.torchOn')}
+          </Button>
+        )}
+      </Group>
     </Stack>
   );
 };
