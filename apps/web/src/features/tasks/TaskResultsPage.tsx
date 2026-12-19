@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Chip,
   Group,
   Pagination,
   Select,
@@ -31,6 +32,7 @@ import { errorKey } from '../../api/errors';
 import { saveBlob } from '../../download';
 import type { PageMeta } from '../warehouses/types';
 import type { Task } from './types';
+import { ExportBadge } from './ExportBadge';
 
 type Filter = (typeof RESULT_FILTERS)[number];
 type Sort = (typeof RESULT_SORTS)[number];
@@ -162,6 +164,7 @@ export const TaskResultsPage = ({
   // تقارير Excel الأربعة من الخادم مباشرة. The four Excel reports straight from the server.
   const exportReport = (kind: 'summary' | 'readings' | 'uncounted' | 'combined'): Promise<void> =>
     download(`/tasks/${id}/reports/${kind}`, kind, true);
+  const exportPdf = (): Promise<void> => download(`/tasks/${id}/reports/pdf`, 'pdf', true);
   const task = useQuery({
     queryKey: ['task', id],
     queryFn: async () => (await api.get<Task>(`/tasks/${id}`)).data,
@@ -285,6 +288,16 @@ export const TaskResultsPage = ({
                 {t(labelKey)}
               </Button>
             ))}
+          {s && (
+            <Button
+              variant="default"
+              loading={exporting === 'pdf'}
+              disabled={exporting !== null && exporting !== 'pdf'}
+              onClick={() => void exportPdf()}
+            >
+              {t('results.exportPdf')}
+            </Button>
+          )}
           {s && k.status === 'closed' && (
             <Button
               variant="default"
@@ -350,6 +363,14 @@ export const TaskResultsPage = ({
           onClose={closeCtl.close}
         />
       )}
+      <Group gap="xs">
+        <ExportBadge state={k.exportState} />
+        {k.exportState?.status === 'changed' && (
+          <Text size="sm" c="orange" fw={600}>
+            {t('exportBadge.changedHint', { when: '' })}
+          </Text>
+        )}
+      </Group>
       {exportError && <Alert color="red">{t(exportError)}</Alert>}
       {res.isError && <Alert color="red">{t(errorKey(res.error))}</Alert>}
       {res.isPending && !res.isError && <Skeleton height={200} />}
@@ -394,6 +415,26 @@ export const TaskResultsPage = ({
             )}
           </SimpleGrid>
 
+          <Group gap="xs" role="group" aria-label={t('results.filter')}>
+            {(
+              [
+                ['all', s.items],
+                ['match', s.matched],
+                ['over', s.over],
+                ['short', s.short],
+                ['flagged', s.flagged],
+              ] as const
+            ).map(([value, count]) => (
+              <Chip
+                key={value}
+                size="lg"
+                checked={search.filter === value}
+                onChange={() => onSearch({ filter: value, page: 1 })}
+              >
+                {`${t(`results.filters.${value}`)} (${count})`}
+              </Chip>
+            ))}
+          </Group>
           <Group align="flex-end">
             <TextInput
               label={t('common.search')}

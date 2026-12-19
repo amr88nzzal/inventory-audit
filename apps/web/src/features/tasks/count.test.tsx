@@ -27,6 +27,7 @@ const TASK = {
   closedAt: null,
   cancelledAt: null,
   balancesCount: 0,
+  exportState: null,
   balancesUploadedAt: null,
   assignees: [{ userId: 'u1', displayName: 'أنا' }],
   version: 3,
@@ -551,5 +552,31 @@ describe('count screen: current location', () => {
     await waitFor(() => expect(post(server)).toHaveLength(1));
     expect(screen.queryByRole('combobox', { name: 'الموقع الحالي' })).not.toBeInTheDocument();
     expect(ev(server)[0]).not.toHaveProperty('locationId');
+  });
+});
+
+describe('count simplification switches and line sheet', () => {
+  it('hiding damaged and camera removes them and persists per device', async () => {
+    session(SCAN, TASK, { 'POST /tasks/t1/scans': () => ok([created('e1')]) });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await screen.findByLabelText('الباركود');
+    expect(screen.getByRole('switch', { name: 'اهتزاز' })).toBeChecked();
+    await u.click(screen.getByRole('switch', { name: 'إخفاء التالف' }));
+    await u.click(screen.getByRole('switch', { name: 'إخفاء الكاميرا' }));
+    expect(localStorage.getItem('inventory.count.hideDamaged')).toBe('1');
+    expect(localStorage.getItem('inventory.count.hideCamera')).toBe('1');
+    expect(screen.queryByRole('button', { name: /^تالف$/ })).not.toBeInTheDocument();
+  });
+
+  it('clicking a recent entry opens the bottom line sheet', async () => {
+    session(SCAN, TASK, { 'POST /tasks/t1/scans': () => ok([created('e1')]) });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '6290001{Enter}');
+    await screen.findByText('سُجّل');
+    await waitFor(() => expect(screen.getAllByRole('row')[1]).toHaveTextContent('6290001'));
+    await u.click(screen.getAllByRole('row')[1]!);
+    expect(await screen.findByText('سطر العدّ')).toBeInTheDocument();
   });
 });

@@ -19,6 +19,8 @@ const ITEM: Item = {
   baseUnit: 'قارورة',
   tolerancePct: null,
   active: true,
+  source: 'manual',
+  importHidden: false,
   version: 1,
   units: [
     { id: 'u1', name: 'صندوق', factor: '24.000', barcode: '6281000000028' },

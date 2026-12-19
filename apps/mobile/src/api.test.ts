@@ -77,6 +77,37 @@ describe('api client', () => {
     });
   });
 
+  it('getBytes returns the raw bytes with the Accept type and the bearer token', async () => {
+    const json = vi.fn(async () => {
+      throw new Error('not json');
+    });
+    const t = setup(
+      async () => ({
+        status: 200,
+        json,
+        arrayBuffer: async () => new Uint8Array([37, 80, 68, 70]).buffer,
+      }),
+      { accessToken: 'a1', refreshToken: 'r1' },
+    );
+    expect(await t.api.getBytes('/tasks/t/reports/pdf', 'application/pdf')).toEqual(
+      new Uint8Array([37, 80, 68, 70]),
+    );
+    expect(json).not.toHaveBeenCalled();
+    expect(t.calls[0]!.init.headers['Accept']).toBe('application/pdf');
+    expect(t.calls[0]!.init.headers['Authorization']).toBe('Bearer a1');
+  });
+
+  it('getBytes turns an error reply (PDF not on the server yet) into an ApiError', async () => {
+    const t = setup(async () => reply(404, { error: { code: 'NOT_FOUND', message: 'no' } }), {
+      accessToken: 'a1',
+      refreshToken: 'r1',
+    });
+    await expect(t.api.getBytes('/tasks/t/reports/pdf', 'application/pdf')).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+  });
+
   it('getText without a text reader is a bad response, never an empty file', async () => {
     const t = setup(async () => reply(200, {}), { accessToken: 'a1', refreshToken: 'r1' });
     await expect(t.api.getText('/export')).rejects.toMatchObject({ code: 'BAD_RESPONSE' });

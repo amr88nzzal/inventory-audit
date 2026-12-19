@@ -14,6 +14,8 @@ const REPORT = {
   created: 3,
   updated: 1,
   unchanged: 0,
+  hidden: 2,
+  restored: 1,
   aliasesAdded: 7,
   skipped: 0,
   errorsTotal: 1,
@@ -357,5 +359,24 @@ describe('items import', () => {
     expect(server.calls.some((c) => c.key === 'GET /items/import/cycle-template?format=xlsx')).toBe(
       true,
     );
+  });
+});
+
+describe('import diff summary and hide-absent', () => {
+  it('shows new/updated/unchanged/hidden/restored cards and sends hideAbsent', async () => {
+    const server = session(IMPORT, {
+      'POST /items/import?mode=preview&skipInvalid=false&hideAbsent=true': () =>
+        ok({ ...CLEAN, unchanged: 1 }),
+    });
+    await renderApp('/items/import');
+    const u = userEvent.setup();
+    await u.click(await screen.findByLabelText(/إخفاء الأصناف الغائبة/));
+    await upload(u);
+    await u.click(screen.getByRole('button', { name: 'معاينة' }));
+    const grid = await screen.findByLabelText('ملخص فروق الاستيراد');
+    expect(grid).toHaveTextContent('ستُخفى لغيابها');
+    expect(grid).toHaveTextContent('2');
+    expect(grid).toHaveTextContent('تعود للظهور');
+    expect(posts(server.calls)[0]?.key).toContain('hideAbsent=true');
   });
 });

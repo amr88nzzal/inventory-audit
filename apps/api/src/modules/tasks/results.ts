@@ -13,6 +13,7 @@ import { AppError } from '../../errors';
 import { recordAudit } from '../audit';
 import { withTenant } from '../../db';
 import { loadVisible } from './service';
+import { markExported } from './export-state';
 import type { Actor, TaskDeps, Trx } from './service';
 
 export interface ResultRowView extends ReportRow {
@@ -441,6 +442,7 @@ export const exportResults = (
         : await liveReport(trx, task, query.tolerancePct);
     assertExportableBalances(report);
     const rows = buildRows(report, query);
+    await markExported(trx, taskId, 'csv');
     await recordAudit(trx, actor, {
       action: 'task.export',
       entityType: 'task',
@@ -487,6 +489,7 @@ export const exportReconciliation = (
         unitPrice: prices.get(r.itemId) ?? null,
       };
     });
+    await markExported(trx, taskId, 'reconciliation');
     await recordAudit(trx, actor, {
       action: 'task.reconciliation_export',
       entityType: 'task',

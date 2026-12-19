@@ -71,6 +71,7 @@ export const ItemsImportPage = () => {
         {templateError && <Alert color="red">{t(templateError)}</Alert>}
       </Stack>
       <CsvImportFlow
+        hideAbsentOption
         endpoint="/items/import"
         advanced={{
           targets: ITEMS_IMPORT_COLUMNS.map((c) => ({
@@ -86,11 +87,15 @@ export const ItemsImportPage = () => {
           ['import.stat.updated', num(r, 'updated')],
           ['import.stat.aliasesAdded', num(r, 'aliasesAdded')],
           ['import.stat.unchanged', num(r, 'unchanged')],
+          ['import.stat.hidden', num(r, 'hidden')],
+          ['import.stat.restored', num(r, 'restored')],
           ['import.stat.theoreticalBalances', num(r, 'theoreticalBalances')],
           ['import.stat.skipped', r.skipped],
           ['import.stat.errorsTotal', r.errorsTotal],
         ]}
-        writeCount={(r) => num(r, 'created') + num(r, 'updated')}
+        writeCount={(r) =>
+          num(r, 'created') + num(r, 'updated') + num(r, 'hidden') + num(r, 'restored')
+        }
         confirmMessage={(r, tr) =>
           tr('import.confirmMessage', {
             created: num(r, 'created'),

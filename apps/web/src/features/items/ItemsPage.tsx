@@ -36,7 +36,8 @@ const queryString = (s: ItemSearch): string => {
     sort: s.sort,
     dir: s.dir,
   });
-  for (const k of ['q', 'category', 'supplier', 'active'] as const) if (s[k]) p.set(k, s[k]);
+  for (const k of ['q', 'category', 'supplier', 'active', 'includeHidden'] as const)
+    if (s[k]) p.set(k, s[k]);
   return p.toString();
 };
 
@@ -72,6 +73,7 @@ export const ItemsPage = ({
   const canCreate = usePermission('inventory.item.create');
   const canImport = usePermission('inventory.item.import');
   const canDelete = usePermission('inventory.item.delete');
+  const canUpdate = usePermission('inventory.item.update');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<'selected' | 'all' | null>(null);
   const [bulkError, setBulkError] = useState<string | null>(null);
@@ -102,6 +104,11 @@ export const ItemsPage = ({
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  const restore = useMutation({
+    mutationFn: (i: Item) =>
+      api.patch(`/items/${i.id}`, { version: i.version, importHidden: false }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['items'] }),
+  });
   const bulkDelete = useMutation({
     mutationFn: () => {
       const { q, category, supplier, active } = search;
@@ -205,6 +212,13 @@ export const ItemsPage = ({
           value={search.active}
           onChange={(v) => onSearch({ active: (v ?? '') as ItemSearch['active'], page: 1 })}
         />
+        <Checkbox
+          label={t('items.includeHidden')}
+          checked={search.includeHidden === 'true'}
+          onChange={(e) =>
+            onSearch({ includeHidden: e.currentTarget.checked ? 'true' : '', page: 1 })
+          }
+        />
       </Group>
 
       {list.isError && <Alert color="red">{t(errorKey(list.error))}</Alert>}
@@ -259,9 +273,28 @@ export const ItemsPage = ({
                       <Table.Td>{i.price ?? '—'}</Table.Td>
                       <Table.Td>{i.baseUnit}</Table.Td>
                       <Table.Td>
-                        <Badge color={i.active ? 'teal' : 'gray'} variant="light">
-                          {i.active ? t('entity.activeBadge') : t('entity.inactiveBadge')}
-                        </Badge>
+                        <Group gap={4} wrap="nowrap">
+                          <Badge color={i.active ? 'teal' : 'gray'} variant="light">
+                            {i.active ? t('entity.activeBadge') : t('entity.inactiveBadge')}
+                          </Badge>
+                          {i.importHidden && (
+                            <>
+                              <Badge color="orange" variant="light">
+                                {t('items.importHiddenBadge')}
+                              </Badge>
+                              {canUpdate && (
+                                <Button
+                                  size="xs"
+                                  variant="light"
+                                  loading={restore.isPending}
+                                  onClick={() => restore.mutate(i)}
+                                >
+                                  {t('items.restoreHidden')}
+                                </Button>
+                              )}
+                            </>
+                          )}
+                        </Group>
                       </Table.Td>
                     </Table.Tr>
                   ))}

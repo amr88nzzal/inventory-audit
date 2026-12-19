@@ -3,11 +3,13 @@ import Decimal from 'decimal.js';
 import { recordAudit } from '../audit';
 import { withTenant } from '../../db';
 import { writeXlsx } from '../../xlsx';
+import { writePdfReport } from '../../pdf';
 import type { XlsxSheet } from '../../xlsx';
 import { assertExportableBalances, frozenReport, liveReport } from './results';
 import type { Report } from './results';
 import { loadVisible } from './service';
 import { loadTaskScope } from './task-scope';
+import { markExported } from './export-state';
 import type { Actor, TaskDeps, Trx } from './service';
 
 // تقارير Excel الثلاثة بصيغة الملف الذهبي: ملخص الفروقات (16 عموداً)، سجل القراءات (11)،
@@ -364,6 +366,7 @@ export const exportTaskReport = (
     if (kind === 'readings' || kind === 'combined') sheets.push(await readingsSheet(trx, taskId));
     if (kind === 'uncounted' || kind === 'combined')
       sheets.push(await uncountedSheet(trx, task, report, uncountedIds));
+    await markExported(trx, taskId, kind);
     await recordAudit(trx, actor, {
       action: 'task.report_export',
       entityType: 'task',
@@ -375,4 +378,80 @@ export const exportTaskReport = (
       filename: `task-${task.task_no}-${kind}-report.xlsx`,
       taskNo: task.task_no,
     };
+  });
+
+// محضر PDF رسمي عربي RTL بنفس أرقام ملخص Excel (ومن النتيجة المجمّدة بعد الإغلاق)،
+// بتاريخ طباعة وخانتي توقيع أمين المستودع والمحاسب. للمشرف فقط كسائر التقارير.
+// Official Arabic RTL PDF minutes with the same numbers as the Excel summary (frozen
+// result after close), print date, and warehouse-keeper + accountant signature boxes.
+export const exportTaskPdf = (
+  deps: TaskDeps,
+  actor: Actor,
+  taskId: string,
+): Promise<{ pdf: Buffer; filename: string; taskNo: number }> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const task = await loadVisible(trx, actor, taskId, true);
+    const report =
+      task.status === 'closed' ? await frozenReport(trx, taskId) : await liveReport(trx, task, '0');
+    assertExportableBalances(report);
+    const extra = await loadExtra(
+      trx,
+      report.rows.map((r) => r.itemId),
+    );
+    const rows = report.rows.map((r) => {
+      const info = report.info.get(r.itemId);
+      return [
+        extra.get(r.itemId)?.sku ?? null,
+        info?.barcode ?? null,
+        info?.name ?? null,
+        info?.base_unit ?? null,
+        r.theoretical,
+        r.counted,
+        r.difference,
+        r.differencePct === null ? null : `${r.differencePct}%`,
+        STATUS_AR[r.status],
+        report.damaged.get(r.itemId) ?? '0',
+      ];
+    });
+    const pdf = writePdfReport({
+      title: `محضر جرد مهمة رقم ${task.task_no}`,
+      subtitle: task.title,
+      metadata: [
+        { label: 'المستودع', value: task.warehouse_name },
+        { label: 'حالة المهمة', value: TASK_STATUS_AR[task.status] ?? task.status },
+        { label: 'الأصناف', value: report.summary.items },
+        { label: 'المطابقة', value: report.summary.matched },
+        { label: 'الزيادة', value: report.summary.over },
+        { label: 'النقص', value: report.summary.short },
+      ],
+      columns: [
+        { header: 'رمز المادة', width: 1.2, dir: 'ltr' },
+        { header: 'الباركود', width: 1.6, dir: 'ltr' },
+        { header: 'اسم الصنف', width: 3 },
+        { header: 'الوحدة', width: 1 },
+        { header: 'النظري', width: 1, dir: 'ltr', align: 'center' },
+        { header: 'المجرود', width: 1, dir: 'ltr', align: 'center' },
+        { header: 'الفرق', width: 1, dir: 'ltr', align: 'center' },
+        { header: 'الفرق %', width: 1, dir: 'ltr', align: 'center' },
+        { header: 'الحالة', width: 1, align: 'center' },
+        { header: 'التالف', width: 1, dir: 'ltr', align: 'center' },
+      ],
+      rows,
+      totals: [
+        { label: 'إجمالي النظري', value: report.summary.totalTheoretical },
+        { label: 'إجمالي المجرود', value: report.summary.totalCounted },
+        { label: 'صافي الفرق', value: report.summary.totalDifference, emphasis: true },
+      ],
+      signatures: [{ role: 'أمين المستودع' }, { role: 'المحاسب' }],
+      printedAt: new Date(),
+      orientation: 'landscape',
+    });
+    await markExported(trx, taskId, 'pdf');
+    await recordAudit(trx, actor, {
+      action: 'task.report_export',
+      entityType: 'task',
+      entityId: taskId,
+      details: { taskNo: task.task_no, kind: 'pdf' },
+    });
+    return { pdf, filename: `task-${task.task_no}-report.pdf`, taskNo: task.task_no };
   });
