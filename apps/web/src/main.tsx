@@ -13,6 +13,7 @@ import { AuthProvider } from './auth/AuthProvider';
 import { dirOf, setupI18n } from './i18n';
 import type { Lang } from './i18n';
 import { theme } from './theme';
+import { registerServiceWorker } from './pwa';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false } },
@@ -32,6 +33,8 @@ const Providers = ({ lang }: { lang: Lang }) => (
     </MantineProvider>
   </DirectionProvider>
 );
+
+registerServiceWorker();
 
 void setupI18n().then((i18n) => {
   createRoot(document.getElementById('root') as HTMLElement).render(
