@@ -1,4 +1,4 @@
-import { BALANCES_IMPORT_TEMPLATE } from '@inventory/shared';
+import { BALANCES_IMPORT_TEMPLATE, CYCLE_IMPORT_TEMPLATE } from '@inventory/shared';
 import {
   Alert,
   Anchor,
@@ -18,6 +18,7 @@ import { api, ApiError } from '../../api/client';
 import { errorKey } from '../../api/errors';
 import { usePermission } from '../../auth/AuthProvider';
 import { CsvImportFlow } from '../../components/CsvImportFlow';
+import type { ImportReport } from '../../components/CsvImportFlow';
 import type { PageMeta } from '../warehouses/types';
 import type { Task } from './types';
 
@@ -42,6 +43,7 @@ interface Balance {
   quantity: string;
 }
 const PAGE_SIZE = 25;
+const num = (r: ImportReport, k: string): number => Number(r[k] ?? 0);
 
 // لقطة الرصيد النظري للمهمة: الرفع للمسودة فقط، والعرض لمن يحق له (العد الأعمى يحجبه عن المسند).
 // The task's theoretical balance snapshot: upload for drafts only; viewing for whoever may (blind count hides it from assignees).
@@ -56,6 +58,9 @@ export const TaskBalancesPage = ({
 }) => {
   const { t } = useTranslation();
   const canUpload = usePermission('inventory.task.balances');
+  // ملف الدورة ينشئ/يحدّث أصنافاً ويربط أرصدة، فيلزم صلاحيتا الاستيراد والأرصدة معاً.
+  // The cycle file creates/updates items and binds balances, so it needs both the import and balances permissions.
+  const canImportItems = usePermission('inventory.item.import');
 
   const task = useQuery({
     queryKey: ['task', id],
@@ -119,6 +124,46 @@ export const TaskBalancesPage = ({
       {canUpload && k.status === 'draft' && (
         <Stack>
           <Text c="dimmed">{t('balances.intro')}</Text>
+          {canImportItems && (
+            <Stack>
+              <Title order={2} size="h4">
+                {t('balances.cycleTitle')}
+              </Title>
+              <Text c="dimmed">{t('balances.cycleIntro')}</Text>
+              <CsvImportFlow
+                endpoint={`/tasks/${id}/cycle-import`}
+                template={{ text: CYCLE_IMPORT_TEMPLATE, filename: 'cycle-template.csv' }}
+                stats={(r) => [
+                  ['import.stat.totalRows', r.totalRows],
+                  ['import.stat.created', num(r, 'created')],
+                  ['import.stat.updated', num(r, 'updated')],
+                  ['import.stat.unchanged', num(r, 'unchanged')],
+                  ['balances.cycleBound', num(r, 'balancesBound')],
+                  ['import.stat.skipped', r.skipped],
+                  ['import.stat.errorsTotal', r.errorsTotal],
+                ]}
+                writeCount={(r) => num(r, 'created') + num(r, 'updated') + num(r, 'balancesBound')}
+                confirmMessage={(r, tr) =>
+                  tr('balances.cycleConfirm', {
+                    created: num(r, 'created'),
+                    updated: num(r, 'updated'),
+                    bound: num(r, 'balancesBound'),
+                    skipped: r.skipped,
+                  })
+                }
+                onApplied={async (qc) => {
+                  await qc.invalidateQueries({ queryKey: ['task-balances', id] });
+                  await qc.invalidateQueries({ queryKey: ['task', id] });
+                  await qc.invalidateQueries({ queryKey: ['tasks'] });
+                  await qc.invalidateQueries({ queryKey: ['items'] });
+                }}
+              />
+            </Stack>
+          )}
+          <Title order={2} size="h4">
+            {t('balances.simpleTitle')}
+          </Title>
+          <Text c="dimmed">{t('balances.simpleIntro')}</Text>
           <CsvImportFlow
             endpoint={`/tasks/${id}/balances`}
             template={{ text: BALANCES_IMPORT_TEMPLATE, filename: 'task-balances-template.csv' }}

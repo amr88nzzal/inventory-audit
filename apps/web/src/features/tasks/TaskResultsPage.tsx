@@ -28,6 +28,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../../api/client';
 import { errorKey } from '../../api/errors';
+import { saveBlob } from '../../download';
 import type { PageMeta } from '../warehouses/types';
 import type { Task } from './types';
 
@@ -116,20 +117,22 @@ export const TaskResultsPage = ({
   // الاختيار يبقى عبر الصفحات؛ null في النافذة = كل المعلَّم. Selection survives paging; null in the modal = all flagged.
   const [picked, setPicked] = useState<Map<string, string>>(new Map());
   const [flaggedMode, setFlaggedMode] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  // أي تصدير جارٍ الآن (لإظهار التحميل على زره وحده). Which export is running (to show loading on its own button).
+  const [exporting, setExporting] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   // التصدير بالفلاتر الحالية دون الصفحة؛ يمرّ بعميل الـ API ليحمل التوكن. Export with the current filters, not the page; it goes through the API client so it carries the token.
-  const download = async (path: string): Promise<void> => {
-    setExporting(true);
+  const download = async (path: string, key: string, binary = false): Promise<void> => {
+    setExporting(key);
     setExportError(null);
     try {
-      const r = await api.download(path);
-      const url = URL.createObjectURL(new Blob([r.data], { type: 'text/csv' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = String(r.meta['filename']);
-      a.click();
-      URL.revokeObjectURL(url);
+      if (binary) {
+        // تقارير Excel ملفات ثنائية باسم من الخادم. Excel reports are binary files with a server filename.
+        const r = await api.downloadFile(path);
+        saveBlob(r.data, r.filename);
+      } else {
+        const r = await api.download(path);
+        saveBlob(new Blob([r.data], { type: 'text/csv' }), String(r.meta['filename']));
+      }
     } catch (e) {
       setExportError(
         errorKey(e, {
@@ -141,7 +144,7 @@ export const TaskResultsPage = ({
         }),
       );
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   };
   const exportCsv = (): Promise<void> => {
@@ -151,10 +154,14 @@ export const TaskResultsPage = ({
       tolerancePct: search.tolerancePct,
     });
     if (search.q) p.set('q', search.q);
-    return download(`/tasks/${id}/results/export?${p.toString()}`);
+    return download(`/tasks/${id}/results/export?${p.toString()}`, 'csv');
   };
   // ملف التسوية لا يتبع فلاتر الشاشة: هو دائماً كل الأصناف ذات الفرق. The reconciliation file ignores the screen filters: always every item with a variance.
-  const exportReconciliation = (): Promise<void> => download(`/tasks/${id}/reconciliation/export`);
+  const exportReconciliation = (): Promise<void> =>
+    download(`/tasks/${id}/reconciliation/export`, 'reconciliation');
+  // تقارير Excel الأربعة من الخادم مباشرة. The four Excel reports straight from the server.
+  const exportReport = (kind: 'summary' | 'readings' | 'uncounted' | 'combined'): Promise<void> =>
+    download(`/tasks/${id}/reports/${kind}`, kind, true);
   const task = useQuery({
     queryKey: ['task', id],
     queryFn: async () => (await api.get<Task>(`/tasks/${id}`)).data,
@@ -250,14 +257,39 @@ export const TaskResultsPage = ({
         </Title>
         <Group>
           {s && (
-            <Button variant="default" loading={exporting} onClick={() => void exportCsv()}>
+            <Button
+              variant="default"
+              loading={exporting === 'csv'}
+              disabled={exporting !== null && exporting !== 'csv'}
+              onClick={() => void exportCsv()}
+            >
               {t('results.export')}
             </Button>
           )}
+          {s &&
+            (
+              [
+                ['summary', 'results.exportSummary'],
+                ['readings', 'results.exportReadings'],
+                ['uncounted', 'results.exportUncounted'],
+                ['combined', 'results.exportCombined'],
+              ] as const
+            ).map(([kind, labelKey]) => (
+              <Button
+                key={kind}
+                variant="default"
+                loading={exporting === kind}
+                disabled={exporting !== null && exporting !== kind}
+                onClick={() => void exportReport(kind)}
+              >
+                {t(labelKey)}
+              </Button>
+            ))}
           {s && k.status === 'closed' && (
             <Button
               variant="default"
-              loading={exporting}
+              loading={exporting === 'reconciliation'}
+              disabled={exporting !== null && exporting !== 'reconciliation'}
               onClick={() => void exportReconciliation()}
             >
               {t('results.exportReconciliation')}

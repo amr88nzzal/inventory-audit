@@ -23,6 +23,7 @@ import { errorKey } from '../../api/errors';
 import { usePermission } from '../../auth/AuthProvider';
 import { SortableTh } from '../../components/SortableTh';
 import type { PageMeta } from '../warehouses/types';
+import { BarcodeLabelsModal } from './BarcodeLabelsModal';
 import { BulkDeleteModal } from './BulkDeleteModal';
 import { ItemFormModal } from './ItemFormModal';
 import type { Item, ItemSearch } from './types';
@@ -75,6 +76,7 @@ export const ItemsPage = ({
   const [bulk, setBulk] = useState<'selected' | 'all' | null>(null);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [creating, { open, close }] = useDisclosure();
+  const [labels, labelsCtl] = useDisclosure();
 
   const list = useQuery({
     queryKey: ['items', search],
@@ -140,6 +142,9 @@ export const ItemsPage = ({
           {t('items.title')}
         </Title>
         <Group>
+          <Button variant="default" disabled={rows.length === 0} onClick={labelsCtl.open}>
+            {t('labels.open')}
+          </Button>
           {canImport && (
             <Button component={Link} to="/items/import" variant="default">
               {t('import.open')}
@@ -275,6 +280,13 @@ export const ItemsPage = ({
         )
       )}
 
+      {/* الملصقات للمحدد إن وجد وإلا لصفحة العرض الحالية. Labels for the selection when there is one, else the current page. */}
+      <BarcodeLabelsModal
+        opened={labels}
+        items={selected.size > 0 ? rows.filter((r) => selected.has(r.id)) : rows}
+        selected={selected.size > 0}
+        onClose={labelsCtl.close}
+      />
       <BulkDeleteModal
         opened={bulk !== null}
         all={bulk === 'all'}

@@ -2,19 +2,24 @@ import {
   BARCODE_PATTERN,
   IMPORT_MAX_BYTES,
   ImportFileError,
+  CYCLE_IMPORT_HEADERS,
+  CYCLE_IMPORT_TEMPLATE,
   ITEMS_IMPORT_TEMPLATE,
+  parseItemsRows,
   addItemBarcodeSchema,
   bulkDeleteItemsSchema,
   createItemSchema,
   itemListQuerySchema,
   updateItemSchema,
 } from '@inventory/shared';
-import { Router, text } from 'express';
+import { Router, raw } from 'express';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../errors';
 import { parseInput } from '../../validation';
 import type { RequirePermission } from '../rbac';
+import { tableFromUpload } from '../import-file';
+import { writeXlsx } from '../../xlsx';
 import { importItems } from './import';
 import {
   addItemBarcode,
@@ -87,21 +92,72 @@ export const createItemRouter = (deps: ItemDeps, requirePermission: RequirePermi
     res.send(ITEMS_IMPORT_TEMPLATE);
   });
 
-  // الجسم نص CSV خام؛ المحلل خاص بهذا المسار كي لا يرفع حد JSON العام (1mb).
-  // The body is raw CSV text; the parser is route-level so the global JSON limit (1mb) stays.
+  // قالب ملف الدورة بالأعمدة الـ13: CSV أو Excel بنفس الأعمدة. The cycle-file template with the 13 columns: CSV or Excel, same columns.
+  router.get(
+    '/items/import/cycle-template',
+    requirePermission('inventory.item.import'),
+    (req, res) => {
+      if (req.query['format'] === 'xlsx') {
+        res
+          .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+          .setHeader('Content-Disposition', 'attachment; filename="cycle-template.xlsx"');
+        res.send(
+          writeXlsx([
+            {
+              name: 'الأصناف',
+              rows: [
+                [...CYCLE_IMPORT_HEADERS],
+                [
+                  '6281034904807',
+                  'مياه معدنية طبيعية 330 مل',
+                  'مصنع مياه الهناء',
+                  'المشروبات والعصائر',
+                  150,
+                  'عبوة',
+                  '2055',
+                  'صندوق',
+                  24,
+                  '6281034904999',
+                  '',
+                  '',
+                  '',
+                ],
+              ],
+              rtl: true,
+              freezeRows: 1,
+              boldRows: [0],
+            },
+          ]),
+        );
+        return;
+      }
+      res
+        .type('text/csv; charset=utf-8')
+        .setHeader('Content-Disposition', 'attachment; filename="cycle-template.csv"');
+      res.send(CYCLE_IMPORT_TEMPLATE);
+    },
+  );
+
+  // الجسم ملف خام CSV أو Excel بنفس الأعمدة؛ المحلل خاص بهذا المسار كي لا يرفع حد JSON العام (1mb).
+  // The body is a raw CSV or Excel file with the same columns; the parser is route-level so the global JSON limit (1mb) stays.
   router.post(
     '/items/import',
     requirePermission('inventory.item.import'),
-    text({ type: ['text/csv', 'text/plain'], limit: IMPORT_MAX_BYTES }),
+    raw({ type: () => true, limit: IMPORT_MAX_BYTES }),
     async (req, res) => {
-      if (typeof req.body !== 'string')
-        throw new AppError('UNSUPPORTED_MEDIA_TYPE', 415, 'Send the file as text/csv');
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0)
+        throw new AppError('UNSUPPORTED_MEDIA_TYPE', 415, 'Send the CSV or Excel file as the body');
       const q = parseInput(importQuerySchema, req.query);
       try {
-        const data = await importItems(deps, actorOf(req), req.body, {
-          mode: q.mode,
-          skipInvalid: q.skipInvalid === 'true',
-        });
+        const data = await importItems(
+          deps,
+          actorOf(req),
+          parseItemsRows(tableFromUpload(req.body)),
+          {
+            mode: q.mode,
+            skipInvalid: q.skipInvalid === 'true',
+          },
+        );
         res.json({ data, meta: {} });
       } catch (err) {
         if (err instanceof ImportFileError)

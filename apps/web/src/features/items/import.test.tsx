@@ -43,7 +43,7 @@ const session = (permissions: string[], extra: Record<string, Handler> = {}) =>
     ...extra,
   });
 const upload = async (u: ReturnType<typeof userEvent.setup>, name = 'items.csv', body = CSV) => {
-  await screen.findByText('ملف CSV');
+  await screen.findByText('ملف CSV أو Excel');
   const input = document.querySelector('input[type="file"]') as HTMLInputElement;
   await u.upload(input, new File([body], name, { type: 'text/csv' }));
 };
@@ -72,7 +72,7 @@ describe('items import', () => {
     session(['inventory.item.read']);
     await renderApp('/items');
     await screen.findByRole('heading', { name: 'الأصناف' });
-    expect(screen.queryByRole('link', { name: 'استيراد من CSV' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'استيراد CSV أو Excel' })).not.toBeInTheDocument();
   });
 
   it('sends a user without the permission from the import page back to the list', async () => {
@@ -80,14 +80,14 @@ describe('items import', () => {
     await renderApp('/items/import');
     expect(await screen.findByRole('heading', { name: 'الأصناف' })).toBeInTheDocument();
     expect(
-      screen.queryByRole('heading', { name: 'استيراد الأصناف من CSV' }),
+      screen.queryByRole('heading', { name: 'استيراد الأصناف من CSV أو Excel' }),
     ).not.toBeInTheDocument();
   });
 
   it('shows the entry link with the permission', async () => {
     session(IMPORT);
     await renderApp('/items');
-    expect(await screen.findByRole('link', { name: 'استيراد من CSV' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'استيراد CSV أو Excel' })).toHaveAttribute(
       'href',
       '/items/import',
     );
@@ -97,7 +97,7 @@ describe('items import', () => {
     session(IMPORT);
     const { container } = await renderApp('/items/import');
     expect(
-      await screen.findByRole('heading', { name: 'استيراد الأصناف من CSV' }),
+      await screen.findByRole('heading', { name: 'استيراد الأصناف من CSV أو Excel' }),
     ).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -122,8 +122,8 @@ describe('items import', () => {
     const server = session(IMPORT);
     await renderApp('/items/import');
     const u = userEvent.setup({ applyAccept: false });
-    await upload(u, 'items.xlsx');
-    expect(await screen.findByText('اختر ملفاً بصيغة CSV')).toBeInTheDocument();
+    await upload(u, 'items.pdf');
+    expect(await screen.findByText('اختر ملفاً بصيغة CSV أو Excel (.xlsx)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'معاينة' })).toBeDisabled();
     expect(posts(server.calls)).toHaveLength(0);
   });
@@ -232,7 +232,7 @@ describe('items import', () => {
     // «مثال» بترميز Windows-1256 بعد `1;`. "مثال" in Windows-1256 after `1;`.
     const head = new TextEncoder().encode('code;title\n1;');
     const bytes = new Uint8Array([...head, 0xe3, 0xcb, 0xc7, 0xe1, 0x0a]);
-    await screen.findByText('ملف CSV');
+    await screen.findByText('ملف CSV أو Excel');
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     await u.upload(input, new File([bytes], 'items.csv', { type: 'text/csv' }));
     await u.click(screen.getByRole('checkbox', { name: 'خيارات متقدمة' }));
@@ -265,5 +265,97 @@ describe('items import', () => {
     await u.click(screen.getByRole('button', { name: 'معاينة' }));
     await waitFor(() => expect(posts(server.calls)).toHaveLength(1));
     expect(String(posts(server.calls)[0]?.body)).toContain('1,a\r\n2,b');
+  });
+
+  it('accepts an .xlsx file, sends it as raw bytes with no advanced options, and warns balances are not stored here', async () => {
+    const sent: { body: unknown; type: string | undefined }[] = [];
+    const capture: Handler = (_body, init) => {
+      sent.push({
+        body: init.body,
+        type: (init.headers as Record<string, string>)['content-type'],
+      });
+      return ok({ ...CLEAN, theoreticalBalances: 3 });
+    };
+    const server = session(IMPORT, {
+      'POST /items/import?mode=preview&skipInvalid=false': capture,
+      'POST /items/import?mode=apply&skipInvalid=false': (_body, init) => {
+        sent.push({ body: init.body, type: undefined });
+        return ok({ ...CLEAN, theoreticalBalances: 3, mode: 'apply' });
+      },
+    });
+    await renderApp('/items/import');
+    const u = userEvent.setup();
+    await screen.findByText('ملف CSV أو Excel');
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input.accept).toContain('.xlsx');
+    // بايتات ZIP كما في ملف xlsx حقيقي. ZIP bytes as in a real xlsx file.
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+    await u.upload(input, new File([bytes], 'items.xlsx'));
+    expect(
+      await screen.findByText(/الخيارات المتقدمة وتعيين الأعمدة لملفات CSV فقط/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'خيارات متقدمة' })).toBeDisabled();
+    await u.click(screen.getByRole('button', { name: 'معاينة' }));
+    expect(await screen.findByText('أرصدة نظرية في الملف')).toBeInTheDocument();
+    expect(screen.getByText('أرصدة نظرية في الملف').parentElement).toHaveTextContent('3');
+    // الجسم Blob خام بالنوع الصحيح وبالبايتات نفسها، لا نص CSV. The body is a raw Blob with the right type and the same bytes, not CSV text.
+    expect(sent[0]?.body).toBeInstanceOf(Blob);
+    expect(sent[0]?.type).toContain('spreadsheetml.sheet');
+    expect(new Uint8Array(await (sent[0]?.body as Blob).arrayBuffer())).toEqual(bytes);
+    await u.click(screen.getByRole('button', { name: 'تطبيق الاستيراد' }));
+    await u.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'تطبيق الاستيراد' }),
+    );
+    expect(await screen.findByText(/لا تُخزَّن الأرصدة هنا/)).toBeInTheDocument();
+    expect(screen.getByText(/صفحة أرصدة المهمة واستورد ملف الدورة/)).toBeInTheDocument();
+    expect(posts(server.calls).map((c) => c.key)).toEqual([
+      'POST /items/import?mode=preview&skipInvalid=false',
+      'POST /items/import?mode=apply&skipInvalid=false',
+    ]);
+  });
+
+  it('a bad Excel file is explained in words', async () => {
+    session(IMPORT, {
+      'POST /items/import?mode=preview&skipInvalid=false': () => fail(422, 'IMPORT_BAD_XLSX'),
+    });
+    await renderApp('/items/import');
+    const u = userEvent.setup();
+    await screen.findByText('ملف CSV أو Excel');
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await u.upload(input, new File(['not zip'], 'items.xlsx'));
+    await u.click(screen.getByRole('button', { name: 'معاينة' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('تعذّرت قراءة ملف Excel');
+  });
+
+  it('downloads the cycle template as local CSV and server Excel', async () => {
+    const created: Blob[] = [];
+    const names: string[] = [];
+    URL.createObjectURL = vi.fn((b: Blob | MediaSource) => {
+      created.push(b as Blob);
+      return 'blob:x';
+    });
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    const server = session(IMPORT, {
+      'GET /items/import/cycle-template?format=xlsx': () => ({
+        text: 'PK-binary',
+        headers: { 'content-disposition': 'attachment; filename="cycle-template.xlsx"' },
+      }),
+    });
+    await renderApp('/items/import');
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'قالب الدورة CSV' }));
+    expect(names).toEqual(['cycle-template.csv']);
+    expect(await created[0]?.text()).toContain('الباركود');
+    expect(server.calls.some((c) => c.key.includes('cycle-template'))).toBe(false);
+    await u.click(screen.getByRole('button', { name: 'قالب الدورة Excel' }));
+    await waitFor(() => expect(names).toEqual(['cycle-template.csv', 'cycle-template.xlsx']));
+    expect(server.calls.some((c) => c.key === 'GET /items/import/cycle-template?format=xlsx')).toBe(
+      true,
+    );
   });
 });
