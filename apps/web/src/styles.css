@@ -1,3 +1,39 @@
+/* نظام التصميم المرئي: هوية زمردية/ذهبية، تسلسل واضح، أهداف لمس كبيرة، وحركة خفيفة لا تبطئ المسح المتتالي. */
+/* Visual design system: emerald/gold identity, clear hierarchy, large touch targets, light motion that never slows rapid scanning. */
+
+:root {
+  --brand-900: #033d2b;
+  --brand-800: #044f37;
+  --brand-700: #056243;
+  --brand-600: #067a52;
+  --gold-500: #dd9812;
+  --gold-400: #e9ae2e;
+  --page-bg: #f2f6f3;
+  --surface: #ffffff;
+  --ink: #14231d;
+  --muted: #5a6d64;
+  --line: #dce7df;
+  --hero-gradient: linear-gradient(135deg, #033d2b 0%, #056243 55%, #067a52 100%);
+}
+
+[data-mantine-color-scheme='dark'] {
+  --page-bg: #0d1512;
+  --surface: #16211c;
+  --ink: #eef5f1;
+  --muted: #a7bab0;
+  --line: #26362e;
+  --hero-gradient: linear-gradient(135deg, #02291c 0%, #04402c 55%, #056243 100%);
+}
+
+body {
+  background:
+    radial-gradient(900px 420px at 85% -120px, rgba(45, 187, 136, 0.14), transparent 60%),
+    radial-gradient(700px 380px at 0% -80px, rgba(233, 174, 46, 0.1), transparent 55%),
+    var(--page-bg);
+  color: var(--ink);
+  min-height: 100dvh;
+}
+
 /* وصلة تخطّي للوحة المفاتيح، ظاهرة عند التركيز فقط. A keyboard skip link, visible only on focus. */
 .skip-link {
   position: absolute;
@@ -8,8 +44,357 @@
   background: var(--mantine-color-body);
   color: var(--mantine-color-text);
   border: 2px solid var(--mantine-primary-color-filled);
-  border-radius: 4px;
+  border-radius: 10px;
 }
 .skip-link:focus {
   inset-block-start: 8px;
+}
+
+/* الترويسة والتنقّل. Header and navigation. */
+.mantine-AppShell-header {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.mantine-AppShell-navbar {
+  background: var(--hero-gradient);
+  border-inline-end: none;
+  color: #fff;
+}
+.mantine-AppShell-navbar .mantine-NavLink-root {
+  color: rgba(255, 255, 255, 0.86);
+  font-weight: 600;
+  min-height: 48px;
+  margin-bottom: 4px;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s ease;
+}
+.mantine-AppShell-navbar .mantine-NavLink-root:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.mantine-AppShell-navbar .mantine-NavLink-root[data-active] {
+  background: linear-gradient(90deg, rgba(233, 174, 46, 0.28), rgba(255, 255, 255, 0.14));
+  color: #fff;
+  box-shadow: inset 3px 0 0 var(--gold-400);
+}
+[dir='rtl'] .mantine-AppShell-navbar .mantine-NavLink-root[data-active] {
+  box-shadow: inset -3px 0 0 var(--gold-400);
+}
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--hero-gradient);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(3, 61, 43, 0.28);
+  flex: none;
+}
+.user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+[dir='rtl'] .user-chip {
+  padding: 4px 4px 4px 12px;
+}
+.user-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--gold-400), var(--gold-500));
+  color: #3a2703;
+  font-weight: 800;
+}
+
+/* عناوين الصفحات بشريط ذهبي. Page titles with a gold accent bar. */
+#main h1 {
+  position: relative;
+  padding-inline-start: 16px;
+  letter-spacing: -0.01em;
+}
+#main h1::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 4px;
+  width: 5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--gold-400), var(--brand-600));
+}
+#main .hero-band h1::before,
+#main .count-hero h1::before {
+  display: none;
+}
+#main .hero-band h1,
+#main .count-hero h1 {
+  padding-inline-start: 0;
+}
+
+/* البطاقات والجداول. Cards and tables. */
+.mantine-Card-root,
+.mantine-Paper-root {
+  border-color: var(--line);
+}
+.stat-card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.stat-card::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: 4px;
+  background: var(--stat-accent, var(--brand-600));
+}
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(3, 61, 43, 0.14);
+}
+.mantine-Table-thead th {
+  background: color-mix(in srgb, var(--brand-600) 8%, var(--surface));
+  font-weight: 800;
+  white-space: nowrap;
+}
+.mantine-Table-table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* أزرار وحقول أوضح وأكبر. Clearer, larger buttons and inputs. */
+.mantine-Button-root {
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    background 0.12s ease;
+}
+.mantine-Button-root:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+.mantine-Button-root:not(:disabled):active {
+  transform: translateY(0) scale(0.99);
+}
+.mantine-Input-input {
+  background: var(--surface);
+  border-color: var(--line);
+}
+.mantine-Input-input:focus,
+.mantine-Input-input:focus-within {
+  border-color: var(--brand-600);
+  box-shadow: 0 0 0 3px rgba(45, 187, 136, 0.25);
+}
+:focus-visible {
+  outline: 3px solid rgba(233, 174, 46, 0.75);
+  outline-offset: 2px;
+}
+
+/* شاشة العدّ: حقل مسح ضخم أحادي المسافة وزر إضافة بارز. Counting: a huge monospace scan field and a prominent add button. */
+.scan-field .mantine-Input-input {
+  min-height: 64px;
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  border-width: 2px;
+  border-color: var(--brand-600);
+  box-shadow: 0 0 0 4px rgba(45, 187, 136, 0.16);
+}
+.qty-field .mantine-Input-input {
+  min-height: 56px;
+  font-size: 1.25rem;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.count-hero {
+  background: var(--hero-gradient) !important;
+  color: #fff;
+  border-radius: 20px;
+  box-shadow: 0 14px 34px rgba(3, 61, 43, 0.28);
+}
+.hero-band {
+  background: var(--hero-gradient);
+  color: #fff;
+  border-radius: 24px;
+  padding: 28px;
+  box-shadow: 0 16px 38px rgba(3, 61, 43, 0.26);
+  position: relative;
+  overflow: hidden;
+}
+.hero-band::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: -70px;
+  inset-block-start: -70px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(233, 174, 46, 0.4), transparent 65%);
+  pointer-events: none;
+}
+@keyframes scan-pop {
+  0% {
+    transform: scale(0.98);
+  }
+  60% {
+    transform: scale(1.015);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.scan-success {
+  animation: scan-pop 0.22s ease;
+  border-color: var(--brand-600) !important;
+}
+
+/* شاشة الدخول. Sign-in screen. */
+.login-shell {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+}
+.login-hero {
+  background: var(--hero-gradient);
+  color: #fff;
+  padding: clamp(28px, 5vw, 64px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 20px;
+  position: relative;
+  overflow: hidden;
+}
+.login-hero::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: -110px;
+  inset-block-end: -110px;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(233, 174, 46, 0.45), transparent 65%);
+}
+.login-form-side {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(20px, 4vw, 48px);
+}
+.login-feature {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+}
+.login-feature-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--gold-400);
+  flex: none;
+}
+@media (max-width: 48em) {
+  .login-shell {
+    grid-template-columns: 1fr;
+  }
+  .login-hero {
+    padding: 28px 20px 8px;
+    background: transparent;
+    color: var(--ink);
+  }
+  .login-hero::after {
+    display: none;
+  }
+  .login-features {
+    display: none;
+  }
+}
+
+/* تنقّل سفلي للهاتف. Mobile bottom navigation. */
+.bottom-nav {
+  display: none;
+}
+@media (max-width: 48em) {
+  .bottom-nav {
+    position: fixed;
+    inset-inline: 10px;
+    inset-block-end: calc(10px + env(safe-area-inset-bottom));
+    z-index: 200;
+    display: flex;
+    justify-content: space-around;
+    gap: 2px;
+    padding: 8px 6px;
+    border-radius: 22px;
+    background: color-mix(in srgb, var(--brand-900) 94%, transparent);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 16px 36px rgba(3, 61, 43, 0.35);
+  }
+  .bottom-nav a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 56px;
+    min-height: 52px;
+    justify-content: center;
+    padding: 4px 6px;
+    border-radius: 16px;
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .bottom-nav a[data-active='true'] {
+    background: rgba(233, 174, 46, 0.24);
+    color: #fff;
+  }
+  #main {
+    padding-bottom: 110px;
+  }
+}
+
+/* دخول خفيف للمحتوى دون إبطاء. Light content entrance. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+#main > * {
+  animation: rise-in 0.25s ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

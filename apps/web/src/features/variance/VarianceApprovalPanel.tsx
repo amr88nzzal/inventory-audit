@@ -193,7 +193,7 @@ export const VarianceApprovalPanel = ({
                         <Badge color="green" variant="light">
                           {t('variance.approved')}
                         </Badge>
-                        <Text size="xs" c="dimmed" dir="auto">
+                        <Text size="sm" c="dimmed" dir="auto">
                           {`${i.reasonName ?? ''} — ${i.approvedBy ?? ''}`}
                         </Text>
                       </Stack>

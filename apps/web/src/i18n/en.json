@@ -1,6 +1,7 @@
 {
   "app": {
-    "name": "Inventory"
+    "name": "Inventory",
+    "tagline": "Accurate counting, zero fuss"
   },
   "common": {
     "loading": "Loading…",
@@ -38,7 +39,12 @@
     "companyInvalid": "3-32 characters: lowercase letters, digits and dashes",
     "invalidCredentials": "Incorrect sign-in details",
     "locked": "The account is temporarily locked after failed attempts. Try later.",
-    "tooMany": "Too many attempts. Wait a moment and try again."
+    "tooMany": "Too many attempts. Wait a moment and try again.",
+    "heroTitle": "Count your warehouse fast and right",
+    "heroText": "Barcode scanning, blind counting, and accounting-ready variances — on desktop or phone.",
+    "featureScan": "Barcode reader and ×24 pack units",
+    "featureBlind": "Blind counting that keeps counts honest",
+    "featureReports": "Separate and combined Excel reports"
   },
   "changePassword": {
     "title": "Change password",
