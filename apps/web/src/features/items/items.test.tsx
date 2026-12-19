@@ -277,3 +277,23 @@ describe('item detail', () => {
     expect(await screen.findByRole('heading', { name: 'الأصناف' })).toBeInTheDocument();
   });
 });
+
+describe('import-hidden items', () => {
+  it('the toggle includes hidden items, badges them, and restore patches importHidden', async () => {
+    const hidden = { ...I1, id: 'i9', barcode: '6290009', source: 'import', importHidden: true };
+    const server = session(FULL, {
+      [BASE]: () => listBody([I1]),
+      [`${BASE}&includeHidden=true`]: () => listBody([I1, hidden]),
+      'PATCH /items/i9': () => ok({ ...hidden, importHidden: false }),
+    });
+    await renderApp('/items');
+    const u = userEvent.setup();
+    await screen.findByRole('link', { name: '6290001' });
+    await u.click(screen.getByLabelText('إظهار المخفية من الاستيراد'));
+    expect(await screen.findByText('مخفي من الاستيراد')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'إظهار' }));
+    await waitFor(() => expect(server.calls.some((c) => c.key === 'PATCH /items/i9')).toBe(true));
+    const patch = server.calls.find((c) => c.key === 'PATCH /items/i9');
+    expect(patch?.body).toMatchObject({ importHidden: false, version: 4 });
+  });
+});

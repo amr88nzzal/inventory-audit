@@ -164,6 +164,9 @@ export interface AuditTasksTable extends AuditColumns {
   closing_note: string | null;
   scope_categories: string[] | null;
   scope_suppliers: string[] | null;
+  last_exported_at: Date | null;
+  last_export_kind: string | null;
+  last_export_fingerprint: string | null;
 }
 
 export interface AuditTaskResultsTable {
@@ -342,6 +345,9 @@ export interface ItemsTable extends AuditColumns {
   base_unit: Generated<string>;
   tolerance_pct: string | null;
   active: Generated<boolean>;
+  source: Generated<'manual' | 'import'>;
+  import_hidden: Generated<boolean>;
+  last_imported_at: Date | null;
 }
 
 export interface ItemUnitsTable {

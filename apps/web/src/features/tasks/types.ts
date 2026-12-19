@@ -1,6 +1,11 @@
 export const TASK_STATUSES = ['draft', 'in_progress', 'closed', 'cancelled'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+export interface ExportState {
+  status: 'never' | 'exported' | 'changed';
+  lastExportedAt: string | null;
+  lastExportKind: string | null;
+}
 export interface Task {
   id: string;
   taskNo: number;
@@ -27,6 +32,7 @@ export interface Task {
   balancesCount: number | null;
   balancesUploadedAt: string | null;
   assignees: { userId: string; displayName: string }[];
+  exportState: ExportState | null;
   version: number;
   createdAt: string;
 }

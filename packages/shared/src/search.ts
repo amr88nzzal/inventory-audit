@@ -9,14 +9,17 @@ const TATWEEL = /ـ/g;
 // حدّ أعلى للكلمات كي لا يتضخم الاستعلام. Search words: each word (or fragment) is an independent condition in any order,
 // so "قم رس ابي" matches "قميص رسمي ابيض". Capped so the query cannot balloon.
 export const MAX_SEARCH_WORDS = 8;
-export const searchTerms = (text: string): string[] =>
-  [
+export const searchTerms = (text: string): string[] => {
+  const terms = [
     ...new Set(
       normalizeSearch(text)
         .split(' ')
         .filter((w) => w !== ''),
     ),
   ].slice(0, MAX_SEARCH_WORDS);
+  // بحث من علامات ترقيم فقط لا يطابق شيئًا، لا كل شيء. A punctuation-only search matches nothing, not everything.
+  return terms.length === 0 && text.trim() !== '' ? ['\u0000'] : terms;
+};
 
 // كلمات خام (بلا تطبيع عربي) للأعمدة غير المطبَّعة كالأسماء والعناوين. Raw words (no Arabic normalization) for non-normalized columns such as names and titles.
 export const rawSearchTerms = (text: string): string[] =>
@@ -35,7 +38,13 @@ export const normalizeSearch = (text: string): string =>
     .replace(DIACRITICS, '')
     .replace(TATWEEL, '')
     .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
+    .replace(/[ىی]/g, 'ي')
+    .replace(/ک/g, 'ك')
+    .replace(/گ/g, 'ك')
+    .replace(/چ/g, 'ج')
+    .replace(/پ/g, 'ب')
+    .replace(/ڤ/g, 'ف')
+    .replace(/[،؛؟«»"'()[\]{}<>|/\\–—:;,.!?]/g, ' ')
     .replace(/ة/g, 'ه')
     .replace(/ؤ/g, 'و')
     .replace(/ئ/g, 'ي')

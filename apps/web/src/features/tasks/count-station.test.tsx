@@ -22,6 +22,7 @@ const TASK = {
   closedAt: null,
   cancelledAt: null,
   balancesCount: 0,
+  exportState: null,
   balancesUploadedAt: null,
   assignees: [{ userId: 'u1', displayName: 'أنا' }],
   version: 3,
@@ -836,7 +837,7 @@ describe('count station: damaged quantity', () => {
     });
     await renderApp('/tasks/t1/count');
     const u = userEvent.setup();
-    const sw = await screen.findByRole('switch', { name: /تالف/ });
+    const sw = await screen.findByRole('switch', { name: /^تالف/ });
     return { server, u, sw };
   };
   const photoInput = async () => {
@@ -886,7 +887,7 @@ describe('count station: damaged quantity', () => {
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
     expect((await screen.findAllByText(/صورة التلف إلزامية/)).length).toBeGreaterThan(0);
     expect(scans(server)).toHaveLength(1);
-    await u.click(screen.getByRole('switch', { name: /تالف/ }));
+    await u.click(screen.getByRole('switch', { name: /^تالف/ }));
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
     await waitFor(() => expect(scans(server)).toHaveLength(2));
     expect(events(scans(server)[1]!)[0]).toMatchObject({ kind: 'count' });
@@ -910,8 +911,8 @@ describe('count station: damaged quantity', () => {
     const { server, u, sw } = await open();
     await u.click(sw);
     await u.upload(await photoInput(), file());
-    await u.click(screen.getByRole('switch', { name: /تالف/ }));
-    await u.click(screen.getByRole('switch', { name: /تالف/ }));
+    await u.click(screen.getByRole('switch', { name: /^تالف/ }));
+    await u.click(screen.getByRole('switch', { name: /^تالف/ }));
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
     expect((await screen.findAllByText(/صورة التلف إلزامية/)).length).toBeGreaterThan(0);
     expect(scans(server)).toHaveLength(0);

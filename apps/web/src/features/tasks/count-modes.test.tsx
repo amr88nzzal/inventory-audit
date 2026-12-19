@@ -21,6 +21,7 @@ const TASK = {
   closedAt: null,
   cancelledAt: null,
   balancesCount: 0,
+  exportState: null,
   balancesUploadedAt: null,
   assignees: [{ userId: 'u1', displayName: 'أنا' }],
   version: 3,
@@ -82,13 +83,13 @@ describe('count station: +1 mode', () => {
     const first = await renderApp('/tasks/t1/count');
     const u = userEvent.setup();
     // التالف يعمل قبل +1، وبدء +1 يطفئه ويعطّله. Damaged works before +1; starting +1 turns it off and disables it.
-    const damaged = await screen.findByRole('switch', { name: /تالف/ });
+    const damaged = await screen.findByRole('switch', { name: /^تالف/ });
     await u.click(damaged);
     expect(damaged).toBeChecked();
     await u.click(screen.getByText('+1'));
     expect(localStorage.getItem('inventory.count.mode')).toBe('plusOne');
-    expect(screen.getByRole('switch', { name: /تالف/ })).toBeDisabled();
-    expect(screen.getByRole('switch', { name: /تالف/ })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: /^تالف/ })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: /^تالف/ })).not.toBeChecked();
     const qty = screen.getByLabelText('الكمية');
     expect(qty).toHaveValue('1');
     expect(qty).toBeDisabled();
@@ -314,6 +315,7 @@ describe('count station: blind task', () => {
         ...TASK,
         blindCount: true,
         balancesCount: null,
+        exportState: null,
         balancesUploadedAt: null,
         tolerancePct: null,
         closingNote: null,

@@ -111,6 +111,7 @@ export const updateItemSchema = z
     tolerancePct: percentSchema.nullable().optional(),
     units: unitsSchema.optional(),
     active: z.boolean().optional(),
+    importHidden: z.boolean().optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), { message: 'Nothing to update' });
@@ -121,6 +122,7 @@ export const itemListQuerySchema = paginationSchema.extend({
   category: z.string().trim().max(120).optional(),
   supplier: z.string().trim().max(120).optional(),
   active: z.enum(['true', 'false']).optional(),
+  includeHidden: z.enum(['true', 'false']).optional(),
   sort: z.enum(ITEM_SORTS).default('name'),
   dir: z.enum(['asc', 'desc']).default('asc'),
 });

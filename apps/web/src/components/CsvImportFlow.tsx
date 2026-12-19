@@ -18,6 +18,7 @@ import {
   FileInput,
   Group,
   Select,
+  SimpleGrid,
   Stack,
   Table,
   Text,
@@ -113,6 +114,7 @@ export const CsvImportFlow = ({
   onApplied,
   afterResult,
   advanced,
+  hideAbsentOption,
 }: {
   endpoint: string;
   template: { text: string; filename: string };
@@ -125,6 +127,8 @@ export const CsvImportFlow = ({
   afterResult?: React.ReactNode | ((r: ImportReport) => React.ReactNode);
   // يفعّل «خيارات متقدمة»: الترميز والفاصل وصف الرأس وتعيين الأعمدة. Enables the «advanced options»: encoding, delimiter, header row and column mapping.
   advanced?: AdvancedImport;
+  // خيار إخفاء الأصناف الغائبة عن الملف (مصدرها الاستيراد فقط). Option to hide items absent from the file (import-sourced only).
+  hideAbsentOption?: boolean;
 }) => {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -135,6 +139,7 @@ export const CsvImportFlow = ({
   const [text, setText] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [skipInvalid, setSkipInvalid] = useState(false);
+  const [hideAbsent, setHideAbsent] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [adv, setAdv] = useState(false);
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
@@ -191,6 +196,7 @@ export const CsvImportFlow = ({
   const run = useMutation({
     mutationFn: async (mode: 'preview' | 'apply') => {
       const q = new URLSearchParams({ mode, skipInvalid: String(skipInvalid) });
+      if (hideAbsentOption && hideAbsent) q.set('hideAbsent', 'true');
       const path = `${endpoint}?${q.toString()}`;
       // Excel بايتات خاماً إلى نقطة النهاية نفسها وبالاستعلام نفسه؛ CSV نصاً كما كان.
       // Excel as raw bytes to the same endpoint with the same query; CSV as text as before.
@@ -359,6 +365,18 @@ export const CsvImportFlow = ({
               run.reset();
             }}
           />
+          {hideAbsentOption && (
+            <Checkbox
+              label={t('import.hideAbsent')}
+              description={t('import.hideAbsentHint')}
+              checked={hideAbsent}
+              onChange={(e) => {
+                setHideAbsent(e.currentTarget.checked);
+                setReport(null);
+                run.reset();
+              }}
+            />
+          )}
           <Group>
             <Button
               onClick={() => run.mutate('preview')}
@@ -392,16 +410,18 @@ export const CsvImportFlow = ({
                 {t(applied ? 'import.badgeApplied' : 'import.badgePreview')}
               </Badge>
             </Group>
-            <Table>
-              <Table.Tbody>
-                {stats(report).map(([k, v]) => (
-                  <Table.Tr key={k}>
-                    <Table.Th scope="row">{t(k)}</Table.Th>
-                    <Table.Td>{v}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+            <SimpleGrid cols={{ base: 2, sm: 3 }} aria-label={t('import.diffTitle')}>
+              {stats(report).map(([k, v]) => (
+                <Card key={k} withBorder padding="sm">
+                  <Text size="sm" c="dimmed">
+                    {t(k)}
+                  </Text>
+                  <Text fw={800} size="xl">
+                    {v}
+                  </Text>
+                </Card>
+              ))}
+            </SimpleGrid>
             {report.ignoredColumns.length > 0 && (
               <Alert color="orange">
                 {t('import.ignoredColumns', { cols: report.ignoredColumns.join('، ') })}

@@ -27,6 +27,7 @@ import { parseBalancesSearch } from './TaskBalancesPage';
 import { parseResultsSearch } from './TaskResultsPage';
 import { parseScansSearch } from './TaskScansPage';
 import { StatusBadge } from './StatusBadge';
+import { ExportBadge } from './ExportBadge';
 import { TASK_ERRORS, TaskFormModal } from './TaskFormModal';
 import type { Task } from './types';
 
@@ -204,7 +205,10 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
                 {k.title}
               </Title>
             </Stack>
-            <StatusBadge status={k.status} />
+            <Group gap="xs">
+              <StatusBadge status={k.status} />
+              <ExportBadge state={k.exportState} />
+            </Group>
           </Group>
           <Group gap="xs">
             <Badge variant="white" color="dark" leftSection={<Icon name="warehouse" size={15} />}>
