@@ -5,7 +5,16 @@ import { DECIMAL_PATTERN } from './units';
 // الباركود: بلا فراغات، حتى 64 حرفاً (يشمل EAN/UPC/Code128 وأكواد داخلية).
 // Barcode: no whitespace, up to 64 chars (EAN/UPC/Code128 and internal codes).
 export const BARCODE_PATTERN = /^[^\s\p{Cc}]{1,64}$/u;
-export const barcodeSchema = z.string().trim().regex(BARCODE_PATTERN, 'Invalid barcode');
+// بادئة AIM لمعرّف الرمزية: قارئات GS1-128 ترسل ]C1 قبل البيانات (و]E0 لـEAN و]d2 لـDataMatrix…).
+// ليست جزءاً من الباركود المخزن، فتُجرَّد عند كل إدخال حتى يطابق المسح الصنف.
+// AIM symbology identifier: GS1-128 readers send ]C1 before the data (]E0 for EAN, ]d2 for
+// DataMatrix…). It is not part of the stored barcode, so it is stripped on every entry point.
+export const normalizeBarcode = (value: string): string =>
+  value.trim().replace(/^\][A-Za-z][0-9]/u, '');
+export const barcodeSchema = z
+  .string()
+  .transform(normalizeBarcode)
+  .pipe(z.string().regex(BARCODE_PATTERN, 'Invalid barcode'));
 export const nameSchema = z.string().trim().min(1).max(200);
 export const shortText = z.string().trim().min(1).max(120);
 

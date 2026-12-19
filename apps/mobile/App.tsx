@@ -1,5 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createScanFilter, evaluateQuantity, isQuantityExpression } from '@inventory/shared';
+import {
+  createScanFilter,
+  evaluateQuantity,
+  isQuantityExpression,
+  normalizeBarcode,
+} from '@inventory/shared';
 import type { QueuedOp } from '@inventory/shared';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
@@ -187,6 +192,7 @@ export const App = () => {
   const [pickingLocation, setPickingLocation] = useState(false);
   // آخر المواد الممسوحة وتعديل كمية إحداها. The latest scans, and the quantity edit of one.
   const [recent, setRecent] = useState<RecentScan[]>([]);
+  const [recentFilter, setRecentFilter] = useState<'all' | 'unknown' | 'matched'>('all');
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [queue, setQueue] = useState<readonly QueuedOp[]>([]);
   const [permission, requestPermission] = useCameraPermissions();
@@ -397,7 +403,8 @@ export const App = () => {
   };
 
   // المسح اليدوي أو بماسح الجهاز مقصود دائماً فلا يمرّ بمرشّح الكاميرا (يحتاج قراءتين ويقفل المكرر). Manual or device-scanner input is always intentional, so it skips the camera filter (two reads, repeat lock).
-  const onScan = async (barcode: string, intentional = false): Promise<void> => {
+  const onScan = async (rawBarcode: string, intentional = false): Promise<void> => {
+    const barcode = normalizeBarcode(rawBarcode);
     if (!intentional && !gate.current(barcode, Date.now())) return;
     if (!task) {
       feedback('warning');
@@ -1330,50 +1337,81 @@ export const App = () => {
         {recent.length > 0 && (
           <View style={styles.recents}>
             <Text style={styles.recountsTitle}>{`آخر ما جُرد (${recent.length})`}</Text>
-            {recent.map((r) => {
-              const queued = queue.some((q) => q.id === r.id);
-              const open = editing?.id === r.id;
-              return (
-                <View key={r.id} style={styles.recentRow}>
-                  <View style={styles.recentMain}>
-                    <Text style={styles.recentName} numberOfLines={1}>
-                      {r.name ?? r.barcode}
-                    </Text>
-                    <Text style={styles.recentSub}>
-                      {`${r.name ? `${r.barcode} · ` : ''}${queued ? 'بانتظار الإرسال' : 'أُرسل'}`}
-                    </Text>
+            <Text style={styles.recentSub}>
+              {`الأسطر: ${recent.length} · مجموع المجرود: ${recent.reduce((a, r) => a + Number(r.quantity || 0), 0)}`}
+            </Text>
+            <View style={styles.row2}>
+              <Btn
+                flex
+                title={`الكل (${recent.length})`}
+                variant={recentFilter === 'all' ? 'primary' : 'secondary'}
+                onPress={() => setRecentFilter('all')}
+              />
+              <Btn
+                flex
+                title={`غير معرّف (${recent.filter((r) => !r.name).length})`}
+                variant={recentFilter === 'unknown' ? 'primary' : 'secondary'}
+                onPress={() => setRecentFilter('unknown')}
+              />
+              <Btn
+                flex
+                title={`مطابق (${recent.filter((r) => r.name).length})`}
+                variant={recentFilter === 'matched' ? 'primary' : 'secondary'}
+                onPress={() => setRecentFilter('matched')}
+              />
+            </View>
+            {recent
+              .filter((r) =>
+                recentFilter === 'all'
+                  ? true
+                  : recentFilter === 'unknown'
+                    ? !r.name
+                    : Boolean(r.name),
+              )
+              .map((r) => {
+                const queued = queue.some((q) => q.id === r.id);
+                const open = editing?.id === r.id;
+                return (
+                  <View key={r.id} style={styles.recentRow}>
+                    <View style={styles.recentMain}>
+                      <Text style={styles.recentName} numberOfLines={1}>
+                        {r.name ?? 'مادة غير معرّفة'}
+                      </Text>
+                      <Text style={styles.recentSub}>
+                        {`${r.name ? `${r.barcode} · ` : ''}${queued ? 'بانتظار الإرسال' : 'أُرسل'}`}
+                      </Text>
+                    </View>
+                    {open ? (
+                      <>
+                        <TextInput
+                          style={styles.editInput}
+                          value={editing.text}
+                          keyboardType="decimal-pad"
+                          autoFocus
+                          onChangeText={(text) => setEditing({ id: r.id, text })}
+                          accessibilityLabel="الكمية الجديدة"
+                        />
+                        <Btn
+                          title="حفظ"
+                          variant="primary"
+                          onPress={() => {
+                            saveEdit(r).catch((e: Error) => setMessage(`خطأ: ${e.message}`));
+                          }}
+                        />
+                        <Btn title="إلغاء" variant="ghost" onPress={() => setEditing(null)} />
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.recentQty}>{`× ${r.quantity}`}</Text>
+                        <Btn
+                          title="تعديل"
+                          onPress={() => setEditing({ id: r.id, text: r.quantity })}
+                        />
+                      </>
+                    )}
                   </View>
-                  {open ? (
-                    <>
-                      <TextInput
-                        style={styles.editInput}
-                        value={editing.text}
-                        keyboardType="decimal-pad"
-                        autoFocus
-                        onChangeText={(text) => setEditing({ id: r.id, text })}
-                        accessibilityLabel="الكمية الجديدة"
-                      />
-                      <Btn
-                        title="حفظ"
-                        variant="primary"
-                        onPress={() => {
-                          saveEdit(r).catch((e: Error) => setMessage(`خطأ: ${e.message}`));
-                        }}
-                      />
-                      <Btn title="إلغاء" variant="ghost" onPress={() => setEditing(null)} />
-                    </>
-                  ) : (
-                    <>
-                      <Text style={styles.recentQty}>{`× ${r.quantity}`}</Text>
-                      <Btn
-                        title="تعديل"
-                        onPress={() => setEditing({ id: r.id, text: r.quantity })}
-                      />
-                    </>
-                  )}
-                </View>
-              );
-            })}
+                );
+              })}
           </View>
         )}
         {lastUnknown && outcome.tone === 'error' && (

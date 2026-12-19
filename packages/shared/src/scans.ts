@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { paginationSchema } from './pagination';
 import { DECIMAL_PATTERN } from './units';
+import { barcodeSchema } from './items';
 
 // حدّ الدفعة: يكفي لتفريغ طابور دون اتصال على دفعات دون إثقال الطلب الواحد.
 // Batch cap: enough to drain an offline queue in chunks without making one request heavy.
@@ -14,7 +15,7 @@ const countEvent = z
   .object({
     id: eventId,
     kind: z.literal('count'),
-    barcode: z.string().regex(/^[^\s\p{Cc}]{1,64}$/u),
+    barcode: barcodeSchema,
     // الكمية موجبة. A positive quantity.
     quantity: z
       .string()
@@ -33,7 +34,7 @@ const damagedEvent = z
   .object({
     id: eventId,
     kind: z.literal('damaged'),
-    barcode: z.string().regex(/^[^\s\p{Cc}]{1,64}$/u),
+    barcode: barcodeSchema,
     quantity: z
       .string()
       .regex(DECIMAL_PATTERN)
