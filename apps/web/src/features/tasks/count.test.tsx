@@ -273,7 +273,7 @@ describe('count from the browser', () => {
     const u = userEvent.setup();
     await u.type(await screen.findByLabelText('الباركود'), '888{Enter}');
     expect(await screen.findByText(/فاشلة: 1/)).toBeInTheDocument();
-    expect(screen.getByText(/ITEM_OUT_OF_SCOPE/)).toBeInTheDocument();
+    expect(screen.getAllByText(/خارج نطاق المهمة/).length).toBeGreaterThan(0);
     // لا إعادة تلقائية. No automatic retry.
     await new Promise((r) => setTimeout(r, 3500));
     expect(post(server)).toHaveLength(1);

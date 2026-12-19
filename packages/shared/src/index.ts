@@ -83,6 +83,7 @@ export { toBaseQuantity, DECIMAL_PATTERN } from './units';
 export {
   addItemBarcodeSchema,
   BARCODE_PATTERN,
+  barcodeCandidates,
   normalizeBarcode,
   createItemSchema,
   ITEM_SORTS,

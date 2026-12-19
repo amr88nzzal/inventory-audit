@@ -229,7 +229,10 @@ export const createTaskRouter = (
   router.post('/tasks/:id/scans', requirePermission('inventory.task.scan'), async (req, res) => {
     const id = idParam(req);
     const batch = parseInput(scanBatchSchema, req.body);
-    res.json({ data: await submitScans(deps, actorOf(req), id, batch), meta: {} });
+    res.json({
+      data: await submitScans(deps, actorOf(req), id, batch, await seesAll(req)),
+      meta: {},
+    });
   });
 
   // بطاقة الصنف قبل التسجيل (للعدّاد المسند فقط). The item card before saving (assigned counters only).
@@ -242,6 +245,7 @@ export const createTaskRouter = (
         actorOf(req),
         idParam(req),
         String(req.params['barcode']),
+        await seesAll(req),
       );
       res.json({ data, meta: {} });
     },
@@ -254,7 +258,7 @@ export const createTaskRouter = (
     async (req, res) => {
       const q = parseInput(itemSearchQuerySchema, req.query);
       res.json({
-        data: await searchItemsForCount(deps, actorOf(req), idParam(req), q.q),
+        data: await searchItemsForCount(deps, actorOf(req), idParam(req), q.q, await seesAll(req)),
         meta: {},
       });
     },

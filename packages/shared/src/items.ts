@@ -11,6 +11,31 @@ export const BARCODE_PATTERN = /^[^\s\p{Cc}]{1,64}$/u;
 // DataMatrix…). It is not part of the stored barcode, so it is stripped on every entry point.
 export const normalizeBarcode = (value: string): string =>
   value.trim().replace(/^\][A-Za-z][0-9]/u, '');
+
+// صيغ مكافئة لباركود رقمي عند المطابقة فقط: حشو GTIN بالأصفار (UPC/EAN/GTIN-14)
+// وسلسلة GS1 تحمل GTIN ثم بيانات إضافية (تسلسلي) بلا فواصل ظاهرة. لا نغيّر
+// الباركود المخزن ولا حدث المسح؛ نوسّع مرشحات البحث فلا يضيع صنف معرّف.
+// Equivalent forms of a numeric barcode, for matching only: GTIN zero-padding
+// (UPC/EAN/GTIN-14) and a GS1 string carrying a GTIN plus extra data (serial)
+// with no visible separators. Stored barcodes and scan events stay untouched;
+// only lookup candidates widen, so a defined item is never lost.
+export const barcodeCandidates = (value: string): string[] => {
+  const code = normalizeBarcode(value);
+  const out = new Set<string>([code]);
+  if (!/^\d+$/u.test(code)) return [...out];
+  const addGtinForms = (gtin: string) => {
+    const bare = gtin.replace(/^0+/u, '') || '0';
+    out.add(bare);
+    for (const len of [8, 12, 13, 14]) if (bare.length <= len) out.add(bare.padStart(len, '0'));
+  };
+  if (code.length >= 8 && code.length <= 14) addGtinForms(code);
+  // معرّف تطبيق GS1 ‏01/02 يتبعه GTIN-14 ثم بيانات أخرى. GS1 AI 01/02, then a GTIN-14, then more data.
+  if (/^0[12]\d{14}/u.test(code)) addGtinForms(code.slice(2, 16));
+  // GTIN-14 يتبعه تسلسلي ملتصق كما ترسله بعض القارئات بعد تجريد الفواصل.
+  // A GTIN-14 followed by a glued-on serial, as some readers send after stripping separators.
+  if (code.length > 14) addGtinForms(code.slice(0, 14));
+  return [...out];
+};
 export const barcodeSchema = z
   .string()
   .transform(normalizeBarcode)

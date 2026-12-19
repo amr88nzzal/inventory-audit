@@ -126,6 +126,8 @@ const REJECT_ERRORS: Record<string, string> = {
   INVALID_LOCATION: 'count.errGeneric',
   INVALID_PHOTO: 'count.errDamagePhoto',
   IDEMPOTENCY_KEY_REUSED: 'count.errGeneric',
+  NOT_FOUND: 'scans.errNotAssigned',
+  TASK_NOT_RUNNING: 'scans.errNotRunning',
 };
 // آخر 6 إدخالات تكفي للتأكد دون إطالة الصفحة. The last 6 entries are enough to double-check without a long page.
 const KEEP = 6;
@@ -1182,7 +1184,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
               .map((q) => (
                 <Group key={q.id} justify="space-between" wrap="nowrap">
                   <Text size="sm" dir="auto">
-                    {`${payloadOf(q).meta.barcode} × ${formatQty(payloadOf(q).meta.quantity)} · ${q.lastError ?? ''}`}
+                    {`${payloadOf(q).meta.barcode} × ${formatQty(payloadOf(q).meta.quantity)} · ${t(REJECT_ERRORS[q.lastError ?? ''] ?? 'count.queueFailedHint')}`}
                   </Text>
                   <Button
                     size="sm"
