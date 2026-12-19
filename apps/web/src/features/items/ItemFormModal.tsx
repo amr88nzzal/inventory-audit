@@ -17,7 +17,7 @@ interface FormValues {
   baseUnit: string;
   tolerancePct: string;
   active: boolean;
-  units: { name: string; factor: string }[];
+  units: { id?: string; name: string; factor: string; barcode: string }[];
 }
 export type ItemPayload = Record<string, unknown>;
 
@@ -54,7 +54,12 @@ const fromItem = (i: Item): FormValues => ({
   baseUnit: i.baseUnit,
   tolerancePct: i.tolerancePct ?? '',
   active: i.active,
-  units: i.units,
+  units: i.units.map((u) => ({
+    id: u.id,
+    name: u.name,
+    factor: u.factor,
+    barcode: u.barcode ?? '',
+  })),
 });
 
 // نبني الحمولة ثم نمرّرها على مخطط الخادم نفسه (shared) فلا تتباعد القواعد.
@@ -63,7 +68,18 @@ const payloadOf = (v: FormValues, mode: 'create' | 'edit', version: number): Ite
   const base: ItemPayload = {
     barcode: v.barcode,
     name: v.name,
-    units: v.units,
+    // الفارغ يمسح باركود الوحدة عند التعديل ويعني «بلا باركود» عند الإنشاء.
+    // Blank clears the unit barcode on edit and means "no barcode" on create.
+    units: v.units.map((u) => ({
+      ...(u.id ? { id: u.id } : {}),
+      name: u.name,
+      factor: u.factor,
+      ...(u.barcode.trim() !== ''
+        ? { barcode: u.barcode.trim() }
+        : mode === 'edit'
+          ? { barcode: null }
+          : {}),
+    })),
   };
   // الفارغ يترك الافتراضي في الخادم عند الإنشاء. Empty leaves the server default on create.
   if (v.baseUnit.trim() !== '') base['baseUnit'] = v.baseUnit;
@@ -196,6 +212,13 @@ export const ItemFormModal = ({
                   {...register(`units.${i}.factor`)}
                   error={errors.units?.[i]?.factor ? t('items.factorInvalid') : undefined}
                 />
+                <TextInput
+                  aria-label={t('items.unitBarcode', { n: i + 1 })}
+                  placeholder={t('items.unitBarcodePh')}
+                  dir="ltr"
+                  {...register(`units.${i}.barcode`)}
+                  error={errors.units?.[i]?.barcode ? t('items.fieldInvalid') : undefined}
+                />
                 <Button
                   variant="light"
                   color="red"
@@ -209,7 +232,7 @@ export const ItemFormModal = ({
             <Button
               variant="default"
               w="fit-content"
-              onClick={() => units.append({ name: '', factor: '' })}
+              onClick={() => units.append({ name: '', factor: '', barcode: '' })}
               disabled={units.fields.length >= 10}
             >
               {t('items.addUnit')}

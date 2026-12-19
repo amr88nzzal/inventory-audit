@@ -134,16 +134,52 @@ export const importItems = async (
     }
 
     // الوحدة الأساسية الجديدة ألا تطابق اسم وحدة إضافية للصنف. The new base unit must not equal one of the item's extra units.
-    const unitsByItem = new Map<string, string[]>();
+    const unitsByItem = new Map<
+      string,
+      { id: string; name: string; factor: string; barcode: string | null }[]
+    >();
     const existingIds = [...existing.values()].map((e) => e.id);
     for (const part of chunks(existingIds)) {
       const us = await trx
         .selectFrom('item_units')
-        .select(['item_id', 'name'])
+        .select(['id', 'item_id', 'name', 'factor', 'barcode'])
         .where('item_id', 'in', part)
         .execute();
       for (const u of us)
-        unitsByItem.set(u.item_id, [...(unitsByItem.get(u.item_id) ?? []), u.name.toLowerCase()]);
+        unitsByItem.set(u.item_id, [
+          ...(unitsByItem.get(u.item_id) ?? []),
+          { id: u.id, name: u.name, factor: u.factor, barcode: u.barcode },
+        ]);
+    }
+
+    // فضاء باركود واحد: من يملك أي باركود في الملف كوحدة تعبئة لصنف حيّ؟
+    // One barcode namespace: who owns any file barcode as a pack unit of a live item?
+    const unitOwner = new Map<string, { itemId: string; unitName: string; itemName: string }>();
+    const allCodes = parsed.rows.flatMap((r) => [
+      r.barcode,
+      ...(r.altBarcodes ?? []),
+      ...(r.packUnits ?? []).flatMap((u) => (u.barcode ? [u.barcode] : [])),
+    ]);
+    for (const part of chunks(allCodes)) {
+      const found = await trx
+        .selectFrom('item_units as u')
+        .innerJoin('items as i', 'i.id', 'u.item_id')
+        .select([
+          'u.barcode as barcode',
+          'u.item_id as item_id',
+          'u.name as unit_name',
+          'i.name as item_name',
+        ])
+        .where('u.barcode', 'in', part)
+        .where('i.deleted_at', 'is', null)
+        .execute();
+      for (const f of found)
+        if (f.barcode)
+          unitOwner.set(f.barcode, {
+            itemId: f.item_id,
+            unitName: f.unit_name,
+            itemName: f.item_name,
+          });
     }
 
     const dbErrors: ImportRowError[] = [];
@@ -170,7 +206,11 @@ export const importItems = async (
         });
         continue;
       }
-      if (cur && row.baseUnit && unitsByItem.get(cur.id)?.includes(row.baseUnit.toLowerCase())) {
+      if (
+        cur &&
+        row.baseUnit &&
+        unitsByItem.get(cur.id)?.some((u) => u.name.toLowerCase() === row.baseUnit!.toLowerCase())
+      ) {
         dbErrors.push({
           line: row.line,
           field: 'baseUnit',
@@ -192,12 +232,87 @@ export const importItems = async (
         });
         continue;
       }
+      // الباركود الأساسي أو البديل لا يكون باركود وحدة تعبئة قائماً.
+      // The primary or an alternative barcode must not be an existing pack-unit barcode.
+      const primaryUnit = unitOwner.get(row.barcode);
+      if (primaryUnit && primaryUnit.itemId !== cur?.id) {
+        dbErrors.push({
+          line: row.line,
+          field: 'barcode',
+          code: 'BARCODE_TAKEN',
+          message: `This barcode is the pack unit "${primaryUnit.unitName}" of the item "${primaryUnit.itemName}"`,
+        });
+        continue;
+      }
+      const altUnit = (row.altBarcodes ?? []).find((a) => unitOwner.has(a));
+      if (altUnit !== undefined) {
+        const o = unitOwner.get(altUnit)!;
+        dbErrors.push({
+          line: row.line,
+          field: 'barcodes',
+          code: 'BARCODE_TAKEN',
+          message: `The barcode ${altUnit} is the pack unit "${o.unitName}" of the item "${o.itemName}"`,
+        });
+        continue;
+      }
+      // باركود التعبئة لا يصطدم بصنف/بديل/وحدة أخرى، ولا باسم يخالف الوحدة الأساسية القائمة.
+      // A pack barcode must not collide with an item/alias/other unit, nor its name with the stored base unit.
+      let packError: ImportRowError | null = null;
+      for (const pu of row.packUnits ?? []) {
+        if (cur && pu.name.toLowerCase() === (row.baseUnit ?? cur.base_unit).toLowerCase()) {
+          packError = {
+            line: row.line,
+            field: 'packUnit',
+            code: 'BASE_UNIT_CONFLICT',
+            message: 'A pack unit cannot repeat the base unit name',
+          };
+          break;
+        }
+        if (!pu.barcode) continue;
+        const prim = altOwner.get(pu.barcode);
+        if (prim !== undefined) {
+          packError = {
+            line: row.line,
+            field: 'packBarcode',
+            code: 'BARCODE_TAKEN',
+            message: `The pack barcode ${pu.barcode} belongs to another item or alias`,
+          };
+          break;
+        }
+        const uo = unitOwner.get(pu.barcode);
+        if (uo && !(uo.itemId === cur?.id && uo.unitName.toLowerCase() === pu.name.toLowerCase())) {
+          packError = {
+            line: row.line,
+            field: 'packBarcode',
+            code: 'BARCODE_TAKEN',
+            message: `The pack barcode ${pu.barcode} is the pack unit "${uo.unitName}" of the item "${uo.itemName}"`,
+          };
+          break;
+        }
+      }
+      if (packError) {
+        dbErrors.push(packError);
+        continue;
+      }
       const missingAlts = (row.altBarcodes ?? []).filter(
         (a) => cur === undefined || aliasOwner.get(a) !== cur.id,
       );
+      const packUnchanged =
+        !row.packUnits ||
+        row.packUnits.every((pu) => {
+          const have = unitsByItem
+            .get(cur?.id ?? '')
+            ?.find((u) => u.name.toLowerCase() === pu.name.toLowerCase());
+          return (
+            have !== undefined &&
+            sameNum(pu.factor, have.factor) &&
+            (pu.barcode === undefined || pu.barcode === have.barcode)
+          );
+        });
       if (
         cur &&
         missingAlts.length === 0 &&
+        packUnchanged &&
         row.name === cur.name &&
         (row.sku === undefined || same(row.sku, cur.sku)) &&
         (row.price === undefined || sameNum(row.price, cur.price)) &&
@@ -333,6 +448,60 @@ export const importItems = async (
           if ((err as { code?: string }).code === '23505')
             throw new AppError('IMPORT_CONFLICT', 409, 'A concurrent change conflicts; retry');
           throw err;
+        }
+      }
+    }
+    // وحدات التعبئة بعد الأصناف: مطابقة بالاسم وتحديث في المكان فتبقى الهوية، وإدراج الجديد.
+    // Pack units after the items: match by name and update in place so identity stays, insert the new.
+    const withPacks = toWrite.filter((w) => (w.row.packUnits?.length ?? 0) > 0);
+    for (const part of chunks(withPacks)) {
+      const ids = new Map<string, string>();
+      const found = await trx
+        .selectFrom('items')
+        .select(['id', 'barcode'])
+        .where(
+          'barcode',
+          'in',
+          part.map((w) => w.row.barcode),
+        )
+        .where('deleted_at', 'is', null)
+        .execute();
+      for (const f of found) ids.set(f.barcode, f.id);
+      for (const w of part) {
+        const itemId = ids.get(w.row.barcode) as string;
+        const have = unitsByItem.get(itemId) ?? [];
+        for (const pu of w.row.packUnits ?? []) {
+          const hit = have.find((u) => u.name.toLowerCase() === pu.name.toLowerCase());
+          try {
+            if (hit)
+              await trx
+                .updateTable('item_units')
+                .set({
+                  name: pu.name,
+                  factor: pu.factor,
+                  // الخلية الفارغة تُبقي الباركود الحالي. A blank cell keeps the current barcode.
+                  ...(pu.barcode !== undefined ? { barcode: pu.barcode } : {}),
+                })
+                .where('id', '=', hit.id)
+                .execute();
+            else
+              await trx
+                .insertInto('item_units')
+                .values({
+                  id: newId(),
+                  company_id: actor.companyId,
+                  item_id: itemId,
+                  name: pu.name,
+                  factor: pu.factor,
+                  barcode: pu.barcode ?? null,
+                  created_by: actor.userId,
+                })
+                .execute();
+          } catch (err) {
+            if ((err as { code?: string }).code === '23505')
+              throw new AppError('IMPORT_CONFLICT', 409, 'A concurrent change conflicts; retry');
+            throw err;
+          }
         }
       }
     }

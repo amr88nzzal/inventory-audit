@@ -16,6 +16,12 @@ describe('lookupFeedback', () => {
     expect(await lookupFeedback(async () => reply())).toEqual({ kind: 'found', name: 'شاي' });
   });
 
+  it('a matched pack unit is named with its factor so a box is not counted as one', async () => {
+    expect(
+      await lookupFeedback(async () => reply({ matchedUnit: { name: 'صندوق', factor: '24' } })),
+    ).toEqual({ kind: 'found', name: 'شاي · صندوق ×24' });
+  });
+
   it('found with a previous count carries it in the base unit', async () => {
     expect(
       await lookupFeedback(async () => reply({ mine: { entries: 2, baseQuantity: '30' } })),

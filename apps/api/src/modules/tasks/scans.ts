@@ -96,7 +96,7 @@ const handleEvent = async (
     const item = await trx
       .selectFrom('items')
       .select(['id', 'category', 'supplier'])
-      // الباركود الأصلي أو بديل حيّ للصنف. The item's own barcode, or a live alias of it.
+      // الباركود الأصلي أو بديل حيّ أو باركود وحدة تعبئة. The item's own barcode, a live alias, or a pack-unit barcode.
       .where((eb) =>
         eb.or([
           eb('barcode', '=', e.barcode),
@@ -108,6 +108,11 @@ const handleEvent = async (
               .select('item_id')
               .where('barcode', '=', e.barcode)
               .where('deleted_at', 'is', null),
+          ),
+          eb(
+            'id',
+            'in',
+            eb.selectFrom('item_units').select('item_id').where('barcode', '=', e.barcode),
           ),
         ]),
       )
@@ -172,6 +177,22 @@ const handleEvent = async (
       photoFileId = e.photoFileId;
     }
     let factor = '1';
+    // مسح باركود تعبئة بلا unitId صريح يختار الوحدة ومعاملها بالخادم (طابور الموبايل يعمل بذلك).
+    // Scanning a pack barcode without an explicit unitId selects the unit and factor server-side
+    // (the mobile offline queue works through this). An explicit unitId is the counter's deliberate override.
+    const scannedUnit =
+      !e.unitId && itemId
+        ? await trx
+            .selectFrom('item_units')
+            .select(['id', 'factor'])
+            .where('barcode', '=', e.barcode)
+            .where('item_id', '=', itemId)
+            .executeTakeFirst()
+        : undefined;
+    if (scannedUnit) {
+      unitId = scannedUnit.id;
+      factor = scannedUnit.factor;
+    }
     if (e.unitId) {
       if (!itemId)
         return reject(e.id, 'UNIT_NOT_ALLOWED', 'A unit cannot be used with an unknown barcode');

@@ -135,13 +135,15 @@ export const ItemDetailPage = ({ id }: { id: string }) => {
                 <Table.Tr>
                   <Table.Th>{t('items.unitNameCol')}</Table.Th>
                   <Table.Th>{t('items.unitFactorCol', { base: i.baseUnit })}</Table.Th>
+                  <Table.Th>{t('items.unitBarcodeCol')}</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {i.units.map((u) => (
-                  <Table.Tr key={u.name}>
+                  <Table.Tr key={u.id}>
                     <Table.Td>{u.name}</Table.Td>
                     <Table.Td>{u.factor}</Table.Td>
+                    <Table.Td dir="ltr">{u.barcode ?? '—'}</Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>

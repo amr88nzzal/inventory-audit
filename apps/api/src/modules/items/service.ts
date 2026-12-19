@@ -1,4 +1,11 @@
-import { escapeLike, normalizeSearch, offsetOf, pageMeta, searchTerms } from '@inventory/shared';
+import {
+  escapeLike,
+  itemsToCsv,
+  normalizeSearch,
+  offsetOf,
+  pageMeta,
+  searchTerms,
+} from '@inventory/shared';
 import type {
   BulkDeleteItemsInput,
   CreateItemInput,
@@ -35,7 +42,9 @@ export interface ItemView {
   tolerancePct: string | null;
   active: boolean;
   version: number;
-  units: { name: string; factor: string }[];
+  units: { id: string; name: string; factor: string; barcode: string | null }[];
+  // الوحدة التي طابق باركودها البحث (by-barcode فقط). The unit whose barcode matched (by-barcode only).
+  matchedUnit?: { id: string; name: string; factor: string; barcode: string } | null;
   // باركودات بديلة. Alternative barcodes.
   barcodes: { id: string; barcode: string }[];
   createdAt: string;
@@ -64,7 +73,7 @@ const toViews = async (trx: Trx, rows: ItemRow[]): Promise<ItemView[]> => {
   if (rows.length === 0) return [];
   const units = await trx
     .selectFrom('item_units')
-    .select(['item_id', 'name', 'factor'])
+    .select(['id', 'item_id', 'name', 'factor', 'barcode'])
     .where(
       'item_id',
       'in',
@@ -98,7 +107,7 @@ const toViews = async (trx: Trx, rows: ItemRow[]): Promise<ItemView[]> => {
     version: r.version,
     units: units
       .filter((u) => u.item_id === r.id)
-      .map((u) => ({ name: u.name, factor: dec(u.factor)! })),
+      .map((u) => ({ id: u.id, name: u.name, factor: dec(u.factor)!, barcode: u.barcode })),
     barcodes: aliases
       .filter((a) => a.item_id === r.id)
       .map((a) => ({ id: a.id, barcode: a.barcode })),
@@ -126,29 +135,55 @@ const mapUnique = (err: unknown): never => {
   throw err;
 };
 
-// هل الباركود مستعمل: صنف حيّ أو باركود بديل حيّ (يُستثنى صنف بعينه عند تعديل باركوده).
-// Is the barcode in use: a live item or a live alias (one item can be excluded when it edits its own barcode).
+// فضاء باركود واحد داخل الشركة: صنف حيّ أو بديل حيّ أو باركود وحدة تعبئة لصنف حيّ.
+// One barcode namespace per company: a live item, a live alias, or a pack-unit barcode of a live item.
+// يعيد وصف المالك لرسالة تصادم مفهومة، أو null إن كان الباركود حراً.
+// Returns an owner description for an understandable collision message, or null when the barcode is free.
+export const barcodeConflict = async (
+  trx: Trx,
+  barcode: string,
+  except: { itemPrimaryId?: string | undefined; unitId?: string | undefined } = {},
+): Promise<string | null> => {
+  let items = trx
+    .selectFrom('items')
+    .select(['id', 'name'])
+    .where('barcode', '=', barcode)
+    .where('deleted_at', 'is', null);
+  if (except.itemPrimaryId) items = items.where('id', '!=', except.itemPrimaryId);
+  const item = await items.executeTakeFirst();
+  if (item) return `the item "${item.name}"`;
+  const alias = await trx
+    .selectFrom('item_barcodes as b')
+    .innerJoin('items as i', 'i.id', 'b.item_id')
+    .select('i.name as item_name')
+    .where('b.barcode', '=', barcode)
+    .where('b.deleted_at', 'is', null)
+    .where('i.deleted_at', 'is', null)
+    .executeTakeFirst();
+  if (alias) return `an alternative barcode of the item "${alias.item_name}"`;
+  let units = trx
+    .selectFrom('item_units as u')
+    .innerJoin('items as i', 'i.id', 'u.item_id')
+    .select(['u.name as unit_name', 'i.name as item_name'])
+    .where('u.barcode', '=', barcode)
+    .where('i.deleted_at', 'is', null);
+  if (except.unitId) units = units.where('u.id', '!=', except.unitId);
+  const unit = await units.executeTakeFirst();
+  if (unit) return `the pack unit "${unit.unit_name}" of the item "${unit.item_name}"`;
+  return null;
+};
+
+// هل الباركود مستعمل في فضاء الشركة (يُستثنى صنف بعينه عند تعديل باركوده الأساسي).
+// Is the barcode in use in the company namespace (one item excluded when it edits its own primary barcode).
 export const barcodeInUse = async (
   trx: Trx,
   barcode: string,
   exceptItemId?: string,
-): Promise<boolean> => {
-  let items = trx
-    .selectFrom('items')
-    .select('id')
-    .where('barcode', '=', barcode)
-    .where('deleted_at', 'is', null);
-  if (exceptItemId) items = items.where('id', '!=', exceptItemId);
-  if (await items.executeTakeFirst()) return true;
-  return !!(await trx
-    .selectFrom('item_barcodes')
-    .select('id')
-    .where('barcode', '=', barcode)
-    .where('deleted_at', 'is', null)
-    .executeTakeFirst());
-};
+): Promise<boolean> =>
+  (await barcodeConflict(trx, barcode, { itemPrimaryId: exceptItemId })) !== null;
 
-// معرّف الصنف الحيّ صاحب الباركود (أصلياً أو بديلاً)، أو null. The live item owning the barcode (own or alias), or null.
+// معرّف الصنف الحيّ صاحب الباركود (أساسياً أو بديلاً أو وحدة تعبئة)، أو null.
+// The live item owning the barcode (primary, alias, or pack unit), or null.
 export const itemIdByBarcode = async (trx: Trx, barcode: string): Promise<string | null> => {
   const own = await trx
     .selectFrom('items')
@@ -163,11 +198,36 @@ export const itemIdByBarcode = async (trx: Trx, barcode: string): Promise<string
     .where('barcode', '=', barcode)
     .where('deleted_at', 'is', null)
     .executeTakeFirst();
-  return alias?.item_id ?? null;
+  if (alias) return alias.item_id;
+  const unit = await trx
+    .selectFrom('item_units as u')
+    .innerJoin('items as i', 'i.id', 'u.item_id')
+    .select('u.item_id as item_id')
+    .where('u.barcode', '=', barcode)
+    .where('i.deleted_at', 'is', null)
+    .executeTakeFirst();
+  return unit?.item_id ?? null;
 };
 
-const barcodeTaken = (): AppError =>
-  new AppError('BARCODE_TAKEN', 409, 'This barcode is already used by an item or an alias');
+const barcodeTaken = (owner?: string | null): AppError =>
+  new AppError(
+    'BARCODE_TAKEN',
+    409,
+    owner
+      ? `This barcode is already used by ${owner}`
+      : 'This barcode is already used by an item, an alias, or a pack unit',
+  );
+
+// يرفض الباركود إن كان محجوزاً في فضاء الشركة، برسالة تسمّي المالك.
+// Rejects the barcode when reserved in the company namespace, naming the owner.
+const assertBarcodeFree = async (
+  trx: Trx,
+  barcode: string,
+  except: { itemPrimaryId?: string | undefined; unitId?: string | undefined } = {},
+): Promise<void> => {
+  const owner = await barcodeConflict(trx, barcode, except);
+  if (owner) throw barcodeTaken(owner);
+};
 
 // يضيف باركوداً بديلاً لصنف حيّ (داخل معاملة قائمة). Adds an alternative barcode to a live item (inside an existing transaction).
 export const addAliasInTrx = async (
@@ -183,7 +243,7 @@ export const addAliasInTrx = async (
     .where('deleted_at', 'is', null)
     .executeTakeFirst();
   if (!item) throw notFound();
-  if (await barcodeInUse(trx, barcode)) throw barcodeTaken();
+  await assertBarcodeFree(trx, barcode);
   const id = newId();
   try {
     await trx
@@ -237,27 +297,123 @@ export const removeItemBarcode = (
     return view;
   });
 
+type UnitInput = {
+  id?: string | undefined;
+  name: string;
+  factor: string;
+  barcode?: string | null | undefined;
+};
+
+// كتابة الوحدات بهوية ثابتة: مطابقة بالمعرّف أو الاسم وتحديث في المكان، إدراج الجديد فقط،
+// ورفض حذف وحدة تشير إليها سجلات عدّ. Stable unit identity: match by id or name and update
+// in place, insert only the new, and refuse deleting a unit that count records reference.
 const writeUnits = async (
   trx: Trx,
   actor: Actor,
   itemId: string,
-  units: { name: string; factor: string }[],
+  units: UnitInput[],
 ): Promise<void> => {
-  await trx.deleteFrom('item_units').where('item_id', '=', itemId).execute();
-  if (units.length > 0) {
+  const existing = await trx
+    .selectFrom('item_units')
+    .selectAll()
+    .where('item_id', '=', itemId)
+    .execute();
+  const byId = new Map(existing.map((u) => [u.id, u]));
+  const byName = new Map(existing.map((u) => [u.name.toLowerCase(), u]));
+  const matched = new Map<string, UnitInput>();
+  for (const u of units) {
+    const hit = u.id ? byId.get(u.id) : byName.get(u.name.toLowerCase());
+    if (u.id && !hit)
+      throw new AppError('VALIDATION_ERROR', 400, `Unit "${u.name}" does not belong to this item`);
+    if (hit) {
+      if (matched.has(hit.id))
+        throw new AppError('VALIDATION_ERROR', 400, `Unit "${u.name}" is listed twice`);
+      matched.set(hit.id, u);
+    }
+  }
+  // حذف وحدة مرجعية بسجلات عدّ يمحو معنى التاريخ: يُرفض صراحة.
+  // Deleting a unit referenced by count records would erase history's meaning: refused explicitly.
+  const removed = existing.filter((u) => !matched.has(u.id));
+  if (removed.length > 0) {
+    const used = await trx
+      .selectFrom('audit_records')
+      .select('unit_id')
+      .where(
+        'unit_id',
+        'in',
+        removed.map((u) => u.id),
+      )
+      .executeTakeFirst();
+    if (used) {
+      const name = removed.find((u) => u.id === used.unit_id)?.name ?? '';
+      throw new AppError(
+        'UNIT_IN_USE',
+        409,
+        `The unit "${name}" has count records and cannot be removed`,
+      );
+    }
     await trx
-      .insertInto('item_units')
-      .values(
-        units.map((u) => ({
-          id: newId(),
-          company_id: actor.companyId,
-          item_id: itemId,
-          name: u.name,
-          factor: u.factor,
-          created_by: actor.userId,
-        })),
+      .deleteFrom('item_units')
+      .where(
+        'id',
+        'in',
+        removed.map((u) => u.id),
       )
       .execute();
+  }
+  // تحرير باركودات الوحدات المتغيرة أولاً كي ينجح تبديل باركودين داخل الصنف نفسه.
+  // Free changing unit barcodes first so swapping two barcodes within the item succeeds.
+  for (const [unitId, u] of matched) {
+    const hit = byId.get(unitId)!;
+    if (u.barcode !== undefined && u.barcode !== hit.barcode)
+      await trx.updateTable('item_units').set({ barcode: null }).where('id', '=', unitId).execute();
+  }
+  // باركودات الوحدات داخل فضاء الشركة، عدا الوحدة نفسها عند بقائها. Unit barcodes live in the
+  // company namespace, except the unit itself when it keeps its barcode.
+  for (const u of units) {
+    if (!u.barcode) continue;
+    const hit = u.id ? byId.get(u.id) : byName.get(u.name.toLowerCase());
+    await assertBarcodeFree(trx, u.barcode, { unitId: hit?.id });
+  }
+  for (const u of units) {
+    const hit = u.id ? byId.get(u.id) : byName.get(u.name.toLowerCase());
+    const barcode = u.barcode === undefined ? (hit?.barcode ?? null) : u.barcode;
+    try {
+      if (hit) {
+        // تغيير المعامل مسموح (base_quantity مجمّدة في السجل) لكنه يُسجَّل تدقيقياً.
+        // A factor change is allowed (base_quantity is frozen in the record) but audit-logged.
+        if (!new Decimal(hit.factor).eq(new Decimal(u.factor)))
+          await recordAudit(trx, actor, {
+            action: 'item.unit_factor_change',
+            entityType: 'item',
+            entityId: itemId,
+            details: { unitId: hit.id, unitName: u.name, from: dec(hit.factor), to: u.factor },
+          });
+        await trx
+          .updateTable('item_units')
+          .set({ name: u.name, factor: u.factor, barcode })
+          .where('id', '=', hit.id)
+          .execute();
+      } else {
+        await trx
+          .insertInto('item_units')
+          .values({
+            id: newId(),
+            company_id: actor.companyId,
+            item_id: itemId,
+            name: u.name,
+            factor: u.factor,
+            barcode,
+            created_by: actor.userId,
+          })
+          .execute();
+      }
+    } catch (err) {
+      if (isUnique(err)?.constraint === 'item_units_company_barcode_uq') throw barcodeTaken();
+      if (isUnique(err)?.constraint === 'item_units_item_name_uq')
+        throw new AppError('VALIDATION_ERROR', 400, 'Duplicate unit names');
+      throw err;
+    }
   }
 };
 
@@ -268,7 +424,7 @@ export const insertItemInTrx = async (
   actor: Actor,
   input: CreateItemInput,
 ): Promise<string> => {
-  if (await barcodeInUse(trx, input.barcode)) throw barcodeTaken();
+  await assertBarcodeFree(trx, input.barcode);
   const id = newId();
   try {
     await trx
@@ -316,34 +472,24 @@ export const getItem = (deps: ItemDeps, actor: Actor, id: string): Promise<ItemV
   });
 
 // بحث بالباركود الكامل (للمسح): لا يطابق جزءاً ولا يتجاهل الحالة. Exact barcode lookup (for scanning).
+// باركود وحدة التعبئة يحلّ لصنفه مع الوحدة المطابقة. A pack-unit barcode resolves to its item with the matched unit.
 export const getItemByBarcode = (
   deps: ItemDeps,
   actor: Actor,
   barcode: string,
 ): Promise<ItemView> =>
   withTenant(deps.db, actor, async ({ trx }) => {
-    // الباركود الأصلي أو بديل حيّ. The item's own barcode, or a live alias.
-    const row = await trx
-      .selectFrom('items')
-      .selectAll()
-      .where((eb) =>
-        eb.or([
-          eb('barcode', '=', barcode),
-          eb(
-            'id',
-            'in',
-            eb
-              .selectFrom('item_barcodes')
-              .select('item_id')
-              .where('barcode', '=', barcode)
-              .where('deleted_at', 'is', null),
-          ),
-        ]),
-      )
-      .where('deleted_at', 'is', null)
-      .executeTakeFirst();
-    if (!row) throw notFound();
-    return (await toViews(trx, [row]))[0]!;
+    const itemId = await itemIdByBarcode(trx, barcode);
+    if (!itemId) throw notFound();
+    const view = (await toViews(trx, await loadRows(trx, [itemId])))[0];
+    if (!view) throw notFound();
+    const matched = view.units.find((u) => u.barcode === barcode);
+    return {
+      ...view,
+      matchedUnit: matched
+        ? { id: matched.id, name: matched.name, factor: matched.factor, barcode }
+        : null,
+    };
   });
 
 // الأصناف الحيّة المطابقة لفلتر القائمة (نفسه للعرض وللحذف الجماعي). Live items matching the list filter (shared by listing and bulk delete).
@@ -360,9 +506,31 @@ const filteredItems = (
   if (f.active) q = q.where('active', '=', f.active === 'true');
   if (f.category) q = q.where('category', '=', f.category);
   if (f.supplier) q = q.where('supplier', '=', f.supplier);
-  // كل كلمة أو مقطع شرط مستقل (AND). Every word or fragment is an independent AND condition.
-  for (const w of f.q ? searchTerms(f.q) : [])
-    q = q.where(sql<boolean>`search_text LIKE ${`%${escapeLike(w)}%`} ESCAPE '\\'`);
+  // كل كلمة أو مقطع شرط مستقل (AND)، في نص البحث أو حرفياً في بديل/باركود وحدة.
+  // Every word is an independent AND condition, in the search text or literally in an alias/unit barcode.
+  for (const w of f.q ? searchTerms(f.q) : []) {
+    const like = `%${escapeLike(w)}%`;
+    q = q.where((eb) =>
+      eb.or([
+        sql<boolean>`search_text LIKE ${like} ESCAPE '\\'`,
+        eb.exists(
+          eb
+            .selectFrom('item_barcodes')
+            .select('id')
+            .whereRef('item_barcodes.item_id', '=', 'items.id')
+            .where('item_barcodes.deleted_at', 'is', null)
+            .where(sql<boolean>`lower(item_barcodes.barcode) LIKE ${like} ESCAPE '\\'`),
+        ),
+        eb.exists(
+          eb
+            .selectFrom('item_units')
+            .select('id')
+            .whereRef('item_units.item_id', '=', 'items.id')
+            .where(sql<boolean>`lower(item_units.barcode) LIKE ${like} ESCAPE '\\'`),
+        ),
+      ]),
+    );
+  }
   return q;
 };
 
@@ -408,7 +576,7 @@ export const updateItem = async (
         .executeTakeFirst();
       if (!current) throw notFound();
       if (input.barcode !== undefined && input.barcode !== current.barcode)
-        if (await barcodeInUse(trx, input.barcode, id)) throw barcodeTaken();
+        await assertBarcodeFree(trx, input.barcode, { itemPrimaryId: id });
       const merged = {
         barcode: input.barcode ?? current.barcode,
         sku: input.sku === undefined ? current.sku : input.sku,
@@ -472,13 +640,22 @@ export const updateItem = async (
 
 // حذف ناعم للصنف وباركوداته البديلة معاً، وإلا بقيت البدائل تحجز الباركود فلا يُعاد استعماله.
 // Soft-delete the item and its alternative barcodes together; otherwise the alternatives would keep the barcode reserved.
-const softDeleteAliases = (trx: Trx, actor: Actor, itemIds: string[]) =>
-  trx
+const softDeleteAliases = async (trx: Trx, actor: Actor, itemIds: string[]): Promise<void> => {
+  await trx
     .updateTable('item_barcodes')
     .set({ deleted_at: new Date(), updated_at: new Date(), updated_by: actor.userId })
     .where('item_id', 'in', itemIds)
     .where('deleted_at', 'is', null)
     .execute();
+  // باركودات الوحدات تُحرَّر مع حذف الصنف كي تُعاد استعمالها، كالبدائل.
+  // Unit barcodes are freed with the item's deletion so they can be reused, like aliases.
+  await trx
+    .updateTable('item_units')
+    .set({ barcode: null })
+    .where('item_id', 'in', itemIds)
+    .where('barcode', 'is not', null)
+    .execute();
+};
 
 export const deleteItem = (deps: ItemDeps, actor: Actor, id: string): Promise<void> =>
   withTenant(deps.db, actor, async ({ trx }) => {
@@ -541,4 +718,32 @@ export const bulkDeleteItems = (
       },
     });
     return { deleted: ids.length };
+  });
+
+// تصدير كتالوج الأصناف بأعمدة الاستيراد نفسها (ذهاباً وعودة)، شاملاً باركودات التعبئة.
+// Export the item catalog in the import columns themselves (round trip), pack barcodes included.
+export const exportItemsCsv = (deps: ItemDeps, actor: Actor): Promise<string> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const rows = await trx
+      .selectFrom('items')
+      .selectAll()
+      .where('deleted_at', 'is', null)
+      .orderBy('barcode')
+      .execute();
+    const views = await toViews(trx, rows);
+    return itemsToCsv(
+      views.map((v) => ({
+        barcode: v.barcode,
+        name: v.name,
+        sku: v.sku,
+        price: v.price,
+        category: v.category,
+        supplier: v.supplier,
+        baseUnit: v.baseUnit,
+        tolerancePct: v.tolerancePct,
+        accountNo: v.accountNo,
+        altBarcodes: v.barcodes.map((b) => b.barcode),
+        packUnits: v.units.map((u) => ({ name: u.name, factor: u.factor, barcode: u.barcode })),
+      })),
+    );
   });

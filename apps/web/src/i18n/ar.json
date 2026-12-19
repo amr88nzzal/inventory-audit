@@ -168,7 +168,10 @@
     "aliasRemove": "حذف الباركود البديل {{barcode}}",
     "aliasRemoveTitle": "حذف باركود بديل",
     "aliasRemoveImpact": "لن يُعرَف الباركود {{barcode}} على هذا الصنف بعد الآن، وتُحتسب عدّاته الجديدة غير معرّفة (والسابقة تنفصل عنه في النتائج الحية). يمكن إضافته من جديد.",
-    "aliasNotFound": "الباركود البديل غير موجود."
+    "aliasNotFound": "الباركود البديل غير موجود.",
+    "unitBarcode": "باركود الوحدة {{n}}",
+    "unitBarcodePh": "باركود التعبئة (اختياري)",
+    "unitBarcodeCol": "باركود التعبئة"
   },
   "import": {
     "open": "استيراد من CSV",
@@ -252,7 +255,13 @@
         "baseUnit": "الوحدة",
         "tolerancePct": "نسبة التفاوت",
         "accountNo": "رقم الحساب",
-        "barcodes": "باركودات بديلة (مفصولة بـ |)"
+        "barcodes": "باركودات بديلة (مفصولة بـ |)",
+        "packUnit": "وحدة التعبئة",
+        "packFactor": "معامل التعبئة",
+        "packBarcode": "باركود التعبئة",
+        "packUnit2": "وحدة التعبئة 2",
+        "packFactor2": "معامل التعبئة 2",
+        "packBarcode2": "باركود التعبئة 2"
       }
     }
   },
@@ -591,7 +600,8 @@
     "errDamagePhoto": "صورة التلف إلزامية: التقطها أو اخترها ثم أعد المحاولة",
     "errDamagePhotoSize": "الصورة أكبر من 5 ميغابايت",
     "resultDamaged": "سُجّل تالفاً: {{qty}}",
-    "damagedLabel": "تالف"
+    "damagedLabel": "تالف",
+    "packUnit": "{{unit}} ×{{factor}}"
   },
   "pending": {
     "title": "مواد غير معرّفة",

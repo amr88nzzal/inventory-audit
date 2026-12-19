@@ -160,8 +160,8 @@ describe('barcode lookup for the count screen', () => {
       item: { name: 'حليب', sku: 'SKU-1', baseUnit: 'حبة' },
     });
     expect(d.item!.units.map((u) => [u.name, u.factor])).toEqual([
-      ['علبة', '6.000000'],
-      ['كرتون', '12.000000'],
+      ['علبة', '6'],
+      ['كرتون', '12'],
     ]);
     const alias = (await lookup(emp1.token, taskId, 'L-ALIAS')).body.data as Lookup;
     expect(alias.item!.name).toBe('حليب');

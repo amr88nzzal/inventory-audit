@@ -6,6 +6,8 @@ export interface TaskLookup {
   restricted: boolean;
   // الصنف خارج نطاق المهمة؛ الخوادم الأقدم لا ترسله. The item is outside the task scope; older servers do not send it.
   outOfScope?: boolean;
+  // وحدة التعبئة المطابقة لباركود المسح؛ الخوادم الأقدم لا ترسلها. The pack unit matching the scanned barcode; older servers do not send it.
+  matchedUnit?: { name: string; factor: string } | null;
 }
 
 export type LookupFeedback =
@@ -30,7 +32,12 @@ export const lookupFeedback = async (
     if (r.outOfScope === true) return { kind: 'outOfScope', name: r.item.name };
     const mine =
       r.mine.entries > 0 ? { mine: { quantity: r.mine.baseQuantity, unit: r.item.baseUnit } } : {};
-    return { kind: 'found', name: r.item.name, ...mine };
+    // اسم الوحدة ومعاملها في التغذية كي لا يُحتسب الصندوق قطعة صامتاً.
+    // The unit name and factor in the feedback so a box is never silently counted as one piece.
+    const name = r.matchedUnit
+      ? `${r.item.name} · ${r.matchedUnit.name} ×${r.matchedUnit.factor}`
+      : r.item.name;
+    return { kind: 'found', name, ...mine };
   } catch {
     // أي خطأ (ومنه 404 لمهمة غير مسندة) ليس حكماً على الباركود. Any error (a 404 for an unassigned task included) is no verdict on the barcode.
     return { kind: 'offline' };

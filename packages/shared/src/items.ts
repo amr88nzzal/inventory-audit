@@ -21,20 +21,44 @@ export const percentSchema = z
   .regex(/^\d{1,3}(\.\d{1,4})?$/, 'Invalid percentage')
   .refine((v) => Number(v) <= 100, { message: 'Must be at most 100' });
 // معامل الوحدة: أكبر من 1 (الأساسية ضمنية بمعامل 1). A unit factor: greater than 1 (the base unit is implicit, factor 1).
-const factorSchema = z
+export const factorSchema = z
   .string()
   .trim()
   .regex(DECIMAL_PATTERN, 'Invalid factor')
   .refine((v) => Number(v) > 1, { message: 'Factor must be greater than 1' });
 
-export const itemUnitSchema = z.object({ name: shortText, factor: factorSchema }).strict();
+// وحدة تعبئة: الاسم والمعامل وباركود اختياري (مسحه يختار الوحدة). المعرّف عند التعديل يثبّت هوية الوحدة،
+// وnull يمسح الباركود. A pack unit: name, factor and an optional barcode (scanning it selects the unit).
+// The id on update pins the unit's identity; null clears the barcode.
+export const itemUnitSchema = z
+  .object({
+    id: z.uuid().optional(),
+    name: shortText,
+    factor: factorSchema,
+    barcode: barcodeSchema.nullable().optional(),
+  })
+  .strict();
 
 const unitsSchema = z
   .array(itemUnitSchema)
   .max(10)
   .refine((u) => new Set(u.map((x) => x.name.toLowerCase())).size === u.length, {
     message: 'Duplicate unit names',
-  });
+  })
+  .refine(
+    (u) => {
+      const codes = u.map((x) => x.barcode).filter((b): b is string => Boolean(b));
+      return new Set(codes).size === codes.length;
+    },
+    { message: 'Duplicate unit barcodes' },
+  )
+  .refine(
+    (u) => {
+      const ids = u.map((x) => x.id).filter(Boolean);
+      return new Set(ids).size === ids.length;
+    },
+    { message: 'Duplicate unit ids' },
+  );
 
 export const addItemBarcodeSchema = z.object({ barcode: barcodeSchema }).strict();
 export type AddItemBarcodeInput = z.infer<typeof addItemBarcodeSchema>;
@@ -55,6 +79,10 @@ export const createItemSchema = z
   .strict()
   .refine((v) => !v.units.some((u) => u.name.toLowerCase() === v.baseUnit.toLowerCase()), {
     message: 'A unit cannot repeat the base unit name',
+    path: ['units'],
+  })
+  .refine((v) => !v.units.some((u) => u.barcode && u.barcode === v.barcode), {
+    message: 'A unit barcode cannot repeat the item barcode',
     path: ['units'],
   });
 

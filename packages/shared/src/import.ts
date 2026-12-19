@@ -1,5 +1,12 @@
-import { parseCsv, CsvError } from './csv';
-import { barcodeSchema, nameSchema, percentSchema, priceSchema, shortText } from './items';
+import { parseCsv, CsvError, csvSafeText, writeCsv } from './csv';
+import {
+  barcodeSchema,
+  factorSchema,
+  nameSchema,
+  percentSchema,
+  priceSchema,
+  shortText,
+} from './items';
 import { normalizeSearch } from './search';
 
 // حدود الاستيراد: تحمي الذاكرة والمعاملة. Import limits: they protect memory and the transaction.
@@ -17,7 +24,14 @@ export type ImportField =
   | 'accountNo'
   | 'baseUnit'
   | 'tolerancePct'
-  | 'barcodes';
+  | 'barcodes'
+  // وحدتا تعبئة بأعمدة القديم المجرَّبة. Two pack units in the proven legacy columns.
+  | 'packUnit'
+  | 'packFactor'
+  | 'packBarcode'
+  | 'packUnit2'
+  | 'packFactor2'
+  | 'packBarcode2';
 
 // أسماء الأعمدة المقبولة (بعد التطبيع: حروف صغيرة، بلا فراغات أو _ أو -، وأشكال الألف واحدة).
 // Accepted column names (normalised: lowercase, no spaces/_/-, one alef form).
@@ -40,6 +54,12 @@ const ALIASES: Record<ImportField, string[]> = {
     'باركوداتبديلة',
     'باركوداتاضافية',
   ],
+  packUnit: ['packunit', 'وحدةالتعبئة', 'وحدةتعبئة'],
+  packFactor: ['packfactor', 'packqty', 'معاملالتعبئة', 'كميةالتعبئة'],
+  packBarcode: ['packbarcode', 'باركودالتعبئة', 'باركودتعبئة'],
+  packUnit2: ['packunit2', 'وحدةالتعبئة2', 'وحدةتعبئة2'],
+  packFactor2: ['packfactor2', 'packqty2', 'معاملالتعبئة2', 'كميةالتعبئة2'],
+  packBarcode2: ['packbarcode2', 'باركودالتعبئة2', 'باركودتعبئة2'],
 };
 
 const headerKey = (h: string): string => normalizeSearch(h).replace(/[\s_\-.]/g, '');
@@ -62,6 +82,8 @@ export interface ImportRow {
   tolerancePct?: string;
   // باركودات بديلة صالحة بلا تكرار وبلا الباركود الأساسي. Valid alternative barcodes, deduplicated and without the primary one.
   altBarcodes?: string[];
+  // وحدتا تعبئة كحد أقصى من أعمدة الملف. At most two pack units from the file columns.
+  packUnits?: { name: string; factor: string; barcode?: string }[];
 }
 
 export interface ImportRowError {
@@ -110,8 +132,19 @@ const FIELD_SCHEMAS = {
   baseUnit: shortText,
   tolerancePct: percentSchema,
   barcodes: shortText,
+  packUnit: shortText,
+  packFactor: factorSchema,
+  packBarcode: barcodeSchema,
+  packUnit2: shortText,
+  packFactor2: factorSchema,
+  packBarcode2: barcodeSchema,
 } as const;
-const NUMERIC: ReadonlySet<ImportField> = new Set<ImportField>(['price', 'tolerancePct']);
+const NUMERIC: ReadonlySet<ImportField> = new Set<ImportField>([
+  'price',
+  'tolerancePct',
+  'packFactor',
+  'packFactor2',
+]);
 const REQUIRED: readonly ImportField[] = ['barcode', 'name'];
 
 export const parseItemsCsv = (text: string): ParsedImport => {
@@ -218,6 +251,58 @@ export const parseItemsCsv = (text: string): ParsedImport => {
         });
       else seenBarcode.set(a, r.line);
     }
+    // وحدتا التعبئة: أي خلية من الثلاثية تُلزم الاسم والمعامل معاً، والباركود اختياري.
+    // Pack units: any cell of the trio requires name and factor together; the barcode is optional.
+    const packUnits: { name: string; factor: string; barcode?: string }[] = [];
+    const trios = [
+      ['packUnit', 'packFactor', 'packBarcode'],
+      ['packUnit2', 'packFactor2', 'packBarcode2'],
+    ] as const;
+    for (const [nameF, factorF, barcodeF] of trios) {
+      const name = out[nameF];
+      const factor = out[factorF];
+      const barcode = out[barcodeF];
+      if (!name && !factor && !barcode) continue;
+      if (!name || !factor) {
+        // قيمة حاضرة لكن غير صالحة خطؤها مسجل أصلاً فلا نضاعفه بـ«مطلوب».
+        // A present-but-invalid value already has its error; do not double it with "required".
+        const missing = !name ? nameF : factorF;
+        if (!rowErrors.some((e) => e.field === missing))
+          rowErrors.push({
+            line: r.line,
+            field: missing,
+            code: 'REQUIRED',
+            message: 'Pack unit name and factor are required together',
+          });
+        continue;
+      }
+      if (out['baseUnit'] && name.toLowerCase() === out['baseUnit'].toLowerCase())
+        rowErrors.push({
+          line: r.line,
+          field: nameF,
+          code: 'BASE_UNIT_CONFLICT',
+          message: 'A pack unit cannot repeat the base unit name',
+        });
+      if (packUnits.some((u) => u.name.toLowerCase() === name.toLowerCase()))
+        rowErrors.push({
+          line: r.line,
+          field: nameF,
+          code: 'DUPLICATE_IN_FILE',
+          message: `Pack unit ${name} is listed twice`,
+        });
+      if (barcode) {
+        const first = seenBarcode.get(barcode);
+        if (first !== undefined)
+          rowErrors.push({
+            line: r.line,
+            field: barcodeF,
+            code: 'DUPLICATE_IN_FILE',
+            message: `Barcode ${barcode} already appears on line ${first}`,
+          });
+        else seenBarcode.set(barcode, r.line);
+      }
+      packUnits.push({ name, factor, ...(barcode ? { barcode } : {}) });
+    }
     if (out['sku']) {
       const key = out['sku'].toLowerCase();
       const first = seenSku.get(key);
@@ -231,12 +316,24 @@ export const parseItemsCsv = (text: string): ParsedImport => {
       else seenSku.set(key, r.line);
     }
 
+    // حقول أعمدة التعبئة جُمعت في packUnits فلا تبقى مفردة في الصف.
+    // The pack column fields were gathered into packUnits, so they do not stay loose on the row.
+    for (const f of [
+      'packUnit',
+      'packFactor',
+      'packBarcode',
+      'packUnit2',
+      'packFactor2',
+      'packBarcode2',
+    ])
+      delete out[f];
     if (rowErrors.length > 0) errors.push(...rowErrors);
     else
       rows.push({
         line: r.line,
-        ...(out as Omit<ImportRow, 'line' | 'altBarcodes'>),
+        ...(out as Omit<ImportRow, 'line' | 'altBarcodes' | 'packUnits'>),
         ...(altSet.length > 0 ? { altBarcodes: altSet } : {}),
+        ...(packUnits.length > 0 ? { packUnits } : {}),
       });
   }
   return { rows, errors, ignoredColumns, totalRows: body.length };
@@ -244,8 +341,8 @@ export const parseItemsCsv = (text: string): ParsedImport => {
 
 // قالب جاهز للتنزيل: BOM كي يفتحه Excel بالعربية صحيحاً. A downloadable template; BOM so Excel opens Arabic correctly.
 export const ITEMS_IMPORT_TEMPLATE =
-  '﻿barcode,name,sku,price,category,supplier,unit,tolerance_pct,account_no,barcodes\r\n' +
-  '6281000000011,"مثال: عصير برتقال 1 لتر",SKU-001,1.25,مشروبات,مورد المثال,قطعة,2,,6281000000028|6281000000035\r\n';
+  '﻿barcode,name,sku,price,category,supplier,unit,tolerance_pct,account_no,barcodes,pack_unit,pack_factor,pack_barcode,pack_unit2,pack_factor2,pack_barcode2\r\n' +
+  '6281000000011,"مثال: عصير برتقال 1 لتر",SKU-001,1.25,مشروبات,مورد المثال,قطعة,2,,6281000000028|6281000000035,صندوق,24,6281000000042,,,\r\n';
 
 // عنوان العمود القياسي لكل حقل (ما يفهمه الخادم)، مع إلزاميته؛ يستعمله تعيين الأعمدة في الواجهة.
 // The canonical header for each field (what the server understands) and whether it is required; used by the column mapping in the UI.
@@ -264,7 +361,57 @@ export const ITEMS_IMPORT_COLUMNS: readonly {
   { field: 'tolerancePct', header: 'tolerance_pct', required: false },
   { field: 'accountNo', header: 'account_no', required: false },
   { field: 'barcodes', header: 'barcodes', required: false },
+  { field: 'packUnit', header: 'pack_unit', required: false },
+  { field: 'packFactor', header: 'pack_factor', required: false },
+  { field: 'packBarcode', header: 'pack_barcode', required: false },
+  { field: 'packUnit2', header: 'pack_unit2', required: false },
+  { field: 'packFactor2', header: 'pack_factor2', required: false },
+  { field: 'packBarcode2', header: 'pack_barcode2', required: false },
 ];
+
+// صف تصدير الأصناف: نفس أعمدة الاستيراد كي يعود الملف كما خرج (ذهاباً وعودة).
+// An items export row: the same columns as import, so the file returns as it left (round trip).
+export interface ExportItemRow {
+  barcode: string;
+  name: string;
+  sku: string | null;
+  price: string | null;
+  category: string | null;
+  supplier: string | null;
+  baseUnit: string;
+  tolerancePct: string | null;
+  accountNo: string | null;
+  altBarcodes: string[];
+  // أول وحدتين بترتيب المعامل؛ ما فوقهما لا يُصدَّر بهذه الأعمدة (فجوة مرحلة Excel).
+  // The first two units by factor; more than two are not exported in these columns (Excel-phase gap).
+  packUnits: { name: string; factor: string; barcode: string | null }[];
+}
+
+export const itemsToCsv = (rows: readonly ExportItemRow[]): string =>
+  writeCsv([
+    ITEMS_IMPORT_COLUMNS.map((c) => c.header),
+    ...rows.map((r) => {
+      const [u1, u2] = r.packUnits;
+      return [
+        csvSafeText(r.barcode),
+        csvSafeText(r.name),
+        csvSafeText(r.sku ?? ''),
+        r.price ?? '',
+        csvSafeText(r.category ?? ''),
+        csvSafeText(r.supplier ?? ''),
+        csvSafeText(r.baseUnit),
+        r.tolerancePct ?? '',
+        csvSafeText(r.accountNo ?? ''),
+        r.altBarcodes.map(csvSafeText).join('|'),
+        csvSafeText(u1?.name ?? ''),
+        u1?.factor ?? '',
+        csvSafeText(u1?.barcode ?? ''),
+        csvSafeText(u2?.name ?? ''),
+        u2?.factor ?? '',
+        csvSafeText(u2?.barcode ?? ''),
+      ];
+    }),
+  ]);
 
 // يخمّن حقل الاستيراد من عنوان عمود بالأسماء المقبولة نفسها؛ null إن لم يُعرف.
 // Guesses the import field from a column header using the same accepted names; null if unknown.
