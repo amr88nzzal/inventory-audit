@@ -114,22 +114,22 @@ describe('task results', () => {
   it('the task page links to results only for read_all and a started task', async () => {
     session(SUP);
     await renderApp('/tasks/t1');
-    const link = await screen.findByRole('link', { name: 'النتائج والفروقات' });
+    const link = await screen.findByRole('link', { name: /النتائج والفروقات/ });
     expect(link.getAttribute('href')).toMatch(/^\/tasks\/t1\/results(\?|$)/);
   });
 
   it('hides the results link without read_all', async () => {
     session(['inventory.task.read']);
     await renderApp('/tasks/t1');
-    await screen.findByRole('link', { name: 'سجل المسح' });
-    expect(screen.queryByRole('link', { name: 'النتائج والفروقات' })).not.toBeInTheDocument();
+    await screen.findByRole('link', { name: /سجل المسح/ });
+    expect(screen.queryByRole('link', { name: /النتائج والفروقات/ })).not.toBeInTheDocument();
   });
 
   it('hides the results link for a draft task', async () => {
     session(SUP, {}, { ...TASK, status: 'draft' });
     await renderApp('/tasks/t1');
-    await screen.findByRole('link', { name: 'سجل المسح' });
-    expect(screen.queryByRole('link', { name: 'النتائج والفروقات' })).not.toBeInTheDocument();
+    await screen.findByRole('link', { name: /سجل المسح/ });
+    expect(screen.queryByRole('link', { name: /النتائج والفروقات/ })).not.toBeInTheDocument();
   });
 
   it('shows rows, summary, statuses and unknown barcodes, with no a11y violations', async () => {

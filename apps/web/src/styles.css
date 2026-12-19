@@ -336,7 +336,7 @@ body {
 .bottom-nav {
   display: none;
 }
-@media (max-width: 48em) {
+@media (max-width: 62em) {
   .bottom-nav {
     position: fixed;
     inset-inline: 10px;
@@ -397,4 +397,65 @@ body {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* شاشة تفاصيل المهمة: بطاقات إجراء كبيرة وشبكة تفاصيل. Task detail: large action cards and a detail grid. */
+.task-action-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 14px;
+  min-height: 84px;
+  text-decoration: none;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+  width: 100%;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    border-color 0.12s ease;
+}
+.task-action-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--brand-600);
+  box-shadow: 0 10px 26px rgba(3, 61, 43, 0.14);
+}
+.task-action-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--brand-600) 12%, var(--surface));
+  color: var(--brand-600);
+  flex: none;
+}
+[data-mantine-color-scheme='dark'] .task-action-icon {
+  color: #5fcfa5;
+}
+.task-detail-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 24px;
+}
+.task-detail-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--brand-600) 5%, var(--surface));
+}
+.task-detail-row dd {
+  margin: 0;
+}
+
+[dir='rtl'] .flip-rtl {
+  display: inline-flex;
+  transform: scaleX(-1);
 }

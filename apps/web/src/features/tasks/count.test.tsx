@@ -49,7 +49,7 @@ describe('count from the browser', () => {
   it('the task page offers counting only to scanners on a running task', async () => {
     session(SCAN);
     await renderApp('/tasks/t1');
-    expect((await screen.findByRole('link', { name: 'عدّ من المتصفح' })).getAttribute('href')).toBe(
+    expect((await screen.findByRole('link', { name: 'متابعة العدّ' })).getAttribute('href')).toBe(
       '/tasks/t1/count',
     );
   });
@@ -57,8 +57,8 @@ describe('count from the browser', () => {
   it('no count link without the scan permission or once the task is closed', async () => {
     session(['inventory.task.read']);
     await renderApp('/tasks/t1');
-    await screen.findByRole('link', { name: 'سجل المسح' });
-    expect(screen.queryByRole('link', { name: 'عدّ من المتصفح' })).not.toBeInTheDocument();
+    await screen.findByRole('link', { name: /سجل المسح/ });
+    expect(screen.queryByRole('link', { name: 'متابعة العدّ' })).not.toBeInTheDocument();
   });
 
   it('Enter sends one count event, clears the field and lists the entry', async () => {

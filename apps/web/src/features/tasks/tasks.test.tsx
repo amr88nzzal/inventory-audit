@@ -239,11 +239,10 @@ describe('task detail', () => {
   it('a draft shows its terms and every action the user may take, with no a11y violations', async () => {
     detail(T1);
     const { container } = await renderApp('/tasks/t1');
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
-      '#7 — جرد نهاية العام',
-    );
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('جرد نهاية العام');
+    expect(screen.getByText(/تفاصيل المهمة · #7/)).toBeInTheDocument();
     expect(screen.getByText('سعيد')).toBeInTheDocument();
-    expect(screen.getByText('12 صنف')).toBeInTheDocument();
+    expect(screen.getByText('لقطة: 12 صنف')).toBeInTheDocument();
     for (const n of ['تعديل', 'بدء المهمة', 'إلغاء المهمة'])
       expect(screen.getByRole('button', { name: n })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
@@ -264,10 +263,8 @@ describe('task detail', () => {
       ['inventory.task.read', 'inventory.task.scan'],
     );
     const { container } = await renderApp('/tasks/t1');
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
-      '#7 — جرد نهاية العام',
-    );
-    expect(screen.queryByText(/^\d+ صنف$/)).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('جرد نهاية العام');
+    expect(screen.queryByText(/لقطة: \d+ صنف/)).not.toBeInTheDocument();
     expect(screen.queryByText('نسبة التفاوت %')).not.toBeInTheDocument();
     expect(screen.queryByText('ملاحظة الإغلاق')).not.toBeInTheDocument();
     expect(container.textContent ?? '').not.toMatch(/NaN|null/);
