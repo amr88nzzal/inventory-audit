@@ -21,6 +21,8 @@ import type { Database } from '../../db';
 import { AppError } from '../../errors';
 import { recordAudit } from '../audit';
 import { scopeOf } from '../warehouses';
+import { replaceScopeItems, replaceScopeLocations, scopeIdsOf } from './task-scope';
+import type { ScopeIds } from './task-scope';
 
 export interface Actor {
   companyId: string;
@@ -46,6 +48,10 @@ export interface TaskView {
   /** حصر الأصناف بفئات/موردين؛ null بلا حصر. Item restriction by categories/suppliers; null = none. */
   scopeCategories: string[] | null;
   scopeSuppliers: string[] | null;
+  /** حصر المواقع وقائمة الأصناف الصريحة؛ مصفوفة فارغة = بلا حصر.
+   * Location restriction and the explicit item list; an empty array = no restriction. */
+  scopeLocationIds: string[];
+  scopeItemIds: string[];
   notes: string | null;
   closingNote: string | null;
   startedAt: string | null;
@@ -143,12 +149,31 @@ const assigneesOf = async (
 // Blind count: without read_all, whatever reveals the theoretical balance or the variance is nulled — snapshot
 // item count, its upload time, tolerance percent and the closing note (nulled, not removed, so the shape is
 // stable). notes stays: it is instructions for the counter.
-export const blindRedacted = (v: TaskView, seeAll: boolean): TaskView =>
-  v.blindCount && !seeAll
-    ? { ...v, tolerancePct: null, closingNote: null, balancesCount: null, balancesUploadedAt: null }
-    : v;
+export const blindRedacted = (v: TaskView, seeAll: boolean): TaskView => {
+  // استجابة إغلاق مخزَّنة قبل المرحلة 5 قد تفتقد قائمتي النطاق: تُستكمل فارغتين.
+  // A close response stored before phase 5 may lack the scope lists: fill them empty.
+  const full: TaskView = {
+    ...v,
+    scopeLocationIds: v.scopeLocationIds ?? [],
+    scopeItemIds: v.scopeItemIds ?? [],
+  };
+  return full.blindCount && !seeAll
+    ? {
+        ...full,
+        tolerancePct: null,
+        closingNote: null,
+        balancesCount: null,
+        balancesUploadedAt: null,
+      }
+    : full;
+};
 
-const toView = (r: Row, assignees: TaskView['assignees'], seeAll: boolean): TaskView =>
+const toView = (
+  r: Row,
+  assignees: TaskView['assignees'],
+  seeAll: boolean,
+  scope: ScopeIds = { locationIds: [], itemIds: [] },
+): TaskView =>
   blindRedacted(
     {
       id: r.id,
@@ -163,6 +188,8 @@ const toView = (r: Row, assignees: TaskView['assignees'], seeAll: boolean): Task
       tolerancePct: r.tolerance_pct === null ? null : new Decimal(r.tolerance_pct).toFixed(),
       scopeCategories: r.scope_categories,
       scopeSuppliers: r.scope_suppliers,
+      scopeLocationIds: scope.locationIds,
+      scopeItemIds: scope.itemIds,
       notes: r.notes,
       closingNote: r.closing_note,
       startedAt: iso(r.started_at),
@@ -259,6 +286,51 @@ const replaceAssignees = async (
       .execute();
 };
 
+// مواقع النطاق: من مستودع المهمة ونشطة وغير محذوفة، وإلا رفض صريح يسمّي المخالفة.
+// Scope locations: from the task's warehouse, active and not deleted, else an explicit refusal naming the offenders.
+const validateScopeLocations = async (
+  trx: Trx,
+  warehouseId: string,
+  locationIds: string[],
+): Promise<void> => {
+  if (locationIds.length === 0) return;
+  const rows = await trx
+    .selectFrom('locations')
+    .select('id')
+    .where('id', 'in', locationIds)
+    .where('warehouse_id', '=', warehouseId)
+    .where('active', '=', true)
+    .where('deleted_at', 'is', null)
+    .execute();
+  const found = new Set(rows.map((r) => r.id));
+  const bad = locationIds.filter((id) => !found.has(id));
+  if (bad.length > 0)
+    throw new AppError(
+      'INVALID_SCOPE_LOCATION',
+      422,
+      'Some scope locations are unknown, inactive, or outside the task warehouse',
+      { locationIds: bad },
+    );
+};
+
+// أصناف النطاق: موجودة نشطة غير محذوفة. Scope items: existing, active, not deleted.
+const validateScopeItems = async (trx: Trx, itemIds: string[]): Promise<void> => {
+  if (itemIds.length === 0) return;
+  const rows = await trx
+    .selectFrom('items')
+    .select('id')
+    .where('id', 'in', itemIds)
+    .where('active', '=', true)
+    .where('deleted_at', 'is', null)
+    .execute();
+  const found = new Set(rows.map((r) => r.id));
+  const bad = itemIds.filter((id) => !found.has(id));
+  if (bad.length > 0)
+    throw new AppError('INVALID_SCOPE_ITEM', 422, 'Some scope items are unknown or inactive', {
+      itemIds: bad,
+    });
+};
+
 // من يصحّ إسناده: الشروط نفسها في validateAssignees (نشط، ونطاقه فارغ أو يشمل المستودع) كي لا تعرض الواجهة من سيُرفض.
 // Who may be assigned: the same rules as validateAssignees (active; scope empty or including the warehouse) so the UI never offers someone the server would refuse.
 export const listAssignableUsers = (
@@ -309,7 +381,12 @@ export const listAssignableUsers = (
   });
 
 export const view = async (trx: Trx, row: Row, seeAll: boolean): Promise<TaskView> =>
-  toView(row, (await assigneesOf(trx, [row.id])).get(row.id) ?? [], seeAll);
+  toView(
+    row,
+    (await assigneesOf(trx, [row.id])).get(row.id) ?? [],
+    seeAll,
+    (await scopeIdsOf(trx, [row.id])).get(row.id),
+  );
 
 export const createTask = (
   deps: TaskDeps,
@@ -331,6 +408,8 @@ export const createTask = (
     if (!warehouse.active)
       throw new AppError('WAREHOUSE_INACTIVE', 422, 'The warehouse is inactive');
     await validateAssignees(trx, warehouse.id, input.assigneeIds);
+    await validateScopeLocations(trx, warehouse.id, input.scopeLocationIds ?? []);
+    await validateScopeItems(trx, input.scopeItemIds ?? []);
 
     // عدّاد ذرّي لكل شركة: لا يتكرر الرقم تحت التزامن. An atomic per-company counter: the number never repeats under concurrency.
     const counter = await trx
@@ -365,6 +444,8 @@ export const createTask = (
       })
       .execute();
     await replaceAssignees(trx, actor, id, input.assigneeIds);
+    await replaceScopeLocations(trx, actor, id, input.scopeLocationIds ?? []);
+    await replaceScopeItems(trx, actor, id, input.scopeItemIds ?? []);
     return view(trx, await loadVisible(trx, actor, id, true), seeAll);
   });
 
@@ -419,8 +500,12 @@ export const listTasks = (
       trx,
       rows.map((r) => r.id),
     );
+    const scopes = await scopeIdsOf(
+      trx,
+      rows.map((r) => r.id),
+    );
     return {
-      data: rows.map((r) => toView(r as Row, assignees.get(r.id) ?? [], seeAll)),
+      data: rows.map((r) => toView(r as Row, assignees.get(r.id) ?? [], seeAll, scopes.get(r.id))),
       meta: pageMeta(query.page, query.pageSize, total),
     };
   });
@@ -453,6 +538,9 @@ export const updateTask = (
         status: current.status,
       });
     if (input.assigneeIds) await validateAssignees(trx, current.warehouse_id, input.assigneeIds);
+    if (input.scopeLocationIds)
+      await validateScopeLocations(trx, current.warehouse_id, input.scopeLocationIds);
+    if (input.scopeItemIds) await validateScopeItems(trx, input.scopeItemIds);
 
     const updated = await trx
       .updateTable('audit_tasks')
@@ -481,6 +569,11 @@ export const updateTask = (
       .executeTakeFirst();
     if (!updated) throw versionConflict(current.version);
     if (input.assigneeIds) await replaceAssignees(trx, actor, id, input.assigneeIds);
+    // null أو قائمة فارغة يمسح الحصر؛ الغياب يبقيه. null or empty clears; absent keeps it.
+    if (input.scopeLocationIds !== undefined)
+      await replaceScopeLocations(trx, actor, id, input.scopeLocationIds ?? []);
+    if (input.scopeItemIds !== undefined)
+      await replaceScopeItems(trx, actor, id, input.scopeItemIds ?? []);
     return view(trx, await loadVisible(trx, actor, id, true), seeAll);
   });
 

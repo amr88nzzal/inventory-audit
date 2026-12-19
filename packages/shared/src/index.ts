@@ -198,6 +198,7 @@ export {
   linkPendingItemSchema,
   PENDING_STATUSES,
   pendingItemListQuerySchema,
+  pendingQuantitySchema,
   rejectPendingItemSchema,
 } from './pending-items';
 export type {
@@ -221,7 +222,15 @@ export type {
   SetVarianceThresholdInput,
   UpdateVarianceReasonInput,
 } from './variance-approval';
-export { SCOPE_MAX_VALUES, hasScope, inScope, scopeListSchema } from './task-scope';
+export {
+  SCOPE_MAX_IDS,
+  SCOPE_MAX_VALUES,
+  hasScope,
+  inScope,
+  locationInScope,
+  scopeIdListSchema,
+  scopeListSchema,
+} from './task-scope';
 export type { ScopedItem, TaskScope } from './task-scope';
 export {
   buildMappedCsv,

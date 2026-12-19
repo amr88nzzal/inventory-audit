@@ -31,6 +31,10 @@ const T1 = {
   blindCount: false,
   aggregateLocations: true,
   tolerancePct: null,
+  scopeCategories: null,
+  scopeSuppliers: null,
+  scopeLocationIds: [],
+  scopeItemIds: [],
   notes: null,
   closingNote: null,
   startedAt: null,
@@ -380,7 +384,7 @@ describe('task detail', () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole('button', { name: 'تعديل' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByLabelText(/المستودع/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('المستودع')).not.toBeInTheDocument();
     await u.clear(within(dialog).getByLabelText('نسبة التفاوت %'));
     await u.clear(within(dialog).getByLabelText('ملاحظات'));
     await u.click(within(dialog).getByRole('button', { name: 'حفظ' }));
@@ -396,6 +400,8 @@ describe('task detail', () => {
       notes: null,
       scopeCategories: null,
       scopeSuppliers: null,
+      scopeLocationIds: null,
+      scopeItemIds: null,
     });
   });
 

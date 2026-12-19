@@ -74,6 +74,7 @@ export const PendingItemsPage = ({
                     <Table.Th>{t('pending.barcode')}</Table.Th>
                     <Table.Th>{t('pending.name')}</Table.Th>
                     <Table.Th>{t('pending.price')}</Table.Th>
+                    <Table.Th>{t('pending.context')}</Table.Th>
                     <Table.Th>{t('pending.by')}</Table.Th>
                     <Table.Th>{t('entity.status')}</Table.Th>
                   </Table.Tr>
@@ -88,6 +89,22 @@ export const PendingItemsPage = ({
                       </Table.Td>
                       <Table.Td>{r.name}</Table.Td>
                       <Table.Td dir="ltr">{r.price ?? '—'}</Table.Td>
+                      <Table.Td>
+                        {[
+                          r.taskNo !== null ? `#${r.taskNo} ${r.taskTitle ?? ''}`.trim() : null,
+                          r.locationCode
+                            ? `${r.locationCode}${r.locationName ? ` · ${r.locationName}` : ''}`
+                            : null,
+                          r.quantity
+                            ? `${t('pending.quantity')}: ${r.quantity}${r.unitName ? ` ${r.unitName}` : ''}`
+                            : null,
+                          r.supplier,
+                          r.category,
+                          r.accountNo,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || '—'}
+                      </Table.Td>
                       <Table.Td>{r.createdByName}</Table.Td>
                       <Table.Td>
                         <Badge color={STATUS_COLOR[r.status]} variant="light">

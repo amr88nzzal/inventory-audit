@@ -265,6 +265,57 @@ export const addAliasInTrx = async (
   return { id };
 };
 
+// يضيف وحدة تعبئة بباركودها لصنف حيّ (ربط Pending كوحدة تعبئة): فضاء الباركود
+// الواحد يُفحص كما في البديل، واسم الوحدة لا يكرر الأساسي ولا وحدة قائمة.
+// Adds a pack unit with its barcode to a live item (linking a pending item as a pack
+// unit): the one barcode namespace is checked as for an alias, and the unit name must
+// not repeat the base unit or an existing unit.
+export const addPackUnitInTrx = async (
+  trx: Trx,
+  actor: Actor,
+  itemId: string,
+  unit: { name: string; factor: string; barcode: string },
+): Promise<{ id: string }> => {
+  const item = await trx
+    .selectFrom('items')
+    .select(['id', 'base_unit'])
+    .where('id', '=', itemId)
+    .where('deleted_at', 'is', null)
+    .executeTakeFirst();
+  if (!item) throw notFound();
+  if (unit.name.toLowerCase() === item.base_unit.toLowerCase())
+    throw new AppError('VALIDATION_ERROR', 400, 'A unit cannot repeat the base unit name');
+  const clash = await trx
+    .selectFrom('item_units')
+    .select('id')
+    .where('item_id', '=', itemId)
+    .where(sql<boolean>`lower(name) = ${unit.name.toLowerCase()}`)
+    .executeTakeFirst();
+  if (clash) throw new AppError('VALIDATION_ERROR', 400, 'Duplicate unit names');
+  await assertBarcodeFree(trx, unit.barcode);
+  const id = newId();
+  try {
+    await trx
+      .insertInto('item_units')
+      .values({
+        id,
+        company_id: actor.companyId,
+        item_id: itemId,
+        name: unit.name,
+        factor: unit.factor,
+        barcode: unit.barcode,
+        created_by: actor.userId,
+      })
+      .execute();
+  } catch (err) {
+    if (isUnique(err)?.constraint === 'item_units_company_barcode_uq') throw barcodeTaken();
+    if (isUnique(err)?.constraint === 'item_units_item_name_uq')
+      throw new AppError('VALIDATION_ERROR', 400, 'Duplicate unit names');
+    throw err;
+  }
+  return { id };
+};
+
 export const addItemBarcode = (
   deps: ItemDeps,
   actor: Actor,

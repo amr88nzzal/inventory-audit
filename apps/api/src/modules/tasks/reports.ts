@@ -1,3 +1,4 @@
+import { hasScope, inScope } from '@inventory/shared';
 import Decimal from 'decimal.js';
 import { recordAudit } from '../audit';
 import { withTenant } from '../../db';
@@ -6,6 +7,7 @@ import type { XlsxSheet } from '../../xlsx';
 import { assertExportableBalances, frozenReport, liveReport } from './results';
 import type { Report } from './results';
 import { loadVisible } from './service';
+import { loadTaskScope } from './task-scope';
 import type { Actor, TaskDeps, Trx } from './service';
 
 // تقارير Excel الثلاثة بصيغة الملف الذهبي: ملخص الفروقات (16 عموداً)، سجل القراءات (11)،
@@ -110,6 +112,7 @@ const summarySheet = async (
   task: { id: string; task_no: number; status: string; warehouse_name: string },
   report: Report,
   snapshotIds: Set<string>,
+  uncountedIds: Set<string>,
 ): Promise<XlsxSheet> => {
   const counted = report.rows.filter((r) => new Decimal(r.counted).gt(0));
   const extra = await loadExtra(
@@ -119,7 +122,7 @@ const summarySheet = async (
   const agg = await readingAgg(trx, task.id, report.rounds);
   const notes = await approvalNotes(trx, task.id);
   const uncounted = report.rows.filter(
-    (r) => snapshotIds.has(r.itemId) && new Decimal(r.counted).isZero(),
+    (r) => uncountedIds.has(r.itemId) && new Decimal(r.counted).isZero(),
   ).length;
   const rows: (string | number | null)[][] = [
     [`تقرير جرد مهمة رقم: ${task.task_no} (${TASK_STATUS_AR[task.status] ?? task.status})`],
@@ -337,12 +340,30 @@ export const exportTaskReport = (
       .where('task_id', '=', taskId)
       .execute();
     const snapshotIds = new Set(snapshot.map((s) => s.item_id));
+    // غير المجرودة من اللقطة لكن مقصورة على أصناف داخل نطاق الأصناف إن وُجد حصر.
+    // Uncounted items come from the snapshot but are limited to items inside the item
+    // scope when a restriction exists.
+    const scope = await loadTaskScope(trx, task);
+    let uncountedIds = snapshotIds;
+    if (hasScope(scope) && snapshotIds.size > 0) {
+      const scoped = new Set<string>();
+      const ids = [...snapshotIds];
+      for (let i = 0; i < ids.length; i += 1000) {
+        const rows = await trx
+          .selectFrom('items')
+          .select(['id', 'category', 'supplier'])
+          .where('id', 'in', ids.slice(i, i + 1000))
+          .execute();
+        for (const r of rows) if (inScope(scope, r)) scoped.add(r.id);
+      }
+      uncountedIds = scoped;
+    }
     const sheets: XlsxSheet[] = [];
     if (kind === 'summary' || kind === 'combined')
-      sheets.push(await summarySheet(trx, task, report, snapshotIds));
+      sheets.push(await summarySheet(trx, task, report, snapshotIds, uncountedIds));
     if (kind === 'readings' || kind === 'combined') sheets.push(await readingsSheet(trx, taskId));
     if (kind === 'uncounted' || kind === 'combined')
-      sheets.push(await uncountedSheet(trx, task, report, snapshotIds));
+      sheets.push(await uncountedSheet(trx, task, report, uncountedIds));
     await recordAudit(trx, actor, {
       action: 'task.report_export',
       entityType: 'task',

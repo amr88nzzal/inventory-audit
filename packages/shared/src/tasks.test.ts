@@ -77,3 +77,46 @@ describe('task schemas', () => {
     expect(taskListQuerySchema.safeParse({ status: 'weird' }).success).toBe(false);
   });
 });
+
+describe('task scope id lists (phase 5)', () => {
+  const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+  it('create accepts scopeLocationIds and scopeItemIds, empty included', () => {
+    expect(
+      createTaskSchema.safeParse({
+        title: 'x',
+        warehouseId: wh,
+        scopeLocationIds: [id(1)],
+        scopeItemIds: [id(2), id(3)],
+      }).success,
+    ).toBe(true);
+    expect(
+      createTaskSchema.safeParse({ title: 'x', warehouseId: wh, scopeLocationIds: [] }).success,
+    ).toBe(true);
+  });
+  it('rejects duplicates, non-uuids and lists over 500', () => {
+    expect(
+      createTaskSchema.safeParse({ title: 'x', warehouseId: wh, scopeItemIds: [id(1), id(1)] })
+        .success,
+    ).toBe(false);
+    expect(
+      createTaskSchema.safeParse({ title: 'x', warehouseId: wh, scopeLocationIds: ['x'] }).success,
+    ).toBe(false);
+    expect(
+      createTaskSchema.safeParse({
+        title: 'x',
+        warehouseId: wh,
+        scopeItemIds: Array.from({ length: 501 }, (_, i) => id(i + 1)),
+      }).success,
+    ).toBe(false);
+  });
+  it('update accepts lists, empty lists and null to clear', () => {
+    expect(updateTaskSchema.safeParse({ version: 1, scopeLocationIds: [id(1)] }).success).toBe(
+      true,
+    );
+    expect(updateTaskSchema.safeParse({ version: 1, scopeItemIds: [] }).success).toBe(true);
+    expect(
+      updateTaskSchema.safeParse({ version: 1, scopeLocationIds: null, scopeItemIds: null })
+        .success,
+    ).toBe(true);
+  });
+});

@@ -173,7 +173,11 @@ export const createApp = (deps: AppDeps): Express => {
   );
   api.use(createFilesModule({ db: deps.db, requirePermission: rbac.requirePermission }).router);
   api.use(
-    createPendingItemsModule({ db: deps.db, requirePermission: rbac.requirePermission }).router,
+    createPendingItemsModule({
+      db: deps.db,
+      permissions: rbac.permissions,
+      requirePermission: rbac.requirePermission,
+    }).router,
   );
   api.use(
     createTasksModule({

@@ -41,8 +41,11 @@ export const PendingReviewModal = ({
   const [form, setForm] = useState({
     name: item.name,
     price: item.price ?? '',
-    category: '',
-    supplier: '',
+    // افتراضياً من سياق المعلّق، والمراجع يصحّح. Defaults from the pending context; the reviewer corrects.
+    category: item.category ?? '',
+    supplier: item.supplier ?? '',
+    accountNo: item.accountNo ?? '',
+    baseUnit: item.unitName ?? '',
   });
   const [reason, setReason] = useState('');
   const [mode, setMode] = useState<'approve' | 'reject' | null>(null);
@@ -73,6 +76,8 @@ export const PendingReviewModal = ({
     price: form.price.trim() === '' ? null : form.price.trim(),
     ...(form.category.trim() ? { category: form.category.trim() } : {}),
     ...(form.supplier.trim() ? { supplier: form.supplier.trim() } : {}),
+    ...(form.accountNo.trim() ? { accountNo: form.accountNo.trim() } : {}),
+    ...(form.baseUnit.trim() ? { baseUnit: form.baseUnit.trim() } : {}),
   });
   const askApprove = (): void => {
     if (!approvePendingItemSchema.safeParse(approvePayload()).success)
@@ -112,6 +117,48 @@ export const PendingReviewModal = ({
             </Text>
           </Group>
           {item.note && <Text>{item.note}</Text>}
+          {(item.taskNo !== null ||
+            item.locationCode ||
+            item.quantity ||
+            item.supplier ||
+            item.category ||
+            item.accountNo) && (
+            <Stack gap={2}>
+              <Text fw={600}>{t('pending.context')}</Text>
+              {item.taskNo !== null && (
+                <Text size="sm">
+                  {t('pending.task')}: {`#${item.taskNo} ${item.taskTitle ?? ''}`.trim()}
+                </Text>
+              )}
+              {item.locationCode && (
+                <Text size="sm">
+                  {t('pending.location')}:{' '}
+                  {`${item.locationCode}${item.locationName ? ` · ${item.locationName}` : ''}`}
+                </Text>
+              )}
+              {item.quantity && (
+                <Text size="sm">
+                  {t('pending.quantity')}: {item.quantity}
+                  {item.unitName ? ` ${item.unitName}` : ''}
+                </Text>
+              )}
+              {item.supplier && (
+                <Text size="sm">
+                  {t('pending.supplier')}: {item.supplier}
+                </Text>
+              )}
+              {item.category && (
+                <Text size="sm">
+                  {t('pending.category')}: {item.category}
+                </Text>
+              )}
+              {item.accountNo && (
+                <Text size="sm">
+                  {t('pending.accountNo')}: {item.accountNo}
+                </Text>
+              )}
+            </Stack>
+          )}
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <Stack gap={4}>
               <Text fw={600}>{t('pending.productPhoto')}</Text>
@@ -162,6 +209,18 @@ export const PendingReviewModal = ({
                   label={t('pending.supplier')}
                   value={form.supplier}
                   onChange={(e) => setForm({ ...form, supplier: e.currentTarget.value })}
+                />
+              </Group>
+              <Group grow>
+                <TextInput
+                  label={t('pending.accountNo')}
+                  value={form.accountNo}
+                  onChange={(e) => setForm({ ...form, accountNo: e.currentTarget.value })}
+                />
+                <TextInput
+                  label={t('pending.baseUnit')}
+                  value={form.baseUnit}
+                  onChange={(e) => setForm({ ...form, baseUnit: e.currentTarget.value })}
                 />
               </Group>
               <Textarea

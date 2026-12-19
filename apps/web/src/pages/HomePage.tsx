@@ -32,6 +32,8 @@ interface Summary {
     // null في مهمة عمياء لغير read_all: يُخفى التقدم. Null on a blind task without read_all: progress is hidden.
     balancesCount: number | null;
     countedItems: number | null;
+    unknownPending: number;
+    scopeItemsCount: number | null;
   }[];
 }
 
@@ -109,6 +111,16 @@ const TasksOverview = () => {
                       {k.warehouseName}
                     </Text>
                   </Group>
+                  {(k.unknownPending ?? 0) > 0 && (
+                    <Text size="sm" c="orange">
+                      {t('home.unknownPending', { count: k.unknownPending })}
+                    </Text>
+                  )}
+                  {k.scopeItemsCount != null && (
+                    <Text size="sm" c="dimmed">
+                      {t('home.scopeItems', { count: k.scopeItemsCount })}
+                    </Text>
+                  )}
                   {k.countedItems === null || k.balancesCount === null ? (
                     <Text size="sm" c="dimmed">
                       {t('home.blindHidden')}

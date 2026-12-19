@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { percentSchema } from './items';
 import { paginationSchema } from './pagination';
-import { scopeListSchema } from './task-scope';
+import { scopeIdListSchema, scopeListSchema } from './task-scope';
 import { DECIMAL_PATTERN } from './units';
 
 export const TASK_STATUSES = ['draft', 'in_progress', 'closed', 'cancelled'] as const;
@@ -43,6 +43,10 @@ export const createTaskSchema = z
     notes: notesSchema.optional(),
     scopeCategories: scopeListSchema.optional(),
     scopeSuppliers: scopeListSchema.optional(),
+    // حصر بمواقع المستودع و/أو قائمة أصناف صريحة؛ الفارغ/الغائب = بلا حصر.
+    // Restriction to warehouse locations and/or an explicit item list; empty/absent = none.
+    scopeLocationIds: scopeIdListSchema.optional(),
+    scopeItemIds: scopeIdListSchema.optional(),
   })
   .strict();
 
@@ -59,6 +63,9 @@ export const updateTaskSchema = z
     notes: notesSchema.nullable().optional(),
     scopeCategories: scopeListSchema.nullable().optional(),
     scopeSuppliers: scopeListSchema.nullable().optional(),
+    // null أو قائمة فارغة يمسح الحصر. null or an empty list clears the restriction.
+    scopeLocationIds: scopeIdListSchema.nullable().optional(),
+    scopeItemIds: scopeIdListSchema.nullable().optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), { message: 'Nothing to update' });

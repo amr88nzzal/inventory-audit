@@ -118,6 +118,7 @@ interface Entry {
 const REJECT_ERRORS: Record<string, string> = {
   RECOUNT_RESTRICTED: 'scans.errRecount',
   ITEM_OUT_OF_SCOPE: 'count.errOutOfScope',
+  LOCATION_OUT_OF_SCOPE: 'count.errLocationOutOfScope',
   INVALID_UNIT: 'count.errGeneric',
   INVALID_LOCATION: 'count.errGeneric',
   INVALID_PHOTO: 'count.errDamagePhoto',
@@ -199,7 +200,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [damagedMode, setDamagedMode] = useState(false);
   const [damagePhoto, setDamagePhoto] = useState<File | null>(null);
   const uploadedPhotos = useRef(new Map<File, string>());
-  const [registering, setRegistering] = useState<string | null>(null);
+  const [registering, setRegistering] = useState<{
+    barcode: string;
+    quantity?: string;
+    locationId?: string | null;
+  } | null>(null);
   const [registered, setRegistered] = useState<string | null>(null);
   const barcodeRef = useRef<HTMLInputElement>(null);
   const qtyRef = useRef<HTMLInputElement>(null);
@@ -1329,7 +1334,20 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                   {t('count.cardUnknown', { barcode: card.barcode })}
                 </Text>
                 {canRegister && (
-                  <Button size="xs" variant="light" onClick={() => setRegistering(card.barcode)}>
+                  <Button
+                    size="xs"
+                    variant="light"
+                    onClick={() =>
+                      setRegistering({
+                        barcode: card.barcode,
+                        quantity:
+                          mode === 'plusOne'
+                            ? '1'
+                            : (evaluateQuantity(quantity) ?? quantity.trim()),
+                        locationId,
+                      })
+                    }
+                  >
                     {t('pending.register')}
                   </Button>
                 )}
@@ -1474,10 +1492,13 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       )}
       {registering && (
         <RegisterUnknownModal
-          barcode={registering}
+          barcode={registering.barcode}
+          taskId={id}
+          locationId={registering.locationId}
+          quantity={registering.quantity}
           onClose={() => setRegistering(null)}
           onDone={() => {
-            setRegistered(registering);
+            setRegistered(registering.barcode);
             setRegistering(null);
           }}
         />
@@ -1687,7 +1708,17 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                         </Button>
                       ))}
                     {e.unknownItem && canRegister && (
-                      <Button size="xs" variant="light" onClick={() => setRegistering(e.barcode)}>
+                      <Button
+                        size="xs"
+                        variant="light"
+                        onClick={() =>
+                          setRegistering({
+                            barcode: e.barcode,
+                            quantity: e.quantity,
+                            locationId: e.locationId,
+                          })
+                        }
+                      >
                         {t('pending.register')}
                       </Button>
                     )}
