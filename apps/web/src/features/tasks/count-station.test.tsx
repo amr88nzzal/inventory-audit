@@ -843,7 +843,7 @@ describe('count station: damaged quantity', () => {
     const { server, u, sw } = await open();
     await u.click(sw);
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
-    expect(await screen.findByText(/صورة التلف إلزامية/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/صورة التلف إلزامية/)).length).toBeGreaterThan(0);
     expect(scans(server)).toHaveLength(0);
     expect(server.calls.some((c) => c.key.startsWith('POST /files'))).toBe(false);
   });
@@ -855,7 +855,7 @@ describe('count station: damaged quantity', () => {
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
     await waitFor(() => expect(scans(server)).toHaveLength(1));
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
-    expect(await screen.findByText(/صورة التلف إلزامية/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/صورة التلف إلزامية/)).length).toBeGreaterThan(0);
     expect(scans(server)).toHaveLength(1);
     await u.click(screen.getByRole('switch', { name: /تالف/ }));
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
@@ -884,7 +884,7 @@ describe('count station: damaged quantity', () => {
     await u.click(screen.getByRole('switch', { name: /تالف/ }));
     await u.click(screen.getByRole('switch', { name: /تالف/ }));
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
-    expect(await screen.findByText(/صورة التلف إلزامية/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/صورة التلف إلزامية/)).length).toBeGreaterThan(0);
     expect(scans(server)).toHaveLength(0);
   });
 
@@ -916,8 +916,8 @@ describe('count station: damaged quantity', () => {
     await u.click(sw);
     await u.upload(await photoInput(), file());
     await u.type(screen.getByLabelText('الباركود'), '629{Enter}');
-    expect(await screen.findByText(/صورة التلف إلزامية/)).toBeInTheDocument();
-    await u.click(screen.getByRole('button', { name: 'إضافة' }));
+    expect((await screen.findAllByText(/صورة التلف إلزامية/)).length).toBeGreaterThan(0);
+    await u.click(screen.getByRole('button', { name: 'إعادة محاولة الفاشلة' }));
     await waitFor(() => expect(scans(server)).toHaveLength(2));
     expect(server.calls.filter((c) => c.key === 'POST /files?purpose=damage_photo')).toHaveLength(
       1,

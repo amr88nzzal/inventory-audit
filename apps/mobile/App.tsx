@@ -8,6 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import {
+  AppState,
   I18nManager,
   SafeAreaView,
   Pressable,
@@ -77,7 +78,14 @@ import { submitUnknownItem } from './src/register-unknown';
 import { decodeBase64 } from './src/base64';
 import { makeUuid } from './src/uuid';
 import type { Photo } from './src/register-unknown';
-import { addToQueue, discardFailedOp, loadQueue, retryFailedOps, runQueue } from './src/sync';
+import {
+  addToQueue,
+  discardFailedOp,
+  loadQueue,
+  retryFailedOps,
+  runQueue,
+  wakePendingOps,
+} from './src/sync';
 
 // مسبار (س-1): شاشتان فقط للتحقق من الكاميرا والطابور والمزامنة على جهاز حقيقي، لا واجهة نهائية.
 // Spike (س-1): two screens only, to verify camera, queue and sync on a real device; not the final UI.
@@ -317,16 +325,42 @@ export const App = () => {
     await loadMine().catch((e: Error) => setMessage(`تعذّر التحميل: ${e.message}`));
   };
 
-  const sync = async (): Promise<void> => {
-    const r = await runQueue({
-      storage: AsyncStorage,
-      now: () => Date.now(),
-      // إرسال حقيقي: معرّف العملية = معرّف الحدث، فالتكرار آمن. Real send: op id = event id, so a resend is safe.
-      send: (op) => sendScanOp(api, op),
-    });
-    setQueue(await loadQueue(AsyncStorage));
-    setMessage(`أُرسل ${r.sent} · فشل ${r.failed} · متبقٍ ${r.remaining}`);
+  const syncing = useRef(false);
+  // مزامنة الطابور: يدوية برسالة، أو تلقائية صامتة (بعد مسح، عند العودة للمقدمة، ودورياً)
+  // فالانقطاع القصير يُفرَّغ وحده عند عودة الاتصال دون انتظار زر. حارس يمنع مزامنتين معاً.
+  // Queue sync: manual with a message, or silent automatic (after a scan, on foreground, and
+  // periodically) so a brief drop drains itself when connectivity returns. A guard bars overlap.
+  const sync = async (silent = false): Promise<void> => {
+    if (syncing.current) return;
+    syncing.current = true;
+    try {
+      const r = await runQueue({
+        storage: AsyncStorage,
+        now: () => Date.now(),
+        // إرسال حقيقي: معرّف العملية = معرّف الحدث، فالتكرار آمن. Real send: op id = event id, so a resend is safe.
+        send: (op) => sendScanOp(api, op),
+      });
+      setQueue(await loadQueue(AsyncStorage));
+      if (!silent) setMessage(`أُرسل ${r.sent} · فشل ${r.failed} · متبقٍ ${r.remaining}`);
+    } finally {
+      syncing.current = false;
+    }
   };
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
+  useEffect(() => {
+    if (!signedIn) return;
+    void syncRef.current(true);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active')
+        void wakePendingOps(AsyncStorage, Date.now()).then(() => syncRef.current(true));
+    });
+    const h = setInterval(() => void syncRef.current(true), 15000);
+    return () => {
+      sub.remove();
+      clearInterval(h);
+    };
+  }, [signedIn]);
 
   const saveEdit = async (entry: RecentScan): Promise<void> => {
     if (!task || !editing) return;
@@ -438,6 +472,9 @@ export const App = () => {
     if (fb.kind === 'unknown') setLastUnknown(barcode);
     if (fb.kind === 'found') setRecent((l) => setRecentName(l, scanId, fb.name));
     setOutcome(outcomeFor(fb, barcode, findRecount(recounts, barcode)?.round));
+    // محاولة إرسال فورية بعد فحص النطاق: المتصل يُفرَّغ، والمنقطع يبقى معلّقاً لعودة الاتصال.
+    // An immediate send attempt after the scope check: online drains, offline stays pending.
+    if (fb.kind !== 'outOfScope') void sync(true);
   };
 
   const submitManual = async (): Promise<void> => {

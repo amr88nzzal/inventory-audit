@@ -280,8 +280,9 @@ describe('count station: focus after every read', () => {
     const field = await screen.findByLabelText('الباركود');
     await u.type(field, '629{Enter}');
     expect(await screen.findByRole('alert')).toHaveTextContent('خارج نطاق المهمة');
-    expect(field).toHaveValue('629');
+    expect(field).toHaveValue('');
     expect(field).toHaveFocus();
+    expect(screen.getByText(/فاشلة: 1/)).toBeInTheDocument();
   });
 
   it('a quantity error focuses the quantity with its text selected, and keeps the barcode', async () => {

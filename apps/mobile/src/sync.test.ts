@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
-import { addToQueue, discardFailedOp, loadQueue, retryFailedOps, runQueue } from './sync';
+import {
+  addToQueue,
+  discardFailedOp,
+  loadQueue,
+  retryFailedOps,
+  runQueue,
+  wakePendingOps,
+} from './sync';
 import type { QueueStorage } from './sync';
 
 const memory = (): QueueStorage & { raw: Map<string, string> } => {
@@ -121,6 +128,19 @@ describe('manual queue actions', () => {
     const bad = q.find((x) => x.id === 'bad')!;
     expect(bad).toMatchObject({ status: 'pending', attempts: 0, nextAttemptAt: 99 });
     expect(await loadQueue(s)).toEqual(q);
+  });
+
+  it('wakePendingOps makes pending ops due at once, keeping attempts and failed parked', async () => {
+    const s = await failOne();
+    const q = await wakePendingOps(s, 5000);
+    expect(q.find((x) => x.id === 'wait')).toMatchObject({
+      status: 'pending',
+      nextAttemptAt: 5000,
+    });
+    expect(q.find((x) => x.id === 'bad')!.status).toBe('failed');
+    const seen: string[] = [];
+    await runQueue({ storage: s, now: () => 5000, send: async (o) => void seen.push(o.id) });
+    expect(seen).toEqual(['wait']);
   });
 
   it('discardFailedOp removes only a failed op, never a pending one', async () => {

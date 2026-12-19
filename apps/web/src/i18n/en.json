@@ -648,7 +648,18 @@
     "errDamagePhotoSize": "The photo is larger than 5 MB",
     "resultDamaged": "Recorded as damaged: {{qty}}",
     "damagedLabel": "Damaged",
-    "packUnit": "{{unit}} ×{{factor}}"
+    "packUnit": "{{unit}} ×{{factor}}",
+    "queueTitle": "Undelivered readings queue",
+    "queueStatus": "Undelivered: {{pending}} · Failed: {{failed}}",
+    "queueSending": "Sending…",
+    "queueSendNow": "Send now",
+    "queueRetryFailed": "Retry failed",
+    "queueDiscard": "Discard",
+    "queueHint": "Readings are saved in this browser and send automatically when connectivity returns; keep scanning.",
+    "queueFailedHint": "The server permanently refused a reading; see the queue panel to act.",
+    "resultQueued": "Saved locally, awaiting delivery — keep scanning",
+    "resultQueuedMemory": "Local saving failed; the reading is in memory only, awaiting delivery",
+    "errConfirmOffline": "No connection to show the item card; rescan when back online or switch to quick mode."
   },
   "pending": {
     "title": "Unknown items",
