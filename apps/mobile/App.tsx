@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createScanFilter } from '@inventory/shared';
+import { createScanFilter, evaluateQuantity, isQuantityExpression } from '@inventory/shared';
 import type { QueuedOp } from '@inventory/shared';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
@@ -1124,6 +1124,10 @@ export const App = () => {
       </Screen>
     );
 
+  // معاينة ناتج التعبير قبل الحفظ (6*24 ← = 144)؛ undefined لرقم عادي فلا تظهر.
+  // Preview of the expression result before saving (6*24 → = 144); undefined for a plain number.
+  const qtyExpr = isQuantityExpression(qty) ? evaluateQuantity(qty) : undefined;
+
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.header}>
@@ -1253,6 +1257,11 @@ export const App = () => {
           />
           <Btn title="+" onPress={() => setQty((q) => stepQty(q, 1))} />
         </View>
+        {qtyExpr !== undefined ? (
+          <Text style={styles.qtyPreview} accessibilityLiveRegion="polite">
+            {qtyExpr !== null ? `= ${qtyExpr}` : 'تعبير غير صالح'}
+          </Text>
+        ) : null}
         <TextInput
           style={styles.manualInput}
           value={noteText}
@@ -1494,6 +1503,7 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '700',
   },
+  qtyPreview: { color: colors.muted, textAlign: 'center', fontSize: 16, fontWeight: '700' },
   status: { color: colors.muted },
   recounts: { backgroundColor: colors.surface, borderRadius: 12, padding: 10, gap: 4 },
   recountsTitle: { fontWeight: '700', color: colors.text },

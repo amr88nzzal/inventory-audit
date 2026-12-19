@@ -1,4 +1,4 @@
-import { DirectionProvider, MantineProvider } from '@mantine/core';
+import { DirectionProvider, MantineProvider, createTheme } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { render } from '@testing-library/react';
@@ -10,11 +10,15 @@ import { AuthProvider } from '../auth/AuthProvider';
 import { i18n, setupI18n } from '../i18n';
 import { theme } from '../theme';
 
-// محاكاة الخادم: جدول مسارات → استجابة. A fake server: a route table → a response.
-export type Handler = (
-  body: unknown,
-  init: RequestInit,
-) => { status?: number; body?: unknown; text?: string; headers?: Record<string, string> };
+// محاكاة الخادم: جدول مسارات → استجابة؛ قد يعيد المعالج Promise لتأجيل الرد (محاكاة بطء الشبكة).
+// A fake server: a route table → a response; a handler may return a Promise to defer the reply (slow network).
+export type HandlerResult = {
+  status?: number;
+  body?: unknown;
+  text?: string;
+  headers?: Record<string, string>;
+};
+export type Handler = (body: unknown, init: RequestInit) => HandlerResult | Promise<HandlerResult>;
 export const fakeServer = (routes: Record<string, Handler>) => {
   const calls: { key: string; body: unknown }[] = [];
   const fn = vi.fn(async (url: string | URL | Request, init: RequestInit = {}) => {
@@ -35,7 +39,7 @@ export const fakeServer = (routes: Record<string, Handler>) => {
       return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: key } }), {
         status: 404,
       });
-    const out = h(body, init);
+    const out = await h(body, init);
     // نص خام (CSV) بدل JSON. Raw text (CSV) instead of JSON.
     if (out.text !== undefined)
       return new Response(out.text, { status: out.status ?? 200, headers: out.headers ?? {} });
@@ -61,6 +65,15 @@ export const user = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+// بلا انتقال للنافذة في الاختبارات: انتقال Mantine مع مهلة waitFor الافتراضية (1000ms) كان مصدر تقلّب تحت الحمل.
+// No modal transition in tests: Mantine's transition plus waitFor's default 1000ms timeout flaked under load.
+const testTheme = createTheme({
+  ...theme,
+  components: {
+    Modal: { defaultProps: { transitionProps: { duration: 0 } } },
+  },
+});
+
 export const renderApp = async (path = '/', lang: 'ar' | 'en' = 'ar') => {
   setAccessToken(null);
   await setupI18n(lang);
@@ -69,7 +82,7 @@ export const renderApp = async (path = '/', lang: 'ar' | 'en' = 'ar') => {
   return render(
     <I18nextProvider i18n={i18n}>
       <DirectionProvider initialDirection={lang === 'ar' ? 'rtl' : 'ltr'} detectDirection={false}>
-        <MantineProvider theme={theme} defaultColorScheme="light">
+        <MantineProvider theme={testTheme} defaultColorScheme="light">
           <QueryClientProvider client={queryClient}>
             <AuthProvider>
               <App history={history} />

@@ -136,6 +136,8 @@ export const TaskResultsPage = ({
           FORBIDDEN: 'common.forbidden',
           NOT_FOUND: 'tasks.notFound',
           TASK_NOT_CLOSED: 'results.reconciliationNotClosed',
+          BALANCES_NOT_LINKED: 'results.balancesNotLinked',
+          BALANCES_ALL_ZERO: 'results.balancesAllZero',
         }),
       );
     } finally {
@@ -170,7 +172,12 @@ export const TaskResultsPage = ({
       });
       if (search.q) p.set('q', search.q);
       const r = await api.get<Row[]>(`/tasks/${id}/results?${p.toString()}`);
-      const meta = r.meta as unknown as PageMeta & { frozen: boolean; summary: Summary };
+      const meta = r.meta as unknown as PageMeta & {
+        frozen: boolean;
+        balancesLinked?: boolean;
+        balancesAllZero?: boolean;
+        summary: Summary;
+      };
       return { rows: r.data, meta };
     },
     enabled: task.isSuccess,
@@ -320,6 +327,16 @@ export const TaskResultsPage = ({
           <Alert color={frozen ? 'teal' : 'blue'}>
             {t(frozen ? 'results.frozen' : 'results.live')}
           </Alert>
+          {meta?.balancesLinked === false && Number(s.totalCounted) > 0 && (
+            <Alert color="red" role="alert">
+              {t('results.balancesNotLinked')}
+            </Alert>
+          )}
+          {meta?.balancesLinked && meta?.balancesAllZero && Number(s.totalCounted) > 0 && (
+            <Alert color="orange" role="alert">
+              {t('results.balancesAllZero')}
+            </Alert>
+          )}
           {approvals.data && (
             <VarianceApprovalPanel taskId={id} data={approvals.data} running={running} />
           )}

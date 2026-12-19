@@ -16,6 +16,7 @@ const CLOSE_ERRORS = {
   IDEMPOTENCY_KEY_REUSED: 'close.keyReused',
   NOT_FOUND: 'tasks.notFound',
   FORBIDDEN: 'common.forbidden',
+  BALANCES_NOT_LINKED: 'results.balancesNotLinked',
 };
 
 // إغلاق المهمة: لا رجعة فيه. مفتاح عدم التكرار يتغيّر مع تغيّر الطلب ويبقى عند انقطاع الشبكة فقط.

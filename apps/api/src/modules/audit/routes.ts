@@ -7,7 +7,7 @@ import { withTenant } from '../../db';
 import type { Database } from '../../db';
 import { AppError } from '../../errors';
 import { parseInput } from '../../validation';
-import type { RequirePermission } from '../rbac';
+import type { PermissionService, RequirePermission } from '../rbac';
 
 const querySchema = paginationSchema.extend({
   action: z
@@ -20,10 +20,33 @@ const querySchema = paginationSchema.extend({
   to: z.iso.datetime().optional(),
 });
 
+// مفاتيح تفاصيل تكشف الفرق أو قيمته أو حجم ما عُلِّم/صُدِّر في أحداث المهام (اعتماد فرق، إغلاق، إعادة عدّ، تصدير).
+// من لا يملك inventory.task.read_all يرى السجل منقّحاً منها ويبقى مفيداً (الفعل والفاعل ورقم المهمة والأسباب)؛
+// حامل read_all يراها كاملة كما النتائج نفسها.
+// Detail keys that reveal the variance, its value, or how much was flagged/exported in task events (variance
+// approval, close, recount, export). Without inventory.task.read_all the log is redacted of them yet stays
+// useful (action, actor, task number, reasons); a read_all holder sees them in full, like the results.
+const VARIANCE_DETAIL_KEYS = new Set([
+  'difference',
+  'value',
+  'flagged',
+  'acknowledgedFlagged',
+  'items',
+  'rows',
+]);
+
+const redactDetails = (details: unknown, seeAll: boolean): unknown => {
+  if (seeAll || details === null || typeof details !== 'object' || Array.isArray(details))
+    return details;
+  return Object.fromEntries(
+    Object.entries(details).filter(([key]) => !VARIANCE_DETAIL_KEYS.has(key)),
+  );
+};
+
 // للقراءة فقط: لا مسار كتابة، فالسجل يُكتب من الخادم عند الأحداث وحدها.
 // Read-only: there is no write route; the log is written by the server on events only.
 export const createAuditRouter = (
-  deps: { db: Kysely<Database> },
+  deps: { db: Kysely<Database>; permissions: PermissionService },
   requirePermission: RequirePermission,
 ): Router => {
   const router = Router();
@@ -31,6 +54,7 @@ export const createAuditRouter = (
     const auth = req.auth;
     if (!auth) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
     const q = parseInput(querySchema, req.query);
+    const seeAll = (await deps.permissions.forUser(auth)).has('inventory.task.read_all');
     const out = await withTenant(deps.db, auth, async ({ trx }) => {
       let base = trx.selectFrom('audit_log as a');
       if (q.action)
@@ -69,7 +93,7 @@ export const createAuditRouter = (
         action: r.action,
         entityType: r.entity_type,
         entityId: r.entity_id,
-        details: r.details,
+        details: redactDetails(r.details, seeAll),
         actorId: r.actor_id,
         actorName: r.actor_name,
         createdAt: r.created_at.toISOString(),

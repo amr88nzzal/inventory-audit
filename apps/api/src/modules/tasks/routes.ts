@@ -105,7 +105,9 @@ export const createTaskRouter = (
 
   router.post('/tasks', requirePermission('inventory.task.create'), async (req, res) => {
     const input = parseInput(createTaskSchema, req.body);
-    res.status(201).json({ data: await createTask(deps, actorOf(req), input), meta: {} });
+    res
+      .status(201)
+      .json({ data: await createTask(deps, actorOf(req), input, await seesAll(req)), meta: {} });
   });
 
   // قالب لقطة الرصيد (مساران بعد /tasks فلا يلتبس بـ :id). The balances template (two segments, so it never collides with :id).
@@ -195,11 +197,12 @@ export const createTaskRouter = (
     res.json({ data, meta });
   });
 
-  // إعادة العدّ: يطلبها المشرف لمراجع ثانٍ، ويرى المراجع ما عليه دون أي رصيد.
-  // Recount: a supervisor asks a second reviewer; the reviewer sees what to count with no balance attached.
+  // إعادة العدّ: يطلبها المشرف لمراجع ثانٍ، ويرى المراجع ما عليه دون أي رصيد. طلبها يكشف المعلَّم بالفرق،
+  // فتشترط read_all مع صلاحية الفعل. Recount: a supervisor asks a second reviewer, who sees what to count
+  // with no balance attached. Asking reveals what the variance flagged, so read_all is required with the action.
   router.post(
     '/tasks/:id/recounts',
-    requirePermission('inventory.task.recount'),
+    requirePermission('inventory.task.recount', 'inventory.task.read_all'),
     async (req, res) => {
       const id = idParam(req);
       const input = parseInput(recountRequestSchema, req.body);
@@ -227,20 +230,26 @@ export const createTaskRouter = (
 
   // الإغلاق عملية حرجة: ترويسة Idempotency-Key إلزامية فتكرار الطلب بعد انقطاع لا يغلق مرتين.
   // Closing is critical: the Idempotency-Key header is required so a retry after a drop cannot close twice.
-  router.post('/tasks/:id/close', requirePermission('inventory.task.close'), async (req, res) => {
-    const id = idParam(req);
-    const key = idempotencyKeySchema.safeParse(req.header('Idempotency-Key'));
-    if (!key.success)
-      throw new AppError(
-        'IDEMPOTENCY_KEY_REQUIRED',
-        400,
-        'The Idempotency-Key header is required (8-100 letters, digits, - or _)',
-      );
-    const input = parseInput(closeTaskSchema, req.body);
-    const out = await closeTask(deps, actorOf(req), id, input, key.data);
-    if (out.replayed) res.setHeader('Idempotent-Replay', 'true');
-    res.json({ data: out.task, meta: {} });
-  });
+  // الإغلاق يقرأ الفرق ويقرّ المعلَّم، فيشترط read_all مع صلاحية الإغلاق.
+  // Closing reads the variance and acknowledges flagged items, so read_all is required with the close permission.
+  router.post(
+    '/tasks/:id/close',
+    requirePermission('inventory.task.close', 'inventory.task.read_all'),
+    async (req, res) => {
+      const id = idParam(req);
+      const key = idempotencyKeySchema.safeParse(req.header('Idempotency-Key'));
+      if (!key.success)
+        throw new AppError(
+          'IDEMPOTENCY_KEY_REQUIRED',
+          400,
+          'The Idempotency-Key header is required (8-100 letters, digits, - or _)',
+        );
+      const input = parseInput(closeTaskSchema, req.body);
+      const out = await closeTask(deps, actorOf(req), id, input, key.data, await seesAll(req));
+      if (out.replayed) res.setHeader('Idempotent-Replay', 'true');
+      res.json({ data: out.task, meta: {} });
+    },
+  );
 
   // نتائج الجرد للمشرف فقط (read_all): تكشف الرصيد النظري فلا تُعطى لموظف العد الأعمى.
   // Results are supervisor-only (read_all): they reveal the theoretical balance, so a blind-count employee never gets them.
@@ -297,10 +306,12 @@ export const createTaskRouter = (
     },
   );
 
-  // اعتماد فرق صنف بسبب من القائمة؛ صلاحية مستقلة عن الإغلاق. Approve an item's variance with a listed reason; a permission apart from closing.
+  // اعتماد فرق صنف بسبب من القائمة؛ صلاحية مستقلة عن الإغلاق، وتشترط read_all لأن الاعتماد على فرق مرئي.
+  // Approve an item's variance with a listed reason; a permission apart from closing, and read_all is required
+  // because the approval acts on a visible variance.
   router.post(
     '/tasks/:id/variance-approvals',
-    requirePermission('inventory.task.approve_variance'),
+    requirePermission('inventory.task.approve_variance', 'inventory.task.read_all'),
     async (req, res) => {
       const input = parseInput(approveVarianceSchema, req.body);
       res.json({ data: await approveVariance(deps, actorOf(req), idParam(req), input), meta: {} });
@@ -326,17 +337,26 @@ export const createTaskRouter = (
 
   router.patch('/tasks/:id', requirePermission('inventory.task.update'), async (req, res) => {
     const input = parseInput(updateTaskSchema, req.body);
-    res.json({ data: await updateTask(deps, actorOf(req), idParam(req), input), meta: {} });
+    res.json({
+      data: await updateTask(deps, actorOf(req), idParam(req), input, await seesAll(req)),
+      meta: {},
+    });
   });
 
   router.post('/tasks/:id/start', requirePermission('inventory.task.start'), async (req, res) => {
     const { version } = parseInput(taskTransitionSchema, req.body);
-    res.json({ data: await startTask(deps, actorOf(req), idParam(req), version), meta: {} });
+    res.json({
+      data: await startTask(deps, actorOf(req), idParam(req), version, await seesAll(req)),
+      meta: {},
+    });
   });
 
   router.post('/tasks/:id/cancel', requirePermission('inventory.task.cancel'), async (req, res) => {
     const { version } = parseInput(taskTransitionSchema, req.body);
-    res.json({ data: await cancelTask(deps, actorOf(req), idParam(req), version), meta: {} });
+    res.json({
+      data: await cancelTask(deps, actorOf(req), idParam(req), version, await seesAll(req)),
+      meta: {},
+    });
   });
 
   return router;

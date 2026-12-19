@@ -31,6 +31,8 @@ interface FormValues {
   blindCount: boolean;
   aggregateLocations: boolean;
   tolerancePct: string;
+  // تفاوت مخفي عن غير المشرف في مهمة عمياء: لا يُعرض ولا يُرسل فيبقى كما هو. Tolerance hidden from non-supervisors on a blind task: neither shown nor sent, so it stays as is.
+  toleranceHidden: boolean;
   notes: string;
   scopeCategories: string[];
   scopeSuppliers: string[];
@@ -55,6 +57,7 @@ const empty: FormValues = {
   blindCount: false,
   aggregateLocations: true,
   tolerancePct: '',
+  toleranceHidden: false,
   notes: '',
   scopeCategories: [],
   scopeSuppliers: [],
@@ -67,6 +70,7 @@ const fromTask = (k: Task): FormValues => ({
   blindCount: k.blindCount,
   aggregateLocations: k.aggregateLocations,
   tolerancePct: k.tolerancePct ?? '',
+  toleranceHidden: k.blindCount && k.tolerancePct === null,
   notes: k.notes ?? '',
   scopeCategories: k.scopeCategories ?? [],
   scopeSuppliers: k.scopeSuppliers ?? [],
@@ -93,7 +97,7 @@ const payloadOf = (v: FormValues, mode: 'create' | 'edit', version: number) => {
   } else {
     base['version'] = version;
     base['startsAt'] = startsAt;
-    base['tolerancePct'] = tol === '' ? null : tol;
+    if (!(v.toleranceHidden && tol === '')) base['tolerancePct'] = tol === '' ? null : tol;
     base['notes'] = notes === '' ? null : notes;
     base['scopeCategories'] = v.scopeCategories.length > 0 ? v.scopeCategories : null;
     base['scopeSuppliers'] = v.scopeSuppliers.length > 0 ? v.scopeSuppliers : null;
@@ -309,7 +313,10 @@ export const TaskFormModal = ({
           />
           <TextInput
             label={t('tasks.tolerancePct')}
-            description={t('tasks.toleranceHint')}
+            description={
+              watch('toleranceHidden') ? t('tasks.toleranceHidden') : t('tasks.toleranceHint')
+            }
+            disabled={watch('toleranceHidden')}
             {...register('tolerancePct')}
             error={errors.tolerancePct ? t('items.fieldInvalid') : undefined}
           />

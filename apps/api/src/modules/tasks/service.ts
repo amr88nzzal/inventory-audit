@@ -40,6 +40,8 @@ export interface TaskView {
   startsAt: string | null;
   blindCount: boolean;
   aggregateLocations: boolean;
+  /** نسبة التفاوت؛ null حين تُخفى في عدّ أعمى لغير حامل read_all (وكذلك balancesCount/balancesUploadedAt/closingNote).
+   * Tolerance percent; null when hidden in a blind count from a caller without read_all (likewise balancesCount/balancesUploadedAt/closingNote). */
   tolerancePct: string | null;
   /** حصر الأصناف بفئات/موردين؛ null بلا حصر. Item restriction by categories/suppliers; null = none. */
   scopeCategories: string[] | null;
@@ -49,7 +51,8 @@ export interface TaskView {
   startedAt: string | null;
   closedAt: string | null;
   cancelledAt: string | null;
-  balancesCount: number;
+  /** أصناف لقطة الرصيد؛ null في عدّ أعمى لغير حامل read_all. Balance-snapshot items; null in a blind count without read_all. */
+  balancesCount: number | null;
   balancesUploadedAt: string | null;
   assignees: { userId: string; displayName: string }[];
   version: number;
@@ -135,30 +138,44 @@ const assigneesOf = async (
   return out;
 };
 
-const toView = (r: Row, assignees: TaskView['assignees']): TaskView => ({
-  id: r.id,
-  taskNo: r.task_no,
-  title: r.title,
-  warehouseId: r.warehouse_id,
-  warehouseName: r.warehouse_name,
-  status: r.status,
-  startsAt: iso(r.starts_at),
-  blindCount: r.blind_count,
-  aggregateLocations: r.aggregate_locations,
-  tolerancePct: r.tolerance_pct === null ? null : new Decimal(r.tolerance_pct).toFixed(),
-  scopeCategories: r.scope_categories,
-  scopeSuppliers: r.scope_suppliers,
-  notes: r.notes,
-  closingNote: r.closing_note,
-  startedAt: iso(r.started_at),
-  closedAt: iso(r.closed_at),
-  cancelledAt: iso(r.cancelled_at),
-  balancesCount: r.balances_count,
-  balancesUploadedAt: iso(r.balances_uploaded_at),
-  assignees,
-  version: r.version,
-  createdAt: iso(r.created_at) as string,
-});
+// العدّ الأعمى: من لا يملك read_all لا يرى ما يكشف الرصيد النظري أو الفرق — عدد أصناف اللقطة ووقت رفعها
+// ونسبة التفاوت وملاحظة الإغلاق تصير null (لا تُحذف، فيبقى شكل الاستجابة ثابتاً). notes تبقى: تعليمات للعدّاد.
+// Blind count: without read_all, whatever reveals the theoretical balance or the variance is nulled — snapshot
+// item count, its upload time, tolerance percent and the closing note (nulled, not removed, so the shape is
+// stable). notes stays: it is instructions for the counter.
+export const blindRedacted = (v: TaskView, seeAll: boolean): TaskView =>
+  v.blindCount && !seeAll
+    ? { ...v, tolerancePct: null, closingNote: null, balancesCount: null, balancesUploadedAt: null }
+    : v;
+
+const toView = (r: Row, assignees: TaskView['assignees'], seeAll: boolean): TaskView =>
+  blindRedacted(
+    {
+      id: r.id,
+      taskNo: r.task_no,
+      title: r.title,
+      warehouseId: r.warehouse_id,
+      warehouseName: r.warehouse_name,
+      status: r.status,
+      startsAt: iso(r.starts_at),
+      blindCount: r.blind_count,
+      aggregateLocations: r.aggregate_locations,
+      tolerancePct: r.tolerance_pct === null ? null : new Decimal(r.tolerance_pct).toFixed(),
+      scopeCategories: r.scope_categories,
+      scopeSuppliers: r.scope_suppliers,
+      notes: r.notes,
+      closingNote: r.closing_note,
+      startedAt: iso(r.started_at),
+      closedAt: iso(r.closed_at),
+      cancelledAt: iso(r.cancelled_at),
+      balancesCount: r.balances_count,
+      balancesUploadedAt: iso(r.balances_uploaded_at),
+      assignees,
+      version: r.version,
+      createdAt: iso(r.created_at) as string,
+    },
+    seeAll,
+  );
 
 // الرؤية: نطاق المستودعات للجميع، ومن لا يملك read_all لا يرى إلا ما أُسند إليه. غير المرئي = 404 (لا نكشف وجوده).
 // Visibility: warehouse scope for everyone; without read_all you see only what is assigned to you. Invisible = 404 (existence is not revealed).
@@ -291,13 +308,14 @@ export const listAssignableUsers = (
     return rows.map((r) => ({ id: r.id, displayName: r.display_name }));
   });
 
-export const view = async (trx: Trx, row: Row): Promise<TaskView> =>
-  toView(row, (await assigneesOf(trx, [row.id])).get(row.id) ?? []);
+export const view = async (trx: Trx, row: Row, seeAll: boolean): Promise<TaskView> =>
+  toView(row, (await assigneesOf(trx, [row.id])).get(row.id) ?? [], seeAll);
 
 export const createTask = (
   deps: TaskDeps,
   actor: Actor,
   input: CreateTaskInput,
+  seeAll: boolean,
 ): Promise<TaskView> =>
   withTenant(deps.db, actor, async ({ trx }) => {
     const scope = await scopeOf(trx, actor.userId);
@@ -347,7 +365,7 @@ export const createTask = (
       })
       .execute();
     await replaceAssignees(trx, actor, id, input.assigneeIds);
-    return view(trx, await loadVisible(trx, actor, id, true));
+    return view(trx, await loadVisible(trx, actor, id, true), seeAll);
   });
 
 export const listTasks = (
@@ -402,7 +420,7 @@ export const listTasks = (
       rows.map((r) => r.id),
     );
     return {
-      data: rows.map((r) => toView(r as Row, assignees.get(r.id) ?? [])),
+      data: rows.map((r) => toView(r as Row, assignees.get(r.id) ?? [], seeAll)),
       meta: pageMeta(query.page, query.pageSize, total),
     };
   });
@@ -414,7 +432,7 @@ export const getTask = (
   seeAll: boolean,
 ): Promise<TaskView> =>
   withTenant(deps.db, actor, async ({ trx }) =>
-    view(trx, await loadVisible(trx, actor, id, seeAll)),
+    view(trx, await loadVisible(trx, actor, id, seeAll), seeAll),
   );
 
 const versionConflict = (currentVersion: number): AppError =>
@@ -425,6 +443,7 @@ export const updateTask = (
   actor: Actor,
   id: string,
   input: UpdateTaskInput,
+  seeAll: boolean,
 ): Promise<TaskView> =>
   withTenant(deps.db, actor, async ({ trx }) => {
     const current = await loadVisible(trx, actor, id, true);
@@ -462,7 +481,7 @@ export const updateTask = (
       .executeTakeFirst();
     if (!updated) throw versionConflict(current.version);
     if (input.assigneeIds) await replaceAssignees(trx, actor, id, input.assigneeIds);
-    return view(trx, await loadVisible(trx, actor, id, true));
+    return view(trx, await loadVisible(trx, actor, id, true), seeAll);
   });
 
 const transition = (
@@ -471,6 +490,7 @@ const transition = (
   id: string,
   to: Extract<TaskStatus, 'in_progress' | 'cancelled'>,
   version: number,
+  seeAll: boolean,
 ): Promise<TaskView> =>
   withTenant(deps.db, actor, async ({ trx }) => {
     const current = await loadVisible(trx, actor, id, true);
@@ -520,10 +540,20 @@ const transition = (
       entityId: id,
       details: { taskNo: current.task_no },
     });
-    return view(trx, await loadVisible(trx, actor, id, true));
+    return view(trx, await loadVisible(trx, actor, id, true), seeAll);
   });
 
-export const startTask = (deps: TaskDeps, actor: Actor, id: string, version: number) =>
-  transition(deps, actor, id, 'in_progress', version);
-export const cancelTask = (deps: TaskDeps, actor: Actor, id: string, version: number) =>
-  transition(deps, actor, id, 'cancelled', version);
+export const startTask = (
+  deps: TaskDeps,
+  actor: Actor,
+  id: string,
+  version: number,
+  seeAll: boolean,
+) => transition(deps, actor, id, 'in_progress', version, seeAll);
+export const cancelTask = (
+  deps: TaskDeps,
+  actor: Actor,
+  id: string,
+  version: number,
+  seeAll: boolean,
+) => transition(deps, actor, id, 'cancelled', version, seeAll);
