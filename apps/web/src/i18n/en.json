@@ -1053,5 +1053,10 @@
     "noResults": "No results match your search",
     "step": "Step {{n}}",
     "reset": "Reset progress"
+  },
+  "pwa": {
+    "install": "Install the app on this device",
+    "iosHint": "To install: Share button → “Add to Home Screen”.",
+    "dismiss": "Not now"
   }
 }

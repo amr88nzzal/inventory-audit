@@ -20,6 +20,7 @@ import { applyLang, dirOf } from '../i18n';
 import type { Lang } from '../i18n';
 import { useAuth, useCan } from '../auth/AuthProvider';
 import { BrandMark, Icon } from '../components/icons';
+import { InstallAppButton } from '../components/InstallAppButton';
 import { NAV_ITEMS } from './nav';
 
 // هيكل التطبيق: شريط جانبي زمردي بأيقونات على الكمبيوتر، وشريط تنقّل سفلي عائم على الهاتف.
@@ -157,6 +158,7 @@ export const AppLayout = () => {
             />
           ))}
         </Stack>
+        <InstallAppButton />
       </AppShell.Navbar>
       <AppShell.Main id="main" tabIndex={-1}>
         <Outlet />
