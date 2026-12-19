@@ -89,6 +89,12 @@ describe('nginx PWA locations', () => {
     );
     expect(swBlock).toContain('no-store');
     expect(swBlock).toContain('try_files $uri =404');
+    const manifestBlock = conf.slice(
+      conf.indexOf('location = /manifest'),
+      conf.indexOf('location /icons/'),
+    );
+    expect(manifestBlock).toContain('default_type application/manifest+json');
+    expect(manifestBlock).toContain('no-store');
   });
 });
 
