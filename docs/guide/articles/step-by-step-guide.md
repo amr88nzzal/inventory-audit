@@ -1,7 +1,7 @@
 ---
 title: الشروحات خطوة بخطوة
 summary: رحلة مرقّمة للمدير والموظف داخل النظام، ببحث وتقدم محفوظ
-roles: admin, auditor, counter
+roles: admin, auditor
 order: 1
 status: ready
 ---
