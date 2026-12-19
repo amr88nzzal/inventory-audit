@@ -1055,8 +1055,11 @@
     "reset": "Reset progress"
   },
   "pwa": {
-    "install": "Install the app on this device",
-    "iosHint": "To install: Share button → “Add to Home Screen”.",
+    "title": "Install the app on this device",
+    "subtitle": "A home-screen icon and full-screen opening, updated automatically with every deployment.",
+    "install": "Install app",
+    "androidHint": "From the browser menu ⋮ choose “Install app” or “Add to Home screen”, then confirm.",
+    "iosHint": "From the Share button in Safari choose “Add to Home Screen”, then confirm.",
     "dismiss": "Not now"
   }
 }

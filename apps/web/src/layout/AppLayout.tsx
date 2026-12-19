@@ -158,9 +158,9 @@ export const AppLayout = () => {
             />
           ))}
         </Stack>
-        <InstallAppButton />
       </AppShell.Navbar>
       <AppShell.Main id="main" tabIndex={-1}>
+        {path === '/' && <InstallAppButton />}
         <Outlet />
       </AppShell.Main>
       {isPhone && (
