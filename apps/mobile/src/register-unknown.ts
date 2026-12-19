@@ -18,6 +18,14 @@ export interface RegisterInput {
   note: string;
   product: Photo | null;
   barcodePhoto: Photo | null;
+  // سياق العدّ إن سُجّلت من مهمة جارية. Count context when registered from a running task.
+  taskId?: string;
+  locationId?: string | null;
+  quantity?: string;
+  unitName?: string;
+  supplier?: string;
+  category?: string;
+  accountNo?: string;
 }
 export interface RegisterDeps {
   api: Pick<ApiClient, 'post' | 'upload'>;
@@ -68,11 +76,19 @@ export const submitUnknownItem = async (
 ): Promise<string | null> => {
   const price = input.price.trim();
   const note = input.note.trim();
+  const opt = (v: string | undefined) => (v?.trim() ? v.trim() : undefined);
   const parsed = createPendingItemSchema.safeParse({
     barcode: input.barcode,
     name: input.name,
     ...(price ? { price } : {}),
     ...(note ? { note } : {}),
+    ...(opt(input.quantity) ? { quantity: opt(input.quantity) } : {}),
+    ...(opt(input.unitName) ? { unitName: opt(input.unitName) } : {}),
+    ...(input.taskId ? { taskId: input.taskId } : {}),
+    ...(input.locationId ? { locationId: input.locationId } : {}),
+    ...(opt(input.supplier) ? { supplier: opt(input.supplier) } : {}),
+    ...(opt(input.category) ? { category: opt(input.category) } : {}),
+    ...(opt(input.accountNo) ? { accountNo: opt(input.accountNo) } : {}),
   });
   if (!parsed.success) return 'تحقق من الاسم والسعر (أرقام موجبة)';
   try {

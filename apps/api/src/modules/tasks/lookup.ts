@@ -4,6 +4,7 @@ import { Decimal } from 'decimal.js';
 import { withTenant } from '../../db';
 import { AppError } from '../../errors';
 import { loadVisible } from './service';
+import { loadTaskScope } from './task-scope';
 import type { Actor, TaskDeps } from './service';
 
 export interface BarcodeLookup {
@@ -123,10 +124,11 @@ export const lookupBarcode = (
       },
       mine: { entries: Number(mine.n), baseQuantity: mine.q },
       restricted: Boolean(rc && rc.assignee_id !== actor.userId),
-      outOfScope: !inScope(
-        { categories: task.scope_categories, suppliers: task.scope_suppliers },
-        { category: item.category, supplier: item.supplier },
-      ),
+      outOfScope: !inScope(await loadTaskScope(trx, task), {
+        id: item.id,
+        category: item.category,
+        supplier: item.supplier,
+      }),
       matchedUnit: (() => {
         const m = units.find((u) => u.barcode === barcode);
         return m ? { id: m.id, name: m.name, factor: m.factor, barcode } : null;

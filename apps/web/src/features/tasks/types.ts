@@ -14,6 +14,9 @@ export interface Task {
   tolerancePct: string | null;
   scopeCategories: string[] | null;
   scopeSuppliers: string[] | null;
+  // حصر المواقع وقائمة الأصناف؛ فارغة = بلا حصر. Location restriction and item list; empty = none.
+  scopeLocationIds: string[];
+  scopeItemIds: string[];
   notes: string | null;
   closingNote: string | null;
   startedAt: string | null;

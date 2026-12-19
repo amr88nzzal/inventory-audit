@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Select, Stack, Text, Title } from '@mantine/core';
+import { Alert, Button, Group, Select, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +27,10 @@ export const LinkItemSection = ({
   const [picked, setPicked] = useState<Item | null>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // ربط كوحدة تعبئة باسم ومعامل بدل باركود بديل. Link as a pack unit (name + factor) instead of an alias.
+  const [asPack, setAsPack] = useState(false);
+  const [packName, setPackName] = useState(pending.unitName ?? '');
+  const [packFactor, setPackFactor] = useState('');
   useEffect(() => {
     const id = setTimeout(() => setDebounced(term.trim()), 300);
     return () => clearTimeout(id);
@@ -44,8 +48,13 @@ export const LinkItemSection = ({
   });
   const link = useMutation({
     mutationFn: (itemId: string) =>
-      api.post(`/pending-items/${pending.id}/link`, { version: pending.version, itemId }),
+      api.post(`/pending-items/${pending.id}/link`, {
+        version: pending.version,
+        itemId,
+        ...(asPack ? { asPackUnit: { name: packName.trim(), factor: packFactor.trim() } } : {}),
+      }),
   });
+  const packValid = !asPack || (packName.trim().length > 0 && Number(packFactor) > 1);
 
   const options = [...(found.data ?? []), ...(picked ? [picked] : [])]
     .filter((v, i, a) => a.findIndex((x) => x.id === v.id) === i)
@@ -89,10 +98,32 @@ export const LinkItemSection = ({
           }
           onChange={(v) => setPicked((found.data ?? []).find((i) => i.id === v) ?? picked)}
         />
-        <Button variant="default" disabled={!picked} onClick={() => setAsking(true)}>
+        <Button variant="default" disabled={!picked || !packValid} onClick={() => setAsking(true)}>
           {t('pending.link')}
         </Button>
       </Group>
+      <Switch
+        label={t('pending.packUnit')}
+        description={t('pending.packUnitHint')}
+        checked={asPack}
+        onChange={(e) => setAsPack(e.currentTarget.checked)}
+      />
+      {asPack && (
+        <Group grow>
+          <TextInput
+            label={t('pending.packUnitName')}
+            value={packName}
+            onChange={(e) => setPackName(e.currentTarget.value)}
+          />
+          <TextInput
+            label={t('pending.packFactor')}
+            value={packFactor}
+            inputMode="decimal"
+            dir="ltr"
+            onChange={(e) => setPackFactor(e.currentTarget.value)}
+          />
+        </Group>
+      )}
       {error && !asking && (
         <Alert color="red" role="alert">
           {t(error)}

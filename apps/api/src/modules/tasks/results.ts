@@ -58,8 +58,27 @@ const resolvedItem = (alias: string) =>
         select b.item_id from item_barcodes b
         where b.barcode = ${sql.raw(alias)}.barcode and b.deleted_at is null
       )
+      or i.id in (
+        select u.item_id from item_units u
+        where u.barcode = ${sql.raw(alias)}.barcode
+      )
     )
   ))`;
+
+// الكمية الأساسية الفعلية: سجل مجهول بباركود صار لاحقاً باركود وحدة تعبئة كان
+// أساسيُّه كميتَه الخام (المعامل لم يكن معروفاً وقت المسح)، فيُضرب بمعامل الوحدة
+// الآن؛ غيره أساسيُّه المجمَّد وقت المسح كما هو.
+// The effective base quantity: an unknown record whose barcode later became a pack-unit
+// barcode stored its raw quantity as base (the factor was unknown at scan time), so it
+// is multiplied by the unit factor now; anything else keeps its frozen scan-time base.
+const resolvedBaseQuantity = (alias: string) =>
+  sql<string>`case when ${sql.raw(alias)}.item_id is null and ${sql.raw(alias)}.unit_id is null
+    then coalesce((
+      select ${sql.raw(alias)}.quantity * u.factor from item_units u
+      join items i on i.id = u.item_id and i.deleted_at is null and i.active
+      where u.barcode = ${sql.raw(alias)}.barcode
+    ), ${sql.raw(alias)}.base_quantity)
+    else ${sql.raw(alias)}.base_quantity end`;
 
 // العدّات السارية: سجلات count التي لم يلغها سجل void، مجمّعة حسب الصنف والموقع في قاعدة البيانات.
 // Effective counts: count records not voided, grouped by item and location inside the database.
@@ -69,7 +88,7 @@ const effectiveCounts = (trx: Trx, taskId: string) =>
     .select([
       resolvedItem('r').as('item_id'),
       'r.location_id',
-      sql<string>`sum(r.base_quantity)`.as('quantity'),
+      sql<string>`sum(${resolvedBaseQuantity('r')})`.as('quantity'),
       sql<number>`max(r.round)`.as('round'),
     ])
     .where('r.task_id', '=', taskId)
@@ -99,7 +118,10 @@ const effectiveCounts = (trx: Trx, taskId: string) =>
 const damagedByItem = async (trx: Trx, taskId: string): Promise<Map<string | null, string>> => {
   const rows = await trx
     .selectFrom('audit_records as r')
-    .select([resolvedItem('r').as('item_id'), sql<string>`sum(r.base_quantity)`.as('quantity')])
+    .select([
+      resolvedItem('r').as('item_id'),
+      sql<string>`sum(${resolvedBaseQuantity('r')})`.as('quantity'),
+    ])
     .where('r.task_id', '=', taskId)
     .where('r.kind', '=', 'damaged')
     .where((eb) =>

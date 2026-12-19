@@ -9,6 +9,18 @@ export interface PendingItem {
   barcodePhotoId: string | null;
   status: 'pending' | 'approved' | 'rejected';
   itemId: string | null;
+  // سياق العدّ (المرحلة 5). Count context (phase 5).
+  quantity: string | null;
+  unitName: string | null;
+  taskId: string | null;
+  taskNo: number | null;
+  taskTitle: string | null;
+  locationId: string | null;
+  locationCode: string | null;
+  locationName: string | null;
+  supplier: string | null;
+  category: string | null;
+  accountNo: string | null;
   reviewNote: string | null;
   reviewedAt: string | null;
   version: number;
@@ -39,6 +51,7 @@ export const PENDING_ERRORS = {
   PENDING_EXISTS: 'pending.pendingExists',
   ITEM_EXISTS: 'pending.itemExists',
   INVALID_PHOTO: 'pending.invalidPhoto',
+  INVALID_LOCATION: 'pending.invalidLocation',
   PAYLOAD_TOO_LARGE: 'pending.photoTooBig',
   FORBIDDEN: 'common.forbidden',
 };

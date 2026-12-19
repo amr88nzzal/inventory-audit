@@ -101,6 +101,18 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
       : []),
     [t('tasks.scopeCategories'), k.scopeCategories?.join('، ') ?? t('tasks.scopeAll')],
     [t('tasks.scopeSuppliers'), k.scopeSuppliers?.join('، ') ?? t('tasks.scopeAll')],
+    [
+      t('tasks.scopeLocations'),
+      (k.scopeLocationIds ?? []).length > 0
+        ? t('tasks.scopeCount', { count: (k.scopeLocationIds ?? []).length })
+        : t('tasks.scopeNone'),
+    ],
+    [
+      t('tasks.scopeItems'),
+      (k.scopeItemIds ?? []).length > 0
+        ? t('tasks.scopeCount', { count: (k.scopeItemIds ?? []).length })
+        : t('tasks.scopeNone'),
+    ],
     ...(k.balancesCount !== null
       ? [
           [t('tasks.balances'), t('tasks.balancesCount', { count: k.balancesCount })] as [

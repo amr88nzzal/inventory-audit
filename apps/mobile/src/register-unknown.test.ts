@@ -109,3 +109,25 @@ describe('submitUnknownItem', () => {
     expect(registerErrorMessage('str')).toBe('تعذّر إرسال المادة');
   });
 });
+
+describe('register context (phase 5)', () => {
+  it('passes task/location/quantity context through to the pending create', async () => {
+    const { deps, posts } = setup();
+    const taskId = '00000000-0000-7000-8000-0000000000aa';
+    const locationId = '00000000-0000-7000-8000-0000000000bb';
+    const r = await submitUnknownItem(
+      deps,
+      input({ taskId, locationId, quantity: '2', unitName: 'صندوق', supplier: 'مورد' }),
+    );
+    expect(r).toBeNull();
+    expect(posts[0]!.body).toEqual({
+      barcode: '6290099',
+      name: 'مادة',
+      quantity: '2',
+      unitName: 'صندوق',
+      taskId,
+      locationId,
+      supplier: 'مورد',
+    });
+  });
+});

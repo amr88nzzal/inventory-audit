@@ -19,6 +19,12 @@ export interface TaskSummary {
     balancesCount: number | null;
     /** أصناف عُدَّت فعلاً (دون الملغاة)؛ null حين يُخفى التقدم. Items actually counted (voids excluded); null when progress is hidden. */
     countedItems: number | null;
+    /** معلّقة مرتبطة بالمهمة بانتظار المراجعة؛ لا يكشف رصيداً فيظهر للعدّاد أيضاً.
+     * Pending registrations linked to the task awaiting review; reveals no balance, so counters see it too. */
+    unknownPending: number;
+    /** حجم قائمة أصناف النطاق، أو null بلا قائمة؛ يُخفى (null) في عدّ أعمى لغير read_all كالتقدم.
+     * Size of the item-scope list, or null with no list; hidden (null) in a blind count without read_all, like progress. */
+    scopeItemsCount: number | null;
   }[];
 }
 
@@ -95,6 +101,27 @@ export const taskSummary = (deps: TaskDeps, actor: Actor, seeAll: boolean): Prom
       for (const r of rows) counted.set(r.task_id, Number(r.n));
     }
 
+    const pendingCounts = new Map<string, number>();
+    const scopeCounts = new Map<string, number>();
+    if (ids.length > 0) {
+      const pendingRows = await trx
+        .selectFrom('pending_items')
+        .where('task_id', 'in', ids)
+        .where('status', '=', 'pending')
+        .where('deleted_at', 'is', null)
+        .select(['task_id', sql<string>`count(*)`.as('n')])
+        .groupBy('task_id')
+        .execute();
+      for (const r of pendingRows) if (r.task_id) pendingCounts.set(r.task_id, Number(r.n));
+      const scopeRows = await trx
+        .selectFrom('task_scope_items')
+        .where('task_id', 'in', ids)
+        .select(['task_id', sql<string>`count(*)`.as('n')])
+        .groupBy('task_id')
+        .execute();
+      for (const r of scopeRows) scopeCounts.set(r.task_id, Number(r.n));
+    }
+
     return {
       counts,
       dueToStart: Number(due.n),
@@ -109,6 +136,8 @@ export const taskSummary = (deps: TaskDeps, actor: Actor, seeAll: boolean): Prom
         // Blind count: whoever cannot see results sees neither progress nor the balance snapshot's size.
         balancesCount: r.blind_count && !seeAll ? null : r.balances_count,
         countedItems: r.blind_count && !seeAll ? null : (counted.get(r.id) ?? 0),
+        unknownPending: pendingCounts.get(r.id) ?? 0,
+        scopeItemsCount: r.blind_count && !seeAll ? null : (scopeCounts.get(r.id) ?? null),
       })),
     };
   });

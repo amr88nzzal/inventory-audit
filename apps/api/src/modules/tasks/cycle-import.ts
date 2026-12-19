@@ -13,6 +13,7 @@ import { importItemsInTrx } from '../items/import';
 import type { ImportReport } from '../items/import';
 import { bindSnapshot } from './balances';
 import { loadVisible } from './service';
+import { loadTaskScope } from './task-scope';
 import type { Actor, TaskDeps } from './service';
 
 // استيراد الدورة: ملف المحاسبة الواحد (CSV أو Excel، الأعمدة الـ13) يُنشئ/يحدّث الأصناف ويربط
@@ -62,33 +63,61 @@ export const cycleImport = (
         { status: task.status },
       );
 
-    // نطاق المهمة (فئات/موردون): قيمة الصف إن حضرت وإلا المخزَّنة. Task scope: the row's value when present, else the stored one.
+    // نطاق المهمة (فئات/موردون/قائمة أصناف): قيمة الصف إن حضرت وإلا المخزَّنة،
+    // والصنف الجديد الذي لا معرّف له بعد لا يطابق قائمة أصناف صريحة.
+    // Task scope (categories/suppliers/item list): the row's value when present, else
+    // the stored one; a brand-new item with no id yet never matches an explicit item list.
+    const scope = await loadTaskScope(trx, task);
     const scopeErrors: ImportRowError[] = [];
     const inScopeRows = [];
-    const existing = new Map<string, { category: string | null; supplier: string | null }>();
+    const existing = new Map<
+      string,
+      { id: string; category: string | null; supplier: string | null }
+    >();
     for (let i = 0; i < rows.length; i += 1000) {
+      const part = rows.slice(i, i + 1000).map((r) => r.barcode);
       const found = await trx
         .selectFrom('items')
-        .select(['barcode', 'category', 'supplier'])
-        .where(
-          'barcode',
-          'in',
-          rows.slice(i, i + 1000).map((r) => r.barcode),
-        )
+        .select(['id', 'barcode', 'category', 'supplier'])
+        .where('barcode', 'in', part)
         .where('deleted_at', 'is', null)
         .execute();
       for (const f of found) existing.set(f.barcode, f);
+      // البديل وباركود التعبئة يحلّان لصنفهما كما في الأرصدة. An alias or pack barcode resolves to its item, as in balances.
+      const viaAlias = await trx
+        .selectFrom('item_barcodes as b')
+        .innerJoin('items as i', 'i.id', 'b.item_id')
+        .select([
+          'b.barcode as barcode',
+          'i.id as id',
+          'i.category as category',
+          'i.supplier as supplier',
+        ])
+        .where('b.barcode', 'in', part)
+        .where('b.deleted_at', 'is', null)
+        .where('i.deleted_at', 'is', null)
+        .execute();
+      for (const f of viaAlias) if (!existing.has(f.barcode)) existing.set(f.barcode, f);
+      const viaUnit = await trx
+        .selectFrom('item_units as u')
+        .innerJoin('items as i', 'i.id', 'u.item_id')
+        .select([
+          'u.barcode as barcode',
+          'i.id as id',
+          'i.category as category',
+          'i.supplier as supplier',
+        ])
+        .where('u.barcode', 'in', part)
+        .where('i.deleted_at', 'is', null)
+        .execute();
+      for (const f of viaUnit)
+        if (f.barcode && !existing.has(f.barcode)) existing.set(f.barcode, f);
     }
     for (const r of rows) {
       const cur = existing.get(r.barcode);
       const category = r.category ?? cur?.category ?? null;
       const supplier = r.supplier ?? cur?.supplier ?? null;
-      if (
-        !inScope(
-          { categories: task.scope_categories, suppliers: task.scope_suppliers },
-          { category, supplier },
-        )
-      )
+      if (!inScope(scope, { id: cur?.id ?? null, category, supplier }))
         scopeErrors.push({
           line: r.line,
           field: null,

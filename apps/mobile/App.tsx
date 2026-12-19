@@ -736,6 +736,9 @@ export const App = () => {
         ...reg,
         product: photos.product,
         barcodePhoto: photos.barcode,
+        // سياق المهمة الجارية وموقعها الحالي يصلان المراجع. The running task and its current location reach the reviewer.
+        ...(task ? { taskId: task.id } : {}),
+        ...(locationId ? { locationId } : {}),
       },
     );
     setSending(false);

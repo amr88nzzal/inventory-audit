@@ -1,8 +1,10 @@
-import { inScope, offsetOf, pageMeta, toBaseQuantity } from '@inventory/shared';
+import { inScope, locationInScope, offsetOf, pageMeta, toBaseQuantity } from '@inventory/shared';
 import type { PageMeta, ScanBatch, ScanEvent, ScanListQuery } from '@inventory/shared';
-import { withTenant } from '../../db';
+import { newId, withTenant } from '../../db';
 import { AppError } from '../../errors';
 import { loadVisible } from './service';
+import { loadTaskScope } from './task-scope';
+import type { LoadedTaskScope } from './task-scope';
 import type { Actor, TaskDeps, Trx } from './service';
 
 export type ScanStatus = 'created' | 'duplicate' | 'rejected';
@@ -47,6 +49,70 @@ const reject = (id: string, code: string, message: string): ScanResult => ({
 // Payload comparison tells a genuine replay apart from the same id reused for a different event.
 const sameInstant = (a: Date, b: string): boolean => a.getTime() === new Date(b).getTime();
 
+// التقاط المجهول: مسح عدّ لباركود لا صنف له يُنشئ معلّقاً بسياقه (المهمة والموقع
+// والكمية الأساسية والعدّاد) إن لم يوجد معلّق بنفس الباركود؛ وإن وُجد بلا سياق
+// مهمة تُملأ الحقول الناقصة فقط. باركود وحدة تعبئة معروف لا يصل هنا أصلاً لأنه
+// معروف. الالتقاط لا يكسر المسح: تعارض التزامن على قيد المعلّق الواحد يُبتلع.
+// Capturing the unknown: a count scan of a barcode with no item creates a pending
+// registration with its context (task, location, base quantity, counter) when none
+// exists for that barcode; an existing one without task context gets only its missing
+// fields filled. A known pack-unit barcode never reaches here, being known. Capture
+// never breaks the scan: a concurrency clash on the one-pending constraint is swallowed.
+const captureUnknown = async (
+  trx: Trx,
+  actor: Actor,
+  taskId: string,
+  barcode: string,
+  baseQuantity: string,
+  locationId: string | null,
+): Promise<void> => {
+  const existing = await trx
+    .selectFrom('pending_items')
+    .select(['id', 'task_id', 'location_id', 'quantity'])
+    .where('barcode', '=', barcode)
+    .where('status', '=', 'pending')
+    .where('deleted_at', 'is', null)
+    .executeTakeFirst();
+  if (!existing) {
+    await trx
+      .insertInto('pending_items')
+      .values({
+        id: newId(),
+        company_id: actor.companyId,
+        barcode,
+        // الاسم مؤقتاً هو الباركود حتى يسمّيه العدّاد أو المراجع. The name is the barcode for now, until counter or reviewer names it.
+        name: barcode,
+        quantity: baseQuantity,
+        task_id: taskId,
+        location_id: locationId,
+        created_by: actor.userId,
+        updated_by: actor.userId,
+        deleted_at: null,
+      })
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+    return;
+  }
+  // معلّق له سياق مهمة أصلاً لا يُمسّ: سياقه الأول هو المرجع. A pending that already
+  // has task context is untouched: its first context is the reference.
+  if (existing.task_id !== null) return;
+  const fill: { task_id?: string; location_id?: string; quantity?: string } = { task_id: taskId };
+  if (existing.location_id === null && locationId !== null) fill.location_id = locationId;
+  if (existing.quantity === null) fill.quantity = baseQuantity;
+  if (Object.keys(fill).length > 0)
+    await trx
+      .updateTable('pending_items')
+      .set((eb) => ({
+        ...fill,
+        version: eb('version', '+', 1),
+        updated_at: new Date(),
+        updated_by: actor.userId,
+      }))
+      .where('id', '=', existing.id)
+      .where('status', '=', 'pending')
+      .execute();
+};
+
 // يعالج حدثاً واحداً داخل معاملة الدفعة. لا يرمي للرفض المنطقي كي لا تفشل بقية الدفعة.
 // Handles one event inside the batch transaction. Logical rejections are returned, not thrown, so the rest of the batch survives.
 const handleEvent = async (
@@ -55,9 +121,8 @@ const handleEvent = async (
   task: {
     id: string;
     warehouse_id: string;
-    scope_categories: string[] | null;
-    scope_suppliers: string[] | null;
   },
+  scope: LoadedTaskScope,
   e: ScanEvent,
 ): Promise<ScanResult> => {
   let itemId: string | null = null;
@@ -121,16 +186,17 @@ const handleEvent = async (
       .executeTakeFirst();
     itemId = item?.id ?? null;
     unknownItem = itemId === null;
-    // صنف خارج نطاق المهمة (فئة/مورّد): يُرفض، والتالف مثله. الباركود المجهول لا نطاق له فيبقى لمسار المواد غير المعرّفة.
-    // An item outside the task scope (category/supplier) is rejected, damaged records included. An unknown barcode has no scope, so it keeps the unknown-item path.
-    if (
-      item &&
-      !inScope(
-        { categories: task.scope_categories, suppliers: task.scope_suppliers },
-        { category: item.category, supplier: item.supplier },
-      )
-    )
+    // صنف خارج نطاق المهمة (فئة/مورّد/قائمة أصناف): يُرفض، والتالف مثله. الباركود المجهول لا نطاق له فيبقى لمسار المواد غير المعرّفة.
+    // An item outside the task scope (category/supplier/item list) is rejected, damaged records included. An unknown barcode has no scope, so it keeps the unknown-item path.
+    if (item && !inScope(scope, { id: item.id, category: item.category, supplier: item.supplier }))
       return reject(e.id, 'ITEM_OUT_OF_SCOPE', 'This item is outside the task scope');
+    // حصر المواقع: مسح بلا موقع أو بموقع خارج القائمة يُرفض صراحة (عدّاً وتالفاً،
+    // وقبل فحص صورة التالف كحصر الأصناف)، فخارج النطاق لا يُحتسب صامتاً أبداً.
+    // Location restriction: a scan with no location or one outside the list is refused
+    // explicitly (count and damaged alike, before the damage-photo check like the item
+    // scope), so out-of-scope work is never silently counted.
+    if (!locationInScope(scope.locationIds, e.locationId))
+      return reject(e.id, 'LOCATION_OUT_OF_SCOPE', 'This location is outside the task scope');
     // صنف عليه إعادة عدّ: لا يعدّه إلا المراجع المسند، وتُسجَّل في جولته. التالف خارج الجولات فلا يخضع لهذا.
     // An item under recount: only the assigned reviewer counts it, in its round. A damaged record is outside the rounds, so it is exempt.
     if (itemId && e.kind === 'count') {
@@ -250,8 +316,11 @@ const handleEvent = async (
     .onConflict((oc) => oc.column('id').doNothing())
     .returning('id')
     .executeTakeFirst();
-  if (inserted)
+  if (inserted) {
+    if (e.kind === 'count' && unknownItem && barcode !== null && baseQuantity !== null)
+      await captureUnknown(trx, actor, task.id, barcode, baseQuantity, locationId);
     return { id: e.id, status: 'created', ...(e.kind !== 'void' ? { unknownItem } : {}) };
+  }
 
   // المعرّف موجود: إعادة إرسال مطابقة = مكرر ناجح، وإلا المعرّف مُعاد استعماله.
   // The id exists: an identical payload is a successful duplicate; otherwise the id was reused.
@@ -298,9 +367,10 @@ export const submitScans = (
       throw new AppError('TASK_NOT_RUNNING', 409, 'The task is not in progress', {
         status: task.status,
       });
+    const scope = await loadTaskScope(trx, task);
     const results: ScanResult[] = [];
     // بالتسلسل: إلغاء داخل الدفعة يرى العدّ الذي قبله. Sequential: a void in the batch sees the count before it.
-    for (const e of batch.events) results.push(await handleEvent(trx, actor, task, e));
+    for (const e of batch.events) results.push(await handleEvent(trx, actor, task, scope, e));
     return results;
   });
 
