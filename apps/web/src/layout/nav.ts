@@ -1,4 +1,5 @@
 import type { Permission } from '@inventory/shared';
+import type { IconName } from '../components/icons';
 
 // عناصر القائمة: تُضاف هنا مع كل شاشة جديدة، وتظهر حسب الصلاحية فقط.
 // Menu items: added here with each new screen, shown by permission only.
@@ -6,23 +7,31 @@ export interface NavItem {
   to: string;
   labelKey: string;
   permission?: Permission;
+  icon: IconName;
 }
 export const NAV_ITEMS: readonly NavItem[] = [
-  { to: '/', labelKey: 'nav.home' },
-  { to: '/warehouses', labelKey: 'nav.warehouses', permission: 'inventory.warehouse.read' },
-  { to: '/items', labelKey: 'nav.items', permission: 'inventory.item.read' },
+  { to: '/', icon: 'home', labelKey: 'nav.home' },
+  {
+    to: '/warehouses',
+    icon: 'warehouse',
+    labelKey: 'nav.warehouses',
+    permission: 'inventory.warehouse.read',
+  },
+  { to: '/items', icon: 'box', labelKey: 'nav.items', permission: 'inventory.item.read' },
   {
     to: '/pending-items',
+    icon: 'pending',
     labelKey: 'nav.pendingItems',
     permission: 'inventory.pending_item.read',
   },
-  { to: '/tasks', labelKey: 'nav.tasks', permission: 'inventory.task.read' },
+  { to: '/tasks', icon: 'tasks', labelKey: 'nav.tasks', permission: 'inventory.task.read' },
   {
     to: '/variance-settings',
+    icon: 'variance',
     labelKey: 'nav.varianceSettings',
     permission: 'inventory.variance.configure',
   },
-  { to: '/users', labelKey: 'nav.users', permission: 'identity.user.read' },
-  { to: '/roles', labelKey: 'nav.roles', permission: 'identity.role.read' },
-  { to: '/audit-log', labelKey: 'nav.audit', permission: 'identity.audit.read' },
+  { to: '/users', icon: 'users', labelKey: 'nav.users', permission: 'identity.user.read' },
+  { to: '/roles', icon: 'shield', labelKey: 'nav.roles', permission: 'identity.role.read' },
+  { to: '/audit-log', icon: 'audit', labelKey: 'nav.audit', permission: 'identity.audit.read' },
 ];

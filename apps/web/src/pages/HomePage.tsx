@@ -12,6 +12,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
+import type React from 'react';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
@@ -39,9 +40,16 @@ interface Summary {
 
 const STATUS_COLOR: Record<TaskStatus, string> = {
   draft: 'gray',
-  in_progress: 'teal',
+  in_progress: 'brand',
   closed: 'green',
   cancelled: 'orange',
+};
+
+const STATUS_ACCENT: Record<TaskStatus, string> = {
+  draft: '#94a89d',
+  in_progress: '#e9ae2e',
+  closed: '#067a52',
+  cancelled: '#e8590c',
 };
 
 const tasksSearch = (status: TaskStatus) =>
@@ -70,7 +78,12 @@ const TasksOverview = () => {
       )}
       <SimpleGrid cols={{ base: 2, sm: 4 }}>
         {TASK_STATUSES.map((st) => (
-          <Card key={st} withBorder>
+          <Card
+            key={st}
+            withBorder
+            className="stat-card"
+            style={{ '--stat-accent': STATUS_ACCENT[st] } as React.CSSProperties}
+          >
             <Stack gap={4}>
               <Badge color={STATUS_COLOR[st]} variant="light" w="fit-content">
                 {t(`tasks.status.${st}`)}
@@ -187,17 +200,20 @@ export const HomePage = () => {
   const canPending = usePermission('inventory.pending_item.read');
   if (state.status !== 'authed') return null;
   return (
-    <Stack>
-      <Title order={1} size="h2">
-        {t('home.title')}
-      </Title>
-      <Card withBorder>
-        <Stack gap="xs">
-          <Text fw={600}>{t('home.welcome', { name: state.user.displayName })}</Text>
-          <Text c="dimmed">{t('home.company', { code: state.companyCode })}</Text>
-          <Text c="dimmed">{t('home.permissions', { count: state.permissions.size })}</Text>
+    <Stack gap="lg">
+      <section className="hero-band">
+        <Stack gap={6} style={{ position: 'relative', zIndex: 1 }}>
+          <Title order={1} size="h1" c="white">
+            {t('home.welcome', { name: state.user.displayName })}
+          </Title>
+          <Text size="lg" c="rgba(255,255,255,0.88)">
+            {t('home.title')} · {t('home.company', { code: state.companyCode })}
+          </Text>
+          <Text size="sm" c="rgba(255,255,255,0.75)">
+            {t('home.permissions', { count: state.permissions.size })}
+          </Text>
         </Stack>
-      </Card>
+      </section>
       {canTasks && <TasksOverview />}
       {canPending && <PendingOverview />}
     </Stack>

@@ -997,14 +997,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
 
   return (
     <Stack>
-      <Paper
-        p="md"
-        radius="md"
-        style={{
-          background: 'var(--mantine-primary-color-filled)',
-          color: 'var(--mantine-color-white)',
-        }}
-      >
+      <Paper p="lg" radius="lg" className="count-hero">
         <Group justify="space-between" align="flex-start">
           <Group gap="sm" align="flex-start" wrap="nowrap">
             <Badge variant="white" color="teal" size="lg" radius="sm" dir="ltr">
@@ -1055,7 +1048,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
               </Text>
               <Group gap="xs">
                 <Button
-                  size="xs"
+                  size="sm"
                   variant="light"
                   loading={queueSending}
                   onClick={() => {
@@ -1067,7 +1060,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                 </Button>
                 {queueStats(queueOps).failed > 0 && (
                   <Button
-                    size="xs"
+                    size="sm"
                     variant="light"
                     color="red"
                     onClick={() => {
@@ -1089,7 +1082,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                     {`${payloadOf(q).meta.barcode} × ${formatQty(payloadOf(q).meta.quantity)} · ${q.lastError ?? ''}`}
                   </Text>
                   <Button
-                    size="xs"
+                    size="sm"
                     variant="subtle"
                     color="red"
                     onClick={() => persistQueue(discardFailed(queueOpsRef.current, q.id))}
@@ -1105,6 +1098,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         <Stack>
           <Group justify="space-between" align="flex-end">
             <SegmentedControl
+              size="lg"
               aria-label={t('count.mode')}
               value={mode}
               onChange={pickMode}
@@ -1145,6 +1139,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           <form ref={formRef} onSubmit={submit} noValidate>
             <Group align="flex-end">
               <TextInput
+                className="scan-field"
+                size="xl"
                 ref={barcodeRef}
                 label={t('count.barcode')}
                 description={t('count.barcodeHint')}
@@ -1160,14 +1156,20 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                 style={{ flex: 1, minWidth: 220 }}
               />
               {/* لا loading هنا: تعطيل زر الإرسال يمنع إرسال Enter الضمني أثناء انتظار الطابور. No loading here: a disabled submit button blocks implicit Enter submission while the queue waits. */}
-              <Button type="submit" aria-busy={busy} disabled={!running}>
+              <Button type="submit" size="xl" aria-busy={busy} disabled={!running}>
                 {t('count.add')}
               </Button>
-              <Button variant="default" disabled={!running} onClick={() => setCameraOpen(true)}>
+              <Button
+                variant="default"
+                size="xl"
+                disabled={!running}
+                onClick={() => setCameraOpen(true)}
+              >
                 {t('count.camera.open')}
               </Button>
               <Button
                 variant="default"
+                size="xl"
                 disabled={!running}
                 onClick={() => {
                   setSearchText('');
@@ -1189,6 +1191,8 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                   −
                 </ActionIcon>
                 <TextInput
+                  className="qty-field"
+                  size="lg"
                   ref={qtyRef}
                   label={t('count.quantity')}
                   value={mode === 'plusOne' ? '1' : quantity}
@@ -1335,7 +1339,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                 </Text>
                 {canRegister && (
                   <Button
-                    size="xs"
+                    size="sm"
                     variant="light"
                     onClick={() =>
                       setRegistering({
@@ -1477,7 +1481,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                     <Text span dir="auto" fw={600}>
                       {h.name}
                     </Text>
-                    <Text span size="xs" c="dimmed" dir="ltr">
+                    <Text span size="sm" c="dimmed" dir="ltr">
                       {[h.sku, h.barcode].filter(Boolean).join(' · ')}
                     </Text>
                   </Button>
@@ -1508,7 +1512,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           {t(error)}
         </Alert>
       )}
-      <Text size="xs" c="dimmed">
+      <Text size="sm" c="dimmed">
         {t('count.shortcuts')}
       </Text>
       <Group gap="lg" aria-label={t('count.session')} role="group">
@@ -1524,7 +1528,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           {t('count.recent')}
         </Title>
         <Button
-          size="xs"
+          size="sm"
           variant="light"
           color="red"
           disabled={!undoable || busy}
@@ -1562,7 +1566,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                         <Text span fw={600} dir="auto">
                           {e.name}
                         </Text>
-                        <Text c="dimmed" size="xs">
+                        <Text c="dimmed" size="sm">
                           {e.barcode}
                         </Text>
                       </>
@@ -1570,7 +1574,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                       e.barcode
                     )}
                     {e.locationCode && (
-                      <Text c="dimmed" size="xs" dir="auto">
+                      <Text c="dimmed" size="sm" dir="auto">
                         {`${t('count.location')}: ${e.locationCode}`}
                       </Text>
                     )}
@@ -1659,11 +1663,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                       !e.damaged &&
                       (editing?.id === e.id ? (
                         <Group gap="xs" wrap="nowrap">
-                          <Button size="xs" onClick={() => void saveEdit(e)}>
+                          <Button size="sm" onClick={() => void saveEdit(e)}>
                             {t('count.saveEdit')}
                           </Button>
                           <Button
-                            size="xs"
+                            size="sm"
                             variant="subtle"
                             onClick={() => {
                               setEditing(null);
@@ -1675,7 +1679,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                         </Group>
                       ) : (
                         <Button
-                          size="xs"
+                          size="sm"
                           variant="default"
                           onClick={() => {
                             setEditError(null);
@@ -1689,16 +1693,16 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                       editing?.id !== e.id &&
                       (deleting === e.id ? (
                         <Group gap="xs" wrap="nowrap" mt={4}>
-                          <Button size="xs" color="red" onClick={() => void voidEntry(e)}>
+                          <Button size="sm" color="red" onClick={() => void voidEntry(e)}>
                             {t('count.confirmDelete')}
                           </Button>
-                          <Button size="xs" variant="subtle" onClick={() => setDeleting(null)}>
+                          <Button size="sm" variant="subtle" onClick={() => setDeleting(null)}>
                             {t('count.cancelEdit')}
                           </Button>
                         </Group>
                       ) : (
                         <Button
-                          size="xs"
+                          size="sm"
                           variant="subtle"
                           color="red"
                           mt={4}
@@ -1709,7 +1713,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                       ))}
                     {e.unknownItem && canRegister && (
                       <Button
-                        size="xs"
+                        size="sm"
                         variant="light"
                         onClick={() =>
                           setRegistering({

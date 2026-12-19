@@ -192,7 +192,7 @@ export const RoleDetailPage = ({ id }: { id: string }) => {
                 {editable && (
                   <Group gap="xs">
                     <Button
-                      size="xs"
+                      size="sm"
                       variant="light"
                       aria-label={`${t('roles.selectAll')} — ${t(`perm.module.${m.module}`)}`}
                       onClick={() => toggle(all, true)}
@@ -200,7 +200,7 @@ export const RoleDetailPage = ({ id }: { id: string }) => {
                       {t('roles.selectAll')}
                     </Button>
                     <Button
-                      size="xs"
+                      size="sm"
                       variant="default"
                       aria-label={`${t('roles.clearAll')} — ${t(`perm.module.${m.module}`)}`}
                       onClick={() => toggle(all, false)}
