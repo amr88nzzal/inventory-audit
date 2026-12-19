@@ -7,7 +7,9 @@
   "scripts": {
     "start": "expo start",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "icons": "node scripts/generate-icons.mjs",
+    "eas-build-pre-install": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "@inventory/shared": "workspace:*",
@@ -20,6 +22,7 @@
     "expo-haptics": "~58.0.8",
     "expo-secure-store": "~58.0.3",
     "expo-sharing": "~58.0.23",
+    "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",
     "react-native": "0.88.1"

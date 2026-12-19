@@ -1,15 +1,51 @@
 {
   "expo": {
-    "name": "الجرد",
+    "name": "جرد المستودع",
     "slug": "inventory-audit",
-    "version": "0.0.1",
+    "scheme": "inventory-audit",
+    "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
     "plugins": [
-      ["expo-camera", { "cameraPermission": "نستعمل الكاميرا لمسح باركود الأصناف أثناء الجرد." }],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "نستعمل الكاميرا لمسح باركود الأصناف والتقاط صورة التالف أثناء الجرد.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#033d2b"
+        }
+      ],
       "expo-secure-store"
     ],
-    "android": { "package": "com.amrodev.inventory" },
-    "ios": { "bundleIdentifier": "com.amrodev.inventory" }
+    "android": {
+      "package": "com.amrodev.inventory",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#033d2b"
+      },
+      "permissions": ["android.permission.CAMERA"]
+    },
+    "ios": {
+      "bundleIdentifier": "com.amrodev.inventory",
+      "buildNumber": "1",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "نستعمل الكاميرا لمسح باركود الأصناف والتقاط صورة التالف أثناء الجرد."
+      }
+    },
+    "extra": {
+      "apiUrl": "https://inv.amrodev.com"
+    }
   }
 }

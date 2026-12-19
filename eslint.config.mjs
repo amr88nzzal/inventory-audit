@@ -49,6 +49,12 @@ export default tseslint.config(
     },
   },
   {
+    // سكربتات Node (توليد أيقونات الموبايل): متغيرات Node العامة متاحة.
+    // Node scripts (mobile icon generation): Node globals are available.
+    files: ['**/scripts/**/*.mjs'],
+    languageOptions: { globals: { Buffer: 'readonly', console: 'readonly' } },
+  },
+  {
     // ملفات الإعداد تتطلب export default بحكم أدواتها
     // Tool config files require a default export by design.
     files: ['**/*.config.{js,mjs,ts}'],

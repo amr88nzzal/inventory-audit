@@ -91,9 +91,9 @@ import {
   wakePendingOps,
 } from './src/sync';
 
-// مسبار (س-1): شاشتان فقط للتحقق من الكاميرا والطابور والمزامنة على جهاز حقيقي، لا واجهة نهائية.
-// Spike (س-1): two screens only, to verify camera, queue and sync on a real device; not the final UI.
-const BASE_URL = 'https://inv.amrodev.com';
+// عنوان الخادم: إنتاج inv.amrodev.com افتراضيًا، ويُبدَّل وقت البناء بمتغير EXPO_PUBLIC_API_URL (انظر eas.json ودليل docs/mobile-app-ar.md).
+// Server URL: production inv.amrodev.com by default, overridable at build time via EXPO_PUBLIC_API_URL (see eas.json and docs/mobile-app-ar.md).
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://inv.amrodev.com';
 const SESSION_KEY = 'inventory.session';
 I18nManager.allowRTL(true);
 
@@ -178,8 +178,8 @@ export const App = () => {
   );
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [form, setForm] = useState({
-    companyCode: 'demo',
-    username: 'demo.auditor1',
+    companyCode: '',
+    username: '',
     password: '',
   });
   const [message, setMessage] = useState('');
