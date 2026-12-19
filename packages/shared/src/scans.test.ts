@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeBarcode } from './items';
+import { barcodeCandidates, normalizeBarcode } from './items';
 import { SCAN_BATCH_MAX, scanBatchSchema, scanEventSchema } from './scans';
 
 const id = (n: number): string => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -35,6 +35,14 @@ describe('scanEventSchema', () => {
     expect(normalizeBarcode('6290001')).toBe('6290001');
     const parsed = scanEventSchema.safeParse({ ...count, barcode: ']C1629' });
     expect(parsed.success && parsed.data.kind === 'count' && parsed.data.barcode).toBe('629');
+  });
+  it('barcode candidates cover GTIN padding and GS1 serial strings', () => {
+    expect(barcodeCandidates('3073781197174')).toContain('03073781197174');
+    expect(barcodeCandidates('03073781197174')).toContain('3073781197174');
+    expect(barcodeCandidates('00340434762622111662')).toContain('00340434762622');
+    expect(barcodeCandidates('0100340434762622111662')).toContain('00340434762622');
+    expect(barcodeCandidates('00123')).toEqual(['00123']);
+    expect(barcodeCandidates('S-PLAIN')).toEqual(['S-PLAIN']);
   });
   it('rejects unknown keys and a void carrying a quantity', () => {
     expect(scanEventSchema.safeParse({ ...count, companyId: id(9) }).success).toBe(false);

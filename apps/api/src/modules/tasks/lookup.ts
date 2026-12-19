@@ -1,5 +1,6 @@
 import {
   BARCODE_PATTERN,
+  barcodeCandidates,
   escapeLike,
   inScope,
   normalizeBarcode,
@@ -42,31 +43,33 @@ export const lookupBarcode = (
   actor: Actor,
   taskId: string,
   barcode: string,
+  seeAll = false,
 ): Promise<BarcodeLookup> =>
   withTenant(deps.db, actor, async ({ trx }) => {
     barcode = normalizeBarcode(barcode);
     if (!BARCODE_PATTERN.test(barcode)) throw new AppError('NOT_FOUND', 404, 'Barcode not valid');
-    const task = await loadVisible(trx, actor, taskId, false);
+    const task = await loadVisible(trx, actor, taskId, seeAll);
+    const candidates = barcodeCandidates(barcode);
     const item = await trx
       .selectFrom('items')
       .select(['id', 'name', 'sku', 'base_unit', 'category', 'supplier'])
       .where((eb) =>
         eb.or([
-          eb('barcode', '=', barcode),
+          eb('barcode', 'in', candidates),
           eb(
             'id',
             'in',
             eb
               .selectFrom('item_barcodes')
               .select('item_id')
-              .where('barcode', '=', barcode)
+              .where('barcode', 'in', candidates)
               .where('deleted_at', 'is', null),
           ),
           // باركود وحدة تعبئة يحلّ لصنفه. A pack-unit barcode resolves to its item.
           eb(
             'id',
             'in',
-            eb.selectFrom('item_units').select('item_id').where('barcode', '=', barcode),
+            eb.selectFrom('item_units').select('item_id').where('barcode', 'in', candidates),
           ),
         ]),
       )
@@ -137,8 +140,10 @@ export const lookupBarcode = (
         supplier: item.supplier,
       }),
       matchedUnit: (() => {
-        const m = units.find((u) => u.barcode === barcode);
-        return m ? { id: m.id, name: m.name, factor: m.factor, barcode } : null;
+        const m = units.find((u) => u.barcode !== null && candidates.includes(u.barcode));
+        return m
+          ? { id: m.id, name: m.name, factor: m.factor, barcode: m.barcode as string }
+          : null;
       })(),
     };
   });
@@ -163,9 +168,10 @@ export const searchItemsForCount = (
   actor: Actor,
   taskId: string,
   text: string,
+  seeAll = false,
 ): Promise<ItemHit[]> =>
   withTenant(deps.db, actor, async ({ trx }) => {
-    await loadVisible(trx, actor, taskId, false);
+    await loadVisible(trx, actor, taskId, seeAll);
     const words = searchTerms(text);
     // بحث قصير جداً يعيد كل الأصناف تقريباً: نرفضه بقائمة فارغة. A too-short search matches nearly everything: answer with an empty list.
     if (words.length === 0 || words.join('').length < SEARCH_MIN) return [];

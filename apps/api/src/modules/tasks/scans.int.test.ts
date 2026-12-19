@@ -185,6 +185,56 @@ describe('scan events', () => {
     locOther = l2.body.data.id;
   });
 
+  it('a read_all supervisor who is not assigned can count a defined 13-digit item, a hidden item, and an unknown captured once in Pending', async () => {
+    const definedId = await item(adminAu.token, '3073781197174');
+    const hiddenId = await item(adminAu.token, '3073781197181');
+    await withTenant(t.db, { companyId: coA }, async ({ trx }) => {
+      await trx
+        .updateTable('items')
+        .set({ source: 'import', import_hidden: true })
+        .where('id', '=', hiddenId)
+        .execute();
+    });
+    const tk = await running([emp1.id]);
+    const events = [
+      count('03073781197174', '1'),
+      count('3073781197181', '2'),
+      count('9999999999999', '3'),
+      count('9999999999999', '4'),
+    ];
+    const res = await send(managerA.token, tk.id, events);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data.map((r: { status: string }) => r.status)).toEqual([
+      'created',
+      'created',
+      'created',
+      'created',
+    ]);
+    expect(res.body.data[0].unknownItem).toBe(false);
+    expect(res.body.data[1].unknownItem).toBe(false);
+    expect(res.body.data[2].unknownItem).toBe(true);
+    const rows = await withTenant(t.db, { companyId: coA }, async ({ trx }) => ({
+      records: await trx
+        .selectFrom('audit_records')
+        .select(['barcode', 'item_id'])
+        .where('task_id', '=', tk.id)
+        .execute(),
+      pending: await trx
+        .selectFrom('pending_items')
+        .select(['barcode', 'task_id'])
+        .where('barcode', '=', '9999999999999')
+        .where('status', '=', 'pending')
+        .execute(),
+    }));
+    expect(rows.records.find((r) => r.barcode === '03073781197174')?.item_id).toBe(definedId);
+    expect(rows.records.find((r) => r.barcode === '3073781197181')?.item_id).toBe(hiddenId);
+    expect(rows.pending).toHaveLength(1);
+    expect(rows.pending[0]?.task_id).toBe(tk.id);
+    // إعادة إرسال نفس الحدث (إعادة محاولة مركونة) مكرر ناجح لا مضاعفة.
+    const retry = await send(managerA.token, tk.id, [events[0]!]);
+    expect(retry.body.data[0].status).toBe('duplicate');
+  });
+
   it('requires inventory.task.scan (403) and a token (401)', async () => {
     const tk = await running([emp1.id, noScan.id]);
     expect((await send(noScan.token, tk.id, [count('S-PLAIN', '1')])).status).toBe(403);
@@ -299,11 +349,11 @@ describe('scan events', () => {
       expect((await send(emp1.token, tk.id, [count('S-PLAIN', '1')])).status).toBe(409);
     });
 
-    it('a non-assignee gets 404, even with read_all or admin', async () => {
+    it('a non-assignee without read_all gets 404; a read_all supervisor or admin can count', async () => {
       const tk = await running([emp1.id]);
       expect((await send(emp2.token, tk.id, [count('S-PLAIN', '1')])).status).toBe(404);
-      expect((await send(managerA.token, tk.id, [count('S-PLAIN', '1')])).status).toBe(404);
-      expect((await send(adminAu.token, tk.id, [count('S-PLAIN', '1')])).status).toBe(404);
+      expect((await send(managerA.token, tk.id, [count('S-PLAIN', '1')])).status).toBe(200);
+      expect((await send(adminAu.token, tk.id, [count('S-PLAIN', '1')])).status).toBe(200);
       expect((await as(emp1.token).post('/tasks/not-a-uuid/scans', { events: [] })).status).toBe(
         404,
       );

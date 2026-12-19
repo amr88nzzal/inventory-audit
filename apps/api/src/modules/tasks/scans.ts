@@ -1,4 +1,11 @@
-import { inScope, locationInScope, offsetOf, pageMeta, toBaseQuantity } from '@inventory/shared';
+import {
+  barcodeCandidates,
+  inScope,
+  locationInScope,
+  offsetOf,
+  pageMeta,
+  toBaseQuantity,
+} from '@inventory/shared';
 import type { PageMeta, ScanBatch, ScanEvent, ScanListQuery } from '@inventory/shared';
 import { newId, withTenant } from '../../db';
 import { AppError } from '../../errors';
@@ -158,26 +165,27 @@ const handleEvent = async (
     voidsId = e.voidsId;
   } else {
     barcode = e.barcode;
+    const candidates = barcodeCandidates(e.barcode);
     const item = await trx
       .selectFrom('items')
       .select(['id', 'category', 'supplier'])
       // الباركود الأصلي أو بديل حيّ أو باركود وحدة تعبئة. The item's own barcode, a live alias, or a pack-unit barcode.
       .where((eb) =>
         eb.or([
-          eb('barcode', '=', e.barcode),
+          eb('barcode', 'in', candidates),
           eb(
             'id',
             'in',
             eb
               .selectFrom('item_barcodes')
               .select('item_id')
-              .where('barcode', '=', e.barcode)
+              .where('barcode', 'in', candidates)
               .where('deleted_at', 'is', null),
           ),
           eb(
             'id',
             'in',
-            eb.selectFrom('item_units').select('item_id').where('barcode', '=', e.barcode),
+            eb.selectFrom('item_units').select('item_id').where('barcode', 'in', candidates),
           ),
         ]),
       )
@@ -251,7 +259,7 @@ const handleEvent = async (
         ? await trx
             .selectFrom('item_units')
             .select(['id', 'factor'])
-            .where('barcode', '=', e.barcode)
+            .where('barcode', 'in', candidates)
             .where('item_id', '=', itemId)
             .executeTakeFirst()
         : undefined;
@@ -359,10 +367,12 @@ export const submitScans = (
   actor: Actor,
   taskId: string,
   batch: ScanBatch,
+  seeAll = false,
 ): Promise<ScanResult[]> =>
   withTenant(deps.db, actor, async ({ trx }) => {
-    // seeAll=false: التسجيل للمسندين فقط حتى لو كان للمستخدم read_all. Scanning is for assignees even if the user has read_all.
-    const task = await loadVisible(trx, actor, taskId, false);
+    // المسند يعدّ، والمشرف صاحب read_all يعدّ أيضًا ولو لم يُسند؛ غيرهما 404 بلا كشف.
+    // An assignee counts, and a read_all supervisor counts too even unassigned; anyone else gets a non-revealing 404.
+    const task = await loadVisible(trx, actor, taskId, seeAll);
     if (task.status !== 'in_progress')
       throw new AppError('TASK_NOT_RUNNING', 409, 'The task is not in progress', {
         status: task.status,
