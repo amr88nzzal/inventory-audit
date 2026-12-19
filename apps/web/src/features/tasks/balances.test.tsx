@@ -71,7 +71,7 @@ describe('task balance snapshot', () => {
   it('the task page links to the snapshot', async () => {
     session(['inventory.task.read']);
     await renderApp('/tasks/t1');
-    const link = await screen.findByRole('link', { name: 'لقطة الرصيد' });
+    const link = await screen.findByRole('link', { name: /لقطة الرصيد/ });
     expect(link.getAttribute('href')).toMatch(/^\/tasks\/t1\/balances(\?|$)/);
   });
 

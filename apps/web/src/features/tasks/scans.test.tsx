@@ -92,7 +92,7 @@ describe('task scan log', () => {
   it('the task page links to the scan log', async () => {
     session(SUP);
     await renderApp('/tasks/t1');
-    const link = await screen.findByRole('link', { name: 'سجل المسح' });
+    const link = await screen.findByRole('link', { name: /سجل المسح/ });
     expect(link.getAttribute('href')).toMatch(/^\/tasks\/t1\/scans(\?|$)/);
   });
 

@@ -1,4 +1,5 @@
 import {
+  ActionIcon,
   AppShell,
   Box,
   Burger,
@@ -9,6 +10,7 @@ import {
   Stack,
   Text,
   useDirection,
+  useComputedColorScheme,
   useMantineColorScheme,
 } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
@@ -27,8 +29,9 @@ export const AppLayout = () => {
   const { logout, state } = useAuth();
   const can = useCan();
   const [opened, { toggle, close }] = useDisclosure();
-  const isPhone = useMediaQuery('(max-width: 48em)');
+  const isPhone = useMediaQuery('(max-width: 62em)');
   const { colorScheme, setColorScheme } = useMantineColorScheme();
+  const computedScheme = useComputedColorScheme('light');
   const { setDirection } = useDirection();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const lang = (i18n.language === 'en' ? 'en' : 'ar') as Lang;
@@ -46,7 +49,7 @@ export const AppLayout = () => {
   return (
     <AppShell
       header={{ height: 68 }}
-      navbar={{ width: 264, breakpoint: 'sm', collapsed: { mobile: !opened } }}
+      navbar={{ width: 264, breakpoint: 'lg', collapsed: { mobile: !opened } }}
       padding={{ base: 'sm', sm: 'lg' }}
     >
       <a href="#main" className="skip-link">
@@ -58,7 +61,7 @@ export const AppLayout = () => {
             <Burger
               opened={opened}
               onClick={toggle}
-              hiddenFrom="sm"
+              hiddenFrom="lg"
               size="md"
               aria-label={t('nav.main')}
             />
@@ -69,7 +72,7 @@ export const AppLayout = () => {
               <Text fw={800} size="lg" lh={1.1}>
                 {t('app.name')}
               </Text>
-              <Text size="sm" c="dimmed" visibleFrom="sm">
+              <Text size="sm" c="dimmed" visibleFrom="lg">
                 {t('app.tagline')}
               </Text>
             </Stack>
@@ -87,7 +90,7 @@ export const AppLayout = () => {
                 ]}
               />
             </Box>
-            <Box visibleFrom="md">
+            <Box visibleFrom="lg">
               <SegmentedControl
                 size="sm"
                 aria-label={t('common.theme.label')}
@@ -102,18 +105,40 @@ export const AppLayout = () => {
                 ]}
               />
             </Box>
+            <Box hiddenFrom="lg">
+              <ActionIcon
+                variant="light"
+                color="brand"
+                size={44}
+                radius="md"
+                aria-label={t('common.theme.label')}
+                onClick={() => setColorScheme(computedScheme === 'dark' ? 'light' : 'dark')}
+              >
+                <Icon name={computedScheme === 'dark' ? 'sun' : 'moon'} size={24} />
+              </ActionIcon>
+            </Box>
             {displayName && (
               <span className="user-chip">
                 <span className="user-avatar" aria-hidden="true">
                   {displayName.trim().charAt(0)}
                 </span>
-                <Box component="span" visibleFrom="sm">
+                <Box component="span" visibleFrom="md">
                   {displayName}
                 </Box>
               </span>
             )}
-            <Button variant="light" color="red" size="sm" onClick={() => void logout()}>
-              {t('common.logout')}
+            <Button
+              variant="light"
+              color="red"
+              size="sm"
+              leftSection={<Icon name="logout" size={18} />}
+              aria-label={t('common.logout')}
+              onClick={() => void logout()}
+              style={{ minHeight: 44 }}
+            >
+              <Box component="span" visibleFrom="sm">
+                {t('common.logout')}
+              </Box>
             </Button>
           </Group>
         </Group>
