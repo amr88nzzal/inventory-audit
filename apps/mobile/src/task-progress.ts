@@ -4,7 +4,8 @@
 // picking a task never breaks if it fails or the permission is missing. Progress is hidden when `countedItems` is null (blind count) or there is no theoretical balance.
 export interface SummaryRow {
   id: string;
-  balancesCount: number;
+  // null في مهمة عمياء لغير المشرف: حجم اللقطة مخفي. null on a blind task for non-supervisors: the snapshot size is hidden.
+  balancesCount: number | null;
   countedItems: number | null;
 }
 export interface Progress {
@@ -15,7 +16,8 @@ export interface Progress {
 }
 
 export const progressOf = (row: SummaryRow | undefined): Progress | null => {
-  if (!row || row.countedItems === null || row.balancesCount <= 0) return null;
+  if (!row || row.countedItems === null || row.balancesCount === null || row.balancesCount <= 0)
+    return null;
   const counted = Math.max(0, row.countedItems);
   const total = row.balancesCount;
   return {

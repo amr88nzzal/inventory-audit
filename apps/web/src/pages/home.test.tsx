@@ -89,6 +89,31 @@ describe('home dashboard', () => {
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
+  it('a blind task with null balancesCount hides progress without NaN', async () => {
+    session(TASKS, {
+      'GET /tasks/summary': () =>
+        ok(
+          summary({
+            inProgress: [
+              {
+                id: 'b',
+                taskNo: 1,
+                title: 'أعمى',
+                warehouseName: 'ع',
+                blindCount: true,
+                balancesCount: null,
+                countedItems: null,
+              },
+            ],
+          }),
+        ),
+    });
+    const { container } = await renderApp('/');
+    expect(await screen.findByText('عدّ أعمى: التقدم مخفي عنك')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(container.textContent ?? '').not.toMatch(/NaN|null/);
+  });
+
   it('shows the unknown-items count with a review link, from the list total', async () => {
     session(['inventory.pending_item.read'], {
       'GET /pending-items?status=pending&page=1&pageSize=1': () => ({

@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import Decimal from 'decimal.js';
 import type { CloseTaskInput } from '@inventory/shared';
 import { withTenant } from '../../db';
 import { AppError } from '../../errors';
 import { recordAudit } from '../audit';
 import { assertVariancesApproved } from './approvals';
 import { liveReport } from './results';
-import { loadVisible, view } from './service';
+import { blindRedacted, loadVisible, view } from './service';
 import type { Actor, TaskDeps, TaskView } from './service';
 
 export interface CloseOutcome {
@@ -33,6 +34,7 @@ export const closeTask = (
   taskId: string,
   input: CloseTaskInput,
   idempotencyKey: string,
+  seeAll: boolean,
 ): Promise<CloseOutcome> =>
   withTenant(deps.db, actor, async ({ trx }) => {
     const requestHash = hashOf(taskId, input);
@@ -51,7 +53,7 @@ export const closeTask = (
           422,
           'This idempotency key was used for a different request',
         );
-      return { task: prev.response as TaskView, replayed: true };
+      return { task: blindRedacted(prev.response as TaskView, seeAll), replayed: true };
     }
 
     const task = await loadVisible(trx, actor, taskId, true);
@@ -66,6 +68,15 @@ export const closeTask = (
       });
 
     const report = await liveReport(trx, task, '0');
+    // عدّ فعلي بلا لقطة رصيد مربوطة: الإغلاق ممنوع حتى مع الإقرار، فالنتيجة ستكون فروقات وهمية.
+    // Real counts with no linked balance snapshot: closing is refused even when acknowledged,
+    // because the frozen result would be fictitious variances.
+    if (!report.balancesLinked && new Decimal(report.summary.totalCounted).gt(0))
+      throw new AppError(
+        'BALANCES_NOT_LINKED',
+        409,
+        'No balance snapshot is linked to this task; link balances before closing',
+      );
     // إعادة عدّ لم تكتمل تمنع الإغلاق مطلقاً، حتى مع الإقرار. A recount still pending blocks closing outright, even when acknowledged.
     if (report.pending.size > 0)
       throw new AppError(
@@ -82,7 +93,7 @@ export const closeTask = (
         'UNRESOLVED_VARIANCES',
         409,
         'Some items are outside tolerance; acknowledge them to close',
-        { flagged: report.summary.flagged },
+        { flagged: report.summary.flagged, balancesAllZero: report.balancesAllZero },
       );
 
     if (report.rows.length > 0)
@@ -153,7 +164,7 @@ export const closeTask = (
         acknowledgedFlagged: input.acknowledgeFlagged,
       },
     });
-    const closed = await view(trx, await loadVisible(trx, actor, taskId, true));
+    const closed = await view(trx, await loadVisible(trx, actor, taskId, true), seeAll);
     await trx
       .insertInto('idempotency_keys')
       .values({

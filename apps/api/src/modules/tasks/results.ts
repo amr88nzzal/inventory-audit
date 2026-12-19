@@ -31,6 +31,10 @@ export interface UnknownView {
 }
 export interface ResultsMeta extends PageMeta {
   frozen: boolean;
+  // لقطة الرصيد مربوطة بالمهمة أصلاً؟ وإن رُبطت فهل كلها أصفار؟ غياب الربط عطل لا «مطابق».
+  // Is a balance snapshot linked at all, and if so is it all zeros? An unlinked snapshot is a fault, never a "match".
+  balancesLinked: boolean;
+  balancesAllZero: boolean;
   summary: ReportSummary & {
     unknownBarcodes: number;
     unknownQuantity: string;
@@ -160,6 +164,8 @@ export interface Report {
   rounds: Map<string, number>;
   pending: Set<string>;
   damaged: Map<string | null, string>;
+  balancesLinked: boolean;
+  balancesAllZero: boolean;
   // true = نتيجة مجمَّدة عند الإغلاق. true = the result frozen at close.
   frozen: boolean;
 }
@@ -227,6 +233,9 @@ export const liveReport = async (
     rounds,
     pending: await pendingRecounts(trx, task.id),
     damaged: await damagedByItem(trx, task.id),
+    balancesLinked: theoretical.length > 0,
+    balancesAllZero:
+      theoretical.length > 0 && theoretical.every((t) => new Decimal(t.quantity).isZero()),
     frozen: false,
   };
 };
@@ -271,6 +280,11 @@ export const frozenReport = async (trx: Trx, taskId: string): Promise<Report> =>
     quantity: new Decimal(u.quantity).toFixed(),
     records: u.records,
   }));
+  const snapshot = await trx
+    .selectFrom('audit_task_balances')
+    .select(['quantity'])
+    .where('task_id', '=', taskId)
+    .execute();
   return {
     rows,
     summary,
@@ -282,6 +296,8 @@ export const frozenReport = async (trx: Trx, taskId: string): Promise<Report> =>
     rounds: new Map(stored.map((r) => [r.item_id, r.round])),
     pending: new Set<string>(),
     damaged: await damagedByItem(trx, taskId),
+    balancesLinked: snapshot.length > 0,
+    balancesAllZero: snapshot.length > 0 && snapshot.every((b) => new Decimal(b.quantity).isZero()),
     frozen: true,
   };
 };
@@ -350,6 +366,8 @@ export const taskResults = (
       meta: {
         ...pageMeta(query.page, query.pageSize, rows.length),
         frozen: report.frozen,
+        balancesLinked: report.balancesLinked,
+        balancesAllZero: report.balancesAllZero,
         summary: {
           ...report.summary,
           recountPending: report.pending.size,
@@ -362,6 +380,28 @@ export const taskResults = (
       },
     };
   });
+
+// تصدير حيّ بلا لقطة مربوطة أو بلقطة كلها أصفار مع عدّ فعلي: يُمنع، فالفرق عندها وهمي وحالة
+// «مطابق» كاذبة (عطل الربط في التقرير الذهبي). بعد الإغلاق بالإقرار الواعي يُسمح.
+// A live export with no linked snapshot, or an all-zero one, alongside real counts is refused: the
+// variance would be fictitious and "match" false (the golden report's linking fault). After an
+// acknowledged close it is allowed.
+export const assertExportableBalances = (report: Report): void => {
+  if (report.frozen) return;
+  const counted = new Decimal(report.summary.totalCounted);
+  if (!report.balancesLinked && counted.gt(0))
+    throw new AppError(
+      'BALANCES_NOT_LINKED',
+      409,
+      'No balance snapshot is linked to this task; link balances before exporting variances',
+    );
+  if (report.balancesAllZero && counted.gt(0))
+    throw new AppError(
+      'BALANCES_ALL_ZERO',
+      409,
+      'Every linked balance is zero while items were counted; verify the snapshot before exporting',
+    );
+};
 
 // تصدير النتائج كاملةً (بكل الصفحات) بنفس الفلتر والترتيب؛ يُقرأ المجمَّد بعد الإغلاق.
 // Export the whole result (all pages) with the same filter and sort; the frozen copy is read after close.
@@ -377,6 +417,7 @@ export const exportResults = (
       task.status === 'closed'
         ? await frozenReport(trx, taskId)
         : await liveReport(trx, task, query.tolerancePct);
+    assertExportableBalances(report);
     const rows = buildRows(report, query);
     await recordAudit(trx, actor, {
       action: 'task.export',

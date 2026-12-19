@@ -173,14 +173,33 @@
     "unitBarcodePh": "Pack barcode (optional)",
     "unitBarcodeCol": "Pack barcode"
   },
+  "labels": {
+    "open": "Print labels",
+    "title": "Print barcode labels",
+    "scopeSelected": "Printing for the selected items ({{count}})",
+    "scopePage": "Printing for the items on the current page ({{count}})",
+    "includePack": "Include pack units that have a barcode",
+    "copies": "Copies of each label",
+    "size": "Label size",
+    "size50": "50×30 mm",
+    "size70": "70×40 mm",
+    "sizeA4": "A4 grid",
+    "showPrice": "Show the price",
+    "count": "Total labels: {{count}}",
+    "print": "Print",
+    "empty": "No items to print labels for",
+    "unencodable": "Barcodes that Code 128 cannot encode (non-ASCII characters) will show as text without bars: {{barcodes}}",
+    "unencodableShort": "Unencodable barcode: shown as text without bars",
+    "popupBlocked": "The browser blocked the print window; allow pop-ups for this site and try again."
+  },
   "import": {
-    "open": "Import from CSV",
-    "title": "Import items from CSV",
-    "intro": "Upload a CSV to add new items and update existing ones (matched by barcode). Preview first: nothing is written before you apply.",
+    "open": "Import CSV or Excel",
+    "title": "Import items from CSV or Excel",
+    "intro": "Upload a CSV or Excel (.xlsx) file to add new items and update existing ones (matched by barcode). Preview first: nothing is written before you apply.",
     "template": "Download template",
-    "file": "CSV file",
-    "fileHint": "Up to 10 MB and 20,000 rows. An empty cell keeps the current value.",
-    "badExtension": "Choose a CSV file",
+    "file": "CSV or Excel file",
+    "fileHint": "Accepted formats: CSV or Excel (.xlsx), up to 10 MB and 20,000 rows. An empty cell keeps the current value.",
+    "badExtension": "Choose a CSV or Excel (.xlsx) file",
     "tooBig": "The file is larger than 10 MB",
     "skipInvalid": "Skip invalid rows and write only the valid ones",
     "skipInvalidHint": "Without it the whole apply is refused if any row is invalid.",
@@ -197,7 +216,8 @@
       "unchanged": "Identical (unchanged)",
       "skipped": "Skipped rows",
       "errorsTotal": "Errors",
-      "aliasesAdded": "Alternative barcodes to add"
+      "aliasesAdded": "Alternative barcodes to add",
+      "theoreticalBalances": "Theoretical balances in the file"
     },
     "ignoredColumns": "Unknown columns were ignored: {{cols}}",
     "errors": "Errors",
@@ -261,9 +281,16 @@
         "packBarcode": "Pack barcode",
         "packUnit2": "Pack unit 2",
         "packFactor2": "Pack factor 2",
-        "packBarcode2": "Pack barcode 2"
+        "packBarcode2": "Pack barcode 2",
+        "theoreticalBalance": "Theoretical balance"
       }
-    }
+    },
+    "badXlsx": "The Excel file could not be read; check it is a valid .xlsx file",
+    "excelNoAdvanced": "An Excel file is read directly with its own columns; advanced options and column mapping are for CSV files only.",
+    "balancesNotStored": "The file carries {{count}} theoretical balance(s); balances are not stored here and are not linked to a task from this page. To link them, open the task balances page and import the cycle file there.",
+    "cycleTemplateHint": "The full cycle-file template (items, their balances and pack units), to import from the task balances page:",
+    "cycleTemplateCsv": "Cycle template (CSV)",
+    "cycleTemplateXlsx": "Cycle template (Excel)"
   },
   "tasks": {
     "title": "Count tasks",
@@ -332,10 +359,11 @@
     "balancesLink": "Balance snapshot",
     "scansLink": "Scan log",
     "resultsLink": "Results and variances",
-    "countLink": "Count from the browser"
+    "countLink": "Count from the browser",
+    "toleranceHidden": "Hidden in blind counting; kept unchanged on save"
   },
   "balances": {
-    "intro": "Upload a CSV of barcode and quantity (in the base unit). An upload replaces the previous snapshot entirely, and it freezes when the task starts.",
+    "intro": "Upload a CSV or Excel file to link the theoretical balance to this task. An upload replaces the previous snapshot entirely, and it freezes when the task starts. The full cycle file (items and balances together) is imported in the first section below.",
     "snapshot": "Current snapshot",
     "searchHint": "By barcode or name (word fragments in any order)",
     "quantity": "Quantity",
@@ -345,7 +373,13 @@
     "stat": {
       "validRows": "Valid rows"
     },
-    "confirmMessage": "This snapshot ({{count}} item(s)) will replace the previous one entirely; {{skipped}} invalid row(s) skipped. This cannot be undone."
+    "confirmMessage": "This snapshot ({{count}} item(s)) will replace the previous one entirely; {{skipped}} invalid row(s) skipped. This cannot be undone.",
+    "cycleTitle": "Import the cycle file",
+    "cycleIntro": "One file (CSV or Excel) with the items, their theoretical balances and pack units: it creates new items, updates existing ones and binds the balances to this task in one go, replacing the current balance snapshot.",
+    "cycleBound": "Balances to bind to the task",
+    "cycleConfirm": "{{created}} item(s) will be created and {{updated}} updated, {{bound}} theoretical balance(s) will be bound to this task replacing the current snapshot, and {{skipped}} invalid row(s) skipped. This cannot be undone.",
+    "simpleTitle": "Upload balances only",
+    "simpleIntro": "For items that already exist: a CSV or Excel file of barcode and quantity (in the base unit) only."
   },
   "scans": {
     "title": "Scan log",
@@ -423,7 +457,13 @@
     "reconciliationNotClosed": "The reconciliation file is available only after the task is closed.",
     "export": "Export CSV",
     "damaged": "Damaged",
-    "damagedQuantity": "Total damaged"
+    "damagedQuantity": "Total damaged",
+    "balancesNotLinked": "No balance snapshot is linked to this task despite counts existing: the variances shown are fictitious, not a \"match\", and closing and export are blocked until balances are linked.",
+    "balancesAllZero": "Every linked balance is zero despite counts existing: verify the snapshot link before approving or exporting variances.",
+    "exportSummary": "Variance summary (Excel)",
+    "exportReadings": "Readings log (Excel)",
+    "exportUncounted": "Uncounted items (Excel)",
+    "exportCombined": "Combined report (Excel)"
   },
   "close": {
     "open": "Close task",
@@ -551,6 +591,13 @@
     "modeConfirm": "Confirm quantity",
     "modeQuickHint": "Quick: every scan saves at once with the quantity shown (1 by default). Best for counting pieces one by one.",
     "modeConfirmHint": "Confirm quantity: scan to see the item card; the cursor jumps to the selected quantity. Type a quantity or a simple formula such as 4*24+6*12 and press Enter. Best for large quantities.",
+    "modePlusOne": "+1",
+    "modePlusOneHint": "+1: every scan saves at once with a locked quantity of 1 (a ×24 box barcode adds one box = 24). Repeats are intended here, and manual search adds 1 too. It cannot combine with damaged mode.",
+    "plusOneQtyHint": "Locked in +1 mode: every scan = 1",
+    "damagedPlusOneHint": "Not available in +1 mode; switch mode to record damaged items.",
+    "cardRepeat": "You counted this item before: {{qty}} {{unit}} ({{entries}} earlier entries); the new entry will add to it.",
+    "resultRepeat": "Note: you counted this item before ({{prev}} {{unit}}); added {{added}}, your total is now {{total}} {{unit}}.",
+    "resultRepeatUnknown": "Note: you scanned this unknown barcode before in this session ({{count}} time(s)); it was saved again.",
     "exprResult": "= {{value}}",
     "exprInvalid": "Invalid formula",
     "sound": "Result sound",
@@ -601,7 +648,18 @@
     "errDamagePhotoSize": "The photo is larger than 5 MB",
     "resultDamaged": "Recorded as damaged: {{qty}}",
     "damagedLabel": "Damaged",
-    "packUnit": "{{unit}} ×{{factor}}"
+    "packUnit": "{{unit}} ×{{factor}}",
+    "queueTitle": "Undelivered readings queue",
+    "queueStatus": "Undelivered: {{pending}} · Failed: {{failed}}",
+    "queueSending": "Sending…",
+    "queueSendNow": "Send now",
+    "queueRetryFailed": "Retry failed",
+    "queueDiscard": "Discard",
+    "queueHint": "Readings are saved in this browser and send automatically when connectivity returns; keep scanning.",
+    "queueFailedHint": "The server permanently refused a reading; see the queue panel to act.",
+    "resultQueued": "Saved locally, awaiting delivery — keep scanning",
+    "resultQueuedMemory": "Local saving failed; the reading is in memory only, awaiting delivery",
+    "errConfirmOffline": "No connection to show the item card; rescan when back online or switch to quick mode."
   },
   "pending": {
     "title": "Unknown items",

@@ -35,6 +35,21 @@ import { usePermission } from '../../auth/AuthProvider';
 import { RegisterUnknownModal } from '../pending-items/RegisterUnknownModal';
 import { CameraScanner } from './CameraScanner';
 import { parseScansSearch } from './TaskScansPage';
+import {
+  discardFailed,
+  enqueueCount,
+  failureStatus,
+  loadCountQueue,
+  markFailed,
+  markSent,
+  nextDue,
+  payloadOf,
+  queueStats,
+  retryFailed,
+  saveCountQueue,
+  wakePending,
+} from './count-queue';
+import type { CountQueue, CountQueuePayload } from './count-queue';
 import { formatQty, sessionStats, stepQty, toBase } from './count-utils';
 import type { SessionEntry } from './count-utils';
 import type { Task } from './types';
@@ -62,7 +77,26 @@ interface Lookup {
   restricted: boolean;
   outOfScope?: boolean;
 }
-type Mode = 'quick' | 'confirm';
+type Mode = 'quick' | 'confirm' | 'plusOne';
+// لقطة إرسال واحد عند ضغط Enter: تُعالج بالتسلسل في طابور، فمسحة أثناء بطء الشبكة لا تُفقد ولا تتضاعف،
+// وكل لقطة بالكمية/الوضع/الموقع الظاهر لحظة مسحها.
+// One submit's snapshot at Enter: processed serially in a queue, so a scan during a slow network is
+// neither lost nor doubled, and each snapshot carries the quantity/mode/location shown when it was scanned.
+interface SubmitSnapshot {
+  code: string;
+  quantityText: string;
+  mode: Mode;
+  damagedMode: boolean;
+  damagePhoto: File | null;
+  locationId: string | null;
+  locationCode: string | null;
+  card: Lookup | null;
+  unitId: string;
+  armed: string | null;
+  // عدّاد تعديلات حقل الباركود: يميّز مسحة متماثلة مقصودة (كتابة جديدة) من ازدواج Enter لنفس الإدخال.
+  // Barcode-field edit counter: tells an intended identical rescan (fresh typing) from a doubled Enter on one entry.
+  editSeq: number;
+}
 interface Entry {
   id: string;
   barcode: string;
@@ -135,7 +169,15 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [barcode, setBarcode] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  // عدد الإرسالات في الطابور (جارٍ + منتظر). Number of submits in the queue (running + waiting).
+  const [pendingCount, setPendingCount] = useState(0);
+  const busy = pendingCount > 0;
+  // طابور القراءات الدائم (انقطاع قصير): معلّقة/فاشلة محفوظة في المتصفح حتى تصل الخادم.
+  // The durable readings queue (brief drop): pending/failed readings kept in the browser until they reach the server.
+  const [queueOps, setQueueOps] = useState<CountQueue>(() => loadCountQueue(id));
+  const [queueSending, setQueueSending] = useState(false);
+  const queueOpsRef = useRef<CountQueue>(queueOps);
+  const flushingRef = useRef(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   // سجل الجلسة كاملاً (لا يُقصّ مثل قائمة آخر الإدخالات) لعدّادات الأداء. The full session log (not trimmed like the recent list) for the stats.
   const [log, setLog] = useState<SessionEntry[]>([]);
@@ -161,11 +203,12 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const [registered, setRegistered] = useState<string | null>(null);
   const barcodeRef = useRef<HTMLInputElement>(null);
   const qtyRef = useRef<HTMLInputElement>(null);
-  // وضع المحطة: سريع (كل مسح يُسجَّل فوراً بالكمية الحالية) أو بتأكيد الكمية (مسح ثم كمية ثم Enter).
-  // Station mode: quick (every scan saves at once with the current quantity) or confirm (scan, quantity, Enter).
-  const [mode, setMode] = useState<Mode>(() =>
-    readPref('inventory.count.mode', 'quick') === 'confirm' ? 'confirm' : 'quick',
-  );
+  // وضع المحطة: سريع (كل مسح بالكمية الحالية)، بتأكيد الكمية (مسح ثم كمية ثم Enter)، أو +1 (كل مسح بكمية 1 مقفلة).
+  // Station mode: quick (every scan with the current quantity), confirm (scan, quantity, Enter), or +1 (every scan with a locked quantity of 1).
+  const [mode, setMode] = useState<Mode>(() => {
+    const saved = readPref('inventory.count.mode', 'quick');
+    return saved === 'confirm' || saved === 'plusOne' ? saved : 'quick';
+  });
   const [sound, setSound] = useState<boolean>(() => readPref('inventory.count.sound', '1') !== '0');
   const [card, setCard] = useState<Lookup | null>(null);
   // الباركود الذي أُكّد بحثه في وضع التأكيد: لا حفظ قبل أن يراه المستخدم. The barcode whose card was shown in confirm mode: no save before the user sees it.
@@ -175,7 +218,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const audio = useRef<AudioContext | null>(null);
   // بحث يدوي عن صنف حين يتعذر قراءة الباركود. Manual item search for when the barcode cannot be read.
   const [cameraOpen, setCameraOpen] = useState(false);
-  // مسح متتابع بالكاميرا: للوضع السريع فقط لأن وضع التأكيد يحتاج إدخال الكمية. Continuous camera scanning: quick mode only, since confirm mode needs the quantity typed.
+  // مسح متتابع بالكاميرا: للسريع و+1 فقط لأن وضع التأكيد يحتاج إدخال الكمية. Continuous camera scanning: quick and +1 only, since confirm mode needs the quantity typed.
   const [continuousCam, setContinuousCam] = useState(
     () => readPref('inventory.count.camContinuous', 'off') === 'on',
   );
@@ -199,8 +242,49 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       ).data,
     retry: false,
   });
-  // معرّف الحدث المعلّق بعد فشل شبكة. The id of an event left pending by a network failure.
-  const pending = useRef<{ key: string; id: string } | null>(null);
+  // طابور الإرسال المتسلسل ومفاتيح الإرسالات الجارية/المنتظرة لكبح ازدواج Enter لنفس الإدخال فقط.
+  // The serial submit queue and the keys of running/waiting submits, to suppress only a doubled Enter on one entry.
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const inFlightRef = useRef(new Set<string>());
+  const pendingCountRef = useRef(0);
+  const editSeqRef = useRef(0);
+  // باركودات مجهولة سُجّلت في هذه الجلسة لتنبيه تكرارها. Unknown barcodes saved this session, to warn on a repeat.
+  const sessionUnknownRef = useRef(new Map<string, number>());
+  // آخر حالة للحقول/النوافذ: لقطة الطابور تقارن بها قبل المسح أو سرقة التركيز.
+  // Latest field/window state: a queued snapshot compares against it before clearing anything or taking focus.
+  const latestRef = useRef({
+    barcode: '',
+    quantity: '1',
+    armed: null as string | null,
+    damagePhoto: null as File | null,
+    editing: false,
+    searchOpen: false,
+    cameraOpen: false,
+    registering: false,
+  });
+  latestRef.current = {
+    barcode,
+    quantity,
+    armed,
+    damagePhoto,
+    editing: editing !== null,
+    searchOpen,
+    cameraOpen,
+    registering: registering !== null,
+  };
+  // التركيز يعود لحقل المسح بعد كل قراءة، دون سرقته أثناء تعديل صف أو بحث/نافذة مفتوحة.
+  // Focus returns to the scan field after every read, without stealing it during a row edit or an open search/window.
+  const focusBarcode = () => {
+    const ui = latestRef.current;
+    if (ui.editing || ui.searchOpen || ui.cameraOpen || ui.registering) return;
+    barcodeRef.current?.focus();
+  };
+  const focusQuantity = () => {
+    const ui = latestRef.current;
+    if (ui.editing || ui.searchOpen || ui.cameraOpen || ui.registering) return;
+    qtyRef.current?.focus();
+    qtyRef.current?.select();
+  };
 
   const task = useQuery({
     queryKey: ['task', id],
@@ -279,10 +363,16 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     }
   };
   const pickMode = (m: string) => {
-    const next: Mode = m === 'confirm' ? 'confirm' : 'quick';
+    const next: Mode = m === 'confirm' ? 'confirm' : m === 'plusOne' ? 'plusOne' : 'quick';
     setMode(next);
     setArmed(null);
     writePref('inventory.count.mode', next);
+    // التالف لا يجتمع مع +1: بدء +1 يطفئه ويرمي صورته. Damaged never combines with +1: starting +1 turns it off and drops its photo.
+    if (next === 'plusOne') {
+      setDamagedMode(false);
+      setDamagePhoto(null);
+    }
+    barcodeRef.current?.focus();
   };
   const toggleSound = (on: boolean) => {
     setSound(on);
@@ -305,23 +395,6 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       return null;
     }
   };
-  // اختيار صنف من البحث: تظهر بطاقته ثم تُؤكَّد الكمية قبل الحفظ في الوضعين.
-  // Picking an item from the search: its card shows, then the quantity is confirmed before saving, in both modes.
-  const pickHit = async (barcodeOfHit: string) => {
-    setSearchOpen(false);
-    setSearchText('');
-    setBarcode(barcodeOfHit);
-    setError(null);
-    const info = await lookup(barcodeOfHit);
-    if (info?.restricted || info?.outOfScope) {
-      setError(info.restricted ? 'scans.errRecount' : 'count.errOutOfScope');
-      beep('error');
-      return;
-    }
-    if (info?.found) setArmed(barcodeOfHit);
-    qtyRef.current?.focus();
-    qtyRef.current?.select();
-  };
   // رمز التقطته الكاميرا: يُملأ الحقل ثم يُرسَل النموذج كأن قارئاً خارجياً مسحه.
   // A code captured by the camera: fill the field, then submit as if an external scanner read it.
   useEffect(() => {
@@ -338,160 +411,438 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     if (running) barcodeRef.current?.focus();
   }, [running]);
 
-  const submit = async (ev: FormEvent) => {
-    ev.preventDefault();
-    if (busy) return;
-    const code = barcode.trim();
-    // الكمية رقم أو معادلة بسيطة (4*24+6*12)؛ غير الصالح يبقى نصاً فيرفضه المخطط. The quantity is a number or a simple expression (4*24+6*12); invalid text stays as is so the schema rejects it.
-    const qty = evaluateQuantity(quantity) ?? quantity.trim();
-    if (damagedMode && !damagePhoto) {
-      setError('count.errDamagePhoto');
+  // حفظ الطابور بعد كل تغيير: إعادة التحميل في أي لحظة تستأنف من هنا.
+  // Persist the queue after every change: a reload at any moment resumes from here.
+  const persistQueue = (next: CountQueue): boolean => {
+    queueOpsRef.current = next;
+    setQueueOps(next);
+    return saveCountQueue(id, next);
+  };
+
+  // نجاح إرسال قراءة من الطابور (فورياً أو بعد انقطاع): بطاقة النتيجة وسجل الجلسة كما في الإرسال المباشر.
+  // A queued reading reached the server (at once or after a drop): outcome card and session log as with a direct send.
+  const applyQueuedSuccess = (payload: CountQueuePayload, res: ScanResult) => {
+    const { meta } = payload;
+    const code = meta.barcode;
+    const qty = meta.quantity;
+    const unknownItem = res.unknownItem === true;
+    const name = !unknownItem && res.status !== 'duplicate' ? meta.name : null;
+    const unitLabel = meta.unitName
+      ? ` ${meta.unitName}`
+      : meta.baseUnit
+        ? ` ${meta.baseUnit}`
+        : '';
+    const prevUnknown = sessionUnknownRef.current.get(code) ?? 0;
+    const isRepeat =
+      res.status === 'created' &&
+      !meta.damaged &&
+      meta.mode !== 'plusOne' &&
+      (unknownItem ? prevUnknown > 0 : meta.name !== null && meta.mineEntries > 0);
+    const outcomeNext: Outcome =
+      res.status === 'duplicate'
+        ? { tone: 'warning', title: code, detail: t('count.resultDuplicate') }
+        : unknownItem
+          ? {
+              tone: isRepeat ? 'warning' : 'error',
+              title: t('count.resultUnknown'),
+              detail: isRepeat ? t('count.resultRepeatUnknown', { count: prevUnknown }) : code,
+            }
+          : isRepeat && meta.name && meta.baseUnit
+            ? {
+                tone: 'warning',
+                title: name ?? code,
+                detail: t('count.resultRepeat', {
+                  prev: formatQty(meta.mineBaseQuantity),
+                  added: `${formatQty(qty)}${unitLabel}`,
+                  total: formatQty(Number(meta.mineBaseQuantity) + toBase(qty, meta.unitFactor)),
+                  unit: meta.baseUnit,
+                }),
+              }
+            : {
+                tone: meta.damaged ? 'warning' : 'success',
+                title: name ?? code,
+                detail: t(meta.damaged ? 'count.resultDamaged' : 'count.resultSaved', {
+                  qty: `${formatQty(qty)}${unitLabel}`,
+                }),
+              };
+    setOutcome(outcomeNext);
+    beep(outcomeNext.tone);
+    if (res.status === 'created' && unknownItem && !meta.damaged)
+      sessionUnknownRef.current.set(code, prevUnknown + 1);
+    if (res.status !== 'duplicate' && meta.name && !meta.damaged) {
+      setCard((prev) =>
+        prev && prev.barcode === code && prev.found
+          ? {
+              ...prev,
+              mine: {
+                entries: prev.mine.entries + 1,
+                baseQuantity: String(
+                  Math.round(
+                    (Number(prev.mine.baseQuantity) + toBase(qty, meta.unitFactor)) * 1000,
+                  ) / 1000,
+                ),
+              },
+            }
+          : prev,
+      );
+    }
+    const entry: Entry = {
+      id: res.id,
+      barcode: code,
+      unitId: meta.unitId,
+      unitName: meta.unitName,
+      locationId: meta.locationId,
+      locationCode: meta.locationCode,
+      name,
+      quantity: qty,
+      status: res.status === 'duplicate' ? 'duplicate' : 'created',
+      unknownItem,
+      damaged: meta.damaged,
+    };
+    setEntries((prev) => [entry, ...prev].slice(0, KEEP));
+    if (res.status !== 'duplicate' && !meta.damaged)
+      setLog((prev) => [...prev, { id: res.id, key: meta.itemId ?? `bc:${code}` }]);
+  };
+
+  // تفريغ الطابور بالتسلسل: الأقدم أولاً، والشبكة المقطوعة توقف الباقي، والدائم يُركَن فاشلاً.
+  // Drain the queue serially: oldest first, a dead network stops the rest, permanent failures park as failed.
+  const flushQueue = async (): Promise<void> => {
+    if (flushingRef.current) return;
+    flushingRef.current = true;
+    setQueueSending(true);
+    try {
+      for (;;) {
+        const op = nextDue(queueOpsRef.current, Date.now());
+        if (!op) break;
+        const payload = payloadOf(op);
+        try {
+          const r = await api.post<ScanResult[]>(`/tasks/${id}/scans`, {
+            events: [payload.event],
+          });
+          const res = r.data[0];
+          if (!res || res.status === 'rejected') {
+            persistQueue(
+              markFailed(
+                queueOpsRef.current,
+                op.id,
+                { status: 422, message: res?.code ?? 'REJECTED' },
+                Date.now(),
+              ),
+            );
+            setOutcome({
+              tone: 'error',
+              title: payload.meta.barcode,
+              detail: t(REJECT_ERRORS[res?.code ?? ''] ?? 'count.queueFailedHint'),
+            });
+            beep('error');
+            continue;
+          }
+          persistQueue(markSent(queueOpsRef.current, op.id));
+          applyQueuedSuccess(payload, res);
+        } catch (e) {
+          const status = e instanceof ApiError ? e.status : 0;
+          const code = e instanceof ApiError ? e.code : 'NETWORK';
+          persistQueue(
+            markFailed(
+              queueOpsRef.current,
+              op.id,
+              { status: failureStatus(status), message: code },
+              Date.now(),
+            ),
+          );
+          // الشبكة مقطوعة: الباقي ينتظر عودتها. Offline: the rest waits for connectivity.
+          if (status === 0) break;
+        }
+      }
+    } finally {
+      flushingRef.current = false;
+      setQueueSending(false);
+    }
+  };
+  const flushRef = useRef(flushQueue);
+  flushRef.current = flushQueue;
+
+  // الاستئناف: عند فتح الشاشة، وعند عودة الاتصال، ودورياً لما حان موعد إعادة محاولته.
+  // Resume: on opening the screen, when connectivity returns, and periodically for due retries.
+  useEffect(() => {
+    void flushRef.current();
+    const onOnline = () => {
+      persistQueue(wakePending(queueOpsRef.current, Date.now()));
+      void flushRef.current();
+    };
+    window.addEventListener('online', onOnline);
+    const h = setInterval(() => void flushRef.current(), 3000);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      clearInterval(h);
+    };
+  }, [id]);
+
+  // تحذير قبل إغلاق التبويب وفي الطابور قراءات لم تصل بعد (وإن كانت محفوظة محلياً).
+  // Warn before closing the tab while readings are still undelivered (even though locally saved).
+  useEffect(() => {
+    if (queueOps.length === 0) return;
+    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [queueOps.length]);
+
+  // معالجة لقطة إرسال واحدة داخل الطابور: بحث، ثم حفظ أو وقوف عند البطاقة في وضع التأكيد.
+  // Processing one queued submit snapshot: lookup, then save, or stop at the card in confirm mode.
+  const processSubmit = async (snap: SubmitSnapshot): Promise<void> => {
+    const code = snap.code;
+    // الكمية رقم أو معادلة بسيطة (4*24+6*12)؛ غير الصالح يبقى نصاً فيرفضه المخطط. في +1 الكمية 1 مقفلة.
+    // The quantity is a number or a simple expression (4*24+6*12); invalid text stays as is so the schema rejects it. In +1 the quantity is a locked 1.
+    const qty =
+      snap.mode === 'plusOne'
+        ? '1'
+        : (evaluateQuantity(snap.quantityText) ?? snap.quantityText.trim());
+    // عند الفشل يعود الباركود للحقل إن كان فارغاً (لإعادة المحاولة) دون مسح ما كُتب أثناء الانتظار، ويعود التركيز لحقل المسح.
+    // On failure the barcode returns to the field if it is empty (for a retry) without wiping what was typed while waiting, and focus returns to the scan field.
+    const fail = (errorKey: string, focusQty = false) => {
+      if (latestRef.current.barcode === '' && code !== '') {
+        latestRef.current.barcode = code;
+        setBarcode(code);
+      }
+      setError(errorKey);
       beep('error');
+      if (focusQty) focusQuantity();
+      else focusBarcode();
+    };
+    setError(null);
+    if (snap.damagedMode && !snap.damagePhoto) {
+      fail('count.errDamagePhoto');
       return;
     }
     // الخطوة 1: بطاقة الصنف. في وضع التأكيد يقف عندها حتى يؤكّد المستخدم الكمية.
     // Step 1: the item card. In confirm mode it stops here until the user confirms the quantity.
-    let info: Lookup | null = card?.barcode === code ? card : null;
-    if (code && /^\S+$/u.test(code) && (mode === 'quick' || armed !== code)) {
+    let info: Lookup | null = snap.card?.barcode === code ? snap.card : null;
+    if (code && /^\S+$/u.test(code) && (snap.mode !== 'confirm' || snap.armed !== code)) {
       info = await lookup(code);
       if (info?.restricted || info?.outOfScope) {
-        setError(info.restricted ? 'scans.errRecount' : 'count.errOutOfScope');
-        beep('error');
+        fail(info.restricted ? 'scans.errRecount' : 'count.errOutOfScope');
         return;
       }
-      if (mode === 'confirm' && info) {
+      if (snap.mode === 'confirm' && info) {
         setArmed(code);
         setError(null);
-        qtyRef.current?.focus();
-        qtyRef.current?.select();
+        // الحقل أُفرغ عند الإدراج في الطابور؛ نعيد الباركود إن لم يُكتب غيره، ثم التركيز للكمية محددة.
+        // The field was cleared on enqueue; restore the barcode if nothing else was typed, then focus the selected quantity.
+        if (latestRef.current.barcode === '') {
+          latestRef.current.barcode = code;
+          setBarcode(code);
+          focusQuantity();
+        } else if (latestRef.current.barcode === code) {
+          focusQuantity();
+        }
         return;
       }
     }
-    // في السريع يفوز باركود التعبئة الممسوح؛ في التأكيد يبقى اختيار العدّاد الصريح بعد البطاقة.
-    // In quick mode the scanned pack barcode wins; in confirm mode the counter's explicit choice after the card stands.
+    // التأكيد بلا بطاقة (انقطاع أثناء البحث) لا يُحفظ أعمى: يعود الباركود حتى يرى العدّاد الصنف.
+    // Confirm mode with no card (a drop during lookup) never saves blind: the barcode returns until the counter sees the item.
+    if (snap.mode === 'confirm' && snap.armed !== code && code && /^\S+$/u.test(code) && !info) {
+      fail('count.errConfirmOffline');
+      return;
+    }
+    const snapUnit = snap.card?.item?.units.find((u) => u.id === snap.unitId) ?? null;
+    // في السريع/+1 يفوز باركود التعبئة الممسوح؛ في التأكيد يبقى اختيار العدّاد الصريح بعد البطاقة.
+    // In quick/+1 the scanned pack barcode wins; in confirm mode the counter's explicit choice after the card stands.
     const unitFor =
-      mode === 'quick'
-        ? (info?.matchedUnit ?? (card?.barcode === code ? chosenUnit : null))
-        : card?.barcode === code
-          ? chosenUnit
+      snap.mode !== 'confirm'
+        ? (info?.matchedUnit ?? (snap.card?.barcode === code ? snapUnit : null))
+        : snap.card?.barcode === code
+          ? snapUnit
           : (info?.matchedUnit ?? null);
-    const key = `${damagedMode ? 'D' : 'C'}|${code}|${qty}|${locationId ?? ''}|${unitFor?.id ?? ''}`;
-    const eventId = pending.current?.key === key ? pending.current.id : crypto.randomUUID();
     const base = {
-      id: eventId,
+      id: crypto.randomUUID(),
       barcode: code,
       quantity: qty,
       scannedAt: new Date().toISOString(),
-      ...(locationId ? { locationId } : {}),
+      ...(snap.locationId ? { locationId: snap.locationId } : {}),
       ...(unitFor ? { unitId: unitFor.id } : {}),
     };
-    // التالف: تُرفع الصورة أولاً (مرة واحدة حتى لو أُعيدت المحاولة) ثم يُبنى الحدث بمعرّفها.
-    // Damaged: the photo is uploaded first (once even across retries), then the event is built with its id.
+    // التالف: تُرفع الصورة أولاً ثم يُبنى الحدث بمعرّفها؛ الصورة غير المرفوعة لا تُحفظ في الطابور
+    // (ملف لا يعيش في localStorage) فيعود الباركود للحقل عند فشل الرفع.
+    // Damaged: the photo uploads first, then the event carries its id; an unuploaded photo cannot
+    // live in the queue (a File does not survive localStorage), so an upload failure restores the barcode.
     let photoFileId: string | undefined;
-    if (damagedMode && damagePhoto) {
-      if (damagePhoto.size > FILE_MAX_BYTES) {
-        setError('count.errDamagePhotoSize');
-        beep('error');
+    if (snap.damagedMode && snap.damagePhoto) {
+      if (snap.damagePhoto.size > FILE_MAX_BYTES) {
+        fail('count.errDamagePhotoSize');
         return;
       }
-      photoFileId = uploadedPhotos.current.get(damagePhoto);
+      photoFileId = uploadedPhotos.current.get(snap.damagePhoto);
+      if (!photoFileId) {
+        try {
+          const up = await api.upload<{ id: string }>(
+            '/files?purpose=damage_photo',
+            snap.damagePhoto,
+          );
+          photoFileId = up.data.id;
+          uploadedPhotos.current.set(snap.damagePhoto, photoFileId);
+        } catch (e) {
+          fail(
+            e instanceof ApiError
+              ? errorKey(e, {
+                  TASK_NOT_RUNNING: 'scans.errNotRunning',
+                  NOT_FOUND: 'scans.errNotAssigned',
+                })
+              : 'count.errGeneric',
+          );
+          return;
+        }
+      }
     }
-    const draft = damagedMode
-      ? scanEventSchema.safeParse({
-          ...base,
-          kind: 'damaged',
-          photoFileId: photoFileId ?? crypto.randomUUID(),
-        })
+    const draft = snap.damagedMode
+      ? scanEventSchema.safeParse({ ...base, kind: 'damaged', photoFileId })
       : scanEventSchema.safeParse({ ...base, kind: 'count' });
     if (!draft.success) {
-      setError(code && /^\S+$/u.test(code) ? 'count.errQuantity' : 'count.errBarcode');
-      beep('error');
+      const badBarcode = !(code && /^\S+$/u.test(code));
+      fail(badBarcode ? 'count.errBarcode' : 'count.errQuantity', !badBarcode);
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
-      let event = draft.data;
-      if (damagedMode && damagePhoto && event.kind === 'damaged' && !photoFileId) {
-        const up = await api.upload<{ id: string }>('/files?purpose=damage_photo', damagePhoto);
-        uploadedPhotos.current.set(damagePhoto, up.data.id);
-        event = { ...event, photoFileId: up.data.id };
-      }
-      const r = await api.post<ScanResult[]>(`/tasks/${id}/scans`, { events: [event] });
-      pending.current = null;
-      const res = r.data[0];
-      if (!res || res.status === 'rejected') {
-        setError(REJECT_ERRORS[res?.code ?? ''] ?? 'count.errGeneric');
-        beep('error');
-        return;
-      }
-      const unknownItem = res.unknownItem === true;
-      // الاسم من بطاقة البحث؛ فشل البحث لا يمسّ العدّ المسجَّل. The name comes from the lookup card; a failed lookup never touches the saved count.
-      const name = !unknownItem && res.status !== 'duplicate' ? (info?.item?.name ?? null) : null;
-      const unitLabel = unitFor ? ` ${unitFor.name}` : info?.item ? ` ${info.item.baseUnit}` : '';
-      const outcomeNext: Outcome =
-        res.status === 'duplicate'
-          ? { tone: 'warning', title: code, detail: t('count.resultDuplicate') }
-          : unknownItem
-            ? { tone: 'error', title: t('count.resultUnknown'), detail: code }
-            : {
-                tone: damagedMode ? 'warning' : 'success',
-                title: name ?? code,
-                detail: t(damagedMode ? 'count.resultDamaged' : 'count.resultSaved', {
-                  qty: `${formatQty(qty)}${unitLabel}`,
-                }),
-              };
-      setOutcome(outcomeNext);
-      beep(outcomeNext.tone);
-      // ما عدّه المستخدم من الصنف بعد هذا الإدخال. What the user has counted of the item including this entry.
-      if (res.status !== 'duplicate' && info?.found && !damagedMode)
-        setCard({
-          ...info,
-          mine: {
-            entries: info.mine.entries + 1,
-            baseQuantity: String(
-              Math.round(
-                (Number(info.mine.baseQuantity) + toBase(qty, unitFor?.factor ?? null)) * 1000,
-              ) / 1000,
-            ),
-          },
-        });
-      setArmed(null);
-      const entry: Entry = {
-        id: res.id,
+    // كتابة قبل الإرسال: القراءة تدخل الطابور الدائم أولاً ثم يُفرَّغ فوراً إن أمكن،
+    // فلا انقطاع ولا إعادة تحميل يفقدها، والمسح التالي يستمر أثناء الانتظار.
+    // Write-ahead: the reading enters the durable queue first, then drains at once if possible,
+    // so neither a drop nor a reload loses it, and scanning continues while it waits.
+    const payload: CountQueuePayload = {
+      event: draft.data,
+      meta: {
         barcode: code,
+        quantity: qty,
         unitId: unitFor?.id ?? null,
         unitName: unitFor?.name ?? null,
+        unitFactor: unitFor?.factor ?? null,
+        locationId: snap.locationId,
+        locationCode: snap.locationCode,
+        damaged: snap.damagedMode,
+        name: info?.found ? (info.item?.name ?? null) : null,
+        itemId: info?.found ? (info.item?.id ?? null) : null,
+        baseUnit: info?.item?.baseUnit ?? null,
+        mineEntries: info?.mine.entries ?? 0,
+        mineBaseQuantity: info?.mine.baseQuantity ?? '0',
+        mode: snap.mode,
+      },
+    };
+    const durable = persistQueue(enqueueCount(queueOpsRef.current, payload, Date.now()));
+    if (latestRef.current.armed === code) setArmed(null);
+    if (snap.damagePhoto && latestRef.current.damagePhoto === snap.damagePhoto)
+      setDamagePhoto(null);
+    await flushQueue();
+    const op = queueOpsRef.current.find((q) => q.id === payload.event.id);
+    if (!op) {
+      // وصلت: بطاقة النتيجة عُرضت في التفريغ، والكمية تعود 1 إن لم تتغير أثناء الانتظار.
+      // Delivered: the outcome card was shown by the drain, and the quantity resets if unchanged while waiting.
+      if (latestRef.current.quantity === snap.quantityText) {
+        latestRef.current.quantity = '1';
+        setQuantity('1');
+      }
+      focusBarcode();
+      return;
+    }
+    if (op.status === 'failed') {
+      // رفض دائم: يظهر في لوحة الفاشلة للتصرف، ولا يدور في إعادة محاولة.
+      // A permanent refusal: shown in the failed panel for action, never retried in a loop.
+      setError(REJECT_ERRORS[op.lastError ?? ''] ?? 'count.queueFailedHint');
+      focusBarcode();
+      return;
+    }
+    setOutcome({
+      tone: 'warning',
+      title: code,
+      detail: t(durable ? 'count.resultQueued' : 'count.resultQueuedMemory'),
+    });
+    beep('warning');
+    focusBarcode();
+  };
+
+  // إدراج لقطة في الطابور المتسلسل. الحقل يُفرغ فوراً لتستقبل المسحة التالية أثناء الانتظار؛
+  // Enter فارغ أثناء الانشغال (ازدواج Enter بعد الإفراغ) يُتجاهل، وازدواج Enter لنفس الإدخال يُكبح بمفتاح اللقطة،
+  // أما مسحة متماثلة مقصودة فكتابتها جديدة (editSeq مختلف) فتمرّ دائماً.
+  // Enqueue a snapshot in the serial queue. The field clears at once so the next scan can land while waiting;
+  // an empty Enter while busy (a doubled Enter after the clear) is ignored, and a doubled Enter on one entry is
+  // suppressed by the snapshot key, while an intended identical rescan is fresh typing (a new editSeq) and always passes.
+  const enqueue = (snap: SubmitSnapshot): boolean => {
+    if (snap.code === '' && pendingCountRef.current > 0) return false;
+    const phase = snap.mode === 'confirm' && snap.armed !== snap.code ? 'lookup' : 'save';
+    const dedupeKey = `${phase}|${snap.editSeq}|${snap.code}|${snap.quantityText}|${snap.mode}|${snap.damagedMode ? 'D' : 'C'}`;
+    if (inFlightRef.current.has(dedupeKey)) return false;
+    inFlightRef.current.add(dedupeKey);
+    if (latestRef.current.barcode !== '') {
+      latestRef.current.barcode = '';
+      setBarcode('');
+    }
+    pendingCountRef.current += 1;
+    setPendingCount(pendingCountRef.current);
+    queueRef.current = queueRef.current.then(async () => {
+      try {
+        await processSubmit(snap);
+      } catch {
+        // processSubmit يعالج أخطاءه؛ هذا حارس أخير كي لا يتوقف الطابور. processSubmit handles its errors; this is a last guard so the queue never stalls.
+        setError('count.errGeneric');
+        beep('error');
+        focusBarcode();
+      } finally {
+        inFlightRef.current.delete(dedupeKey);
+        pendingCountRef.current -= 1;
+        setPendingCount(pendingCountRef.current);
+      }
+    });
+    return true;
+  };
+
+  const submit = (ev: FormEvent) => {
+    ev.preventDefault();
+    enqueue({
+      code: barcode.trim(),
+      quantityText: mode === 'plusOne' ? '1' : quantity,
+      mode,
+      damagedMode: mode === 'plusOne' ? false : damagedMode,
+      damagePhoto: mode === 'plusOne' ? null : damagePhoto,
+      locationId,
+      locationCode: locationCodeOf(locationId),
+      card,
+      unitId,
+      armed,
+      editSeq: editSeqRef.current,
+    });
+  };
+
+  // اختيار صنف من البحث اليدوي: في +1 يُضاف 1 فوراً كالمسح؛ في غيره تظهر بطاقته ثم تُؤكَّد الكمية قبل الحفظ.
+  // Picking an item from manual search: in +1 it adds 1 at once like a scan; otherwise its card shows, then the quantity is confirmed before saving.
+  const pickHit = async (barcodeOfHit: string) => {
+    setSearchOpen(false);
+    setSearchText('');
+    editSeqRef.current += 1;
+    latestRef.current.barcode = barcodeOfHit;
+    setBarcode(barcodeOfHit);
+    setError(null);
+    if (mode === 'plusOne') {
+      enqueue({
+        code: barcodeOfHit,
+        quantityText: '1',
+        mode,
+        damagedMode: false,
+        damagePhoto: null,
         locationId,
         locationCode: locationCodeOf(locationId),
-        name,
-        quantity: qty,
-        status: res.status === 'duplicate' ? 'duplicate' : 'created',
-        unknownItem,
-        damaged: damagedMode,
-      };
-      setEntries((prev) => [entry, ...prev].slice(0, KEEP));
-      if (res.status !== 'duplicate' && !damagedMode)
-        setLog((prev) => [...prev, { id: res.id, key: info?.item?.id ?? `bc:${code}` }]);
-      setBarcode('');
-      setQuantity('1');
-      setDamagePhoto(null);
-    } catch (e) {
-      // الشبكة: نُبقي المعرّف ليُعاد الإرسال بأمان. Network: keep the id so a resend is safe.
-      if (e instanceof ApiError && e.code === 'NETWORK') pending.current = { key, id: eventId };
-      setError(
-        e instanceof ApiError
-          ? errorKey(e, {
-              TASK_NOT_RUNNING: 'scans.errNotRunning',
-              NOT_FOUND: 'scans.errNotAssigned',
-            })
-          : 'count.errGeneric',
-      );
-      beep('error');
-    } finally {
-      setBusy(false);
+        card,
+        unitId,
+        armed: null,
+        editSeq: editSeqRef.current,
+      });
       barcodeRef.current?.focus();
+      return;
     }
+    const info = await lookup(barcodeOfHit);
+    if (info?.restricted || info?.outOfScope) {
+      setError(info.restricted ? 'scans.errRecount' : 'count.errOutOfScope');
+      beep('error');
+      focusBarcode();
+      return;
+    }
+    if (info?.found) setArmed(barcodeOfHit);
+    focusQuantity();
   };
 
   // تعديل الكمية: السجل للإضافة فقط، فنُبطل الإدخال القديم ونضيف عدّاً جديداً بالكمية الصحيحة في دفعة واحدة.
@@ -571,6 +922,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       }
       setEntries((prev) => prev.filter((e) => e.id !== entry.id));
       setLog((prev) => prev.filter((e) => e.id !== entry.id));
+      if (entry.unknownItem && !entry.damaged) {
+        const left = (sessionUnknownRef.current.get(entry.barcode) ?? 1) - 1;
+        if (left > 0) sessionUnknownRef.current.set(entry.barcode, left);
+        else sessionUnknownRef.current.delete(entry.barcode);
+      }
       setOutcome({
         tone: 'warning',
         title: entry.name ?? entry.barcode,
@@ -591,7 +947,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   const keys = useRef<(ev: KeyboardEvent) => void>(() => undefined);
   keys.current = (ev) => {
     if (!running) return;
+    // لا اختصارات ولا سرقة تركيز أثناء بحث/نافذة مفتوحة. No shortcuts or focus stealing while a search/window is open.
+    if (searchOpen || cameraOpen || registering) return;
     if (ev.key === 'Escape') {
+      latestRef.current.barcode = '';
+      latestRef.current.quantity = '1';
       setBarcode('');
       setQuantity('1');
       setCard(null);
@@ -600,8 +960,9 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       barcodeRef.current?.focus();
     } else if (ev.key === 'F2') {
       ev.preventDefault();
-      qtyRef.current?.focus();
-      qtyRef.current?.select();
+      // الكمية مقفلة في +1 فلا معنى للقفز إليها. The quantity is locked in +1, so there is nothing to jump to.
+      if (mode === 'plusOne') barcodeRef.current?.focus();
+      else focusQuantity();
     } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
       const el = ev.target as HTMLElement | null;
       const typing = el instanceof HTMLInputElement && el.value !== '' && el !== barcodeRef.current;
@@ -665,6 +1026,76 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         </Group>
       </Paper>
       {!running && <Alert color="orange">{t('count.notRunning')}</Alert>}
+      {queueOps.length > 0 && (
+        <Paper
+          withBorder
+          p="md"
+          radius="md"
+          aria-label={t('count.queueTitle')}
+          style={{
+            borderColor:
+              queueStats(queueOps).failed > 0
+                ? 'var(--mantine-color-red-filled)'
+                : 'var(--mantine-color-orange-filled)',
+          }}
+        >
+          <Stack gap="xs">
+            <Group justify="space-between" wrap="wrap">
+              <Text fw={700}>
+                {t('count.queueStatus', {
+                  pending: queueStats(queueOps).pending,
+                  failed: queueStats(queueOps).failed,
+                })}
+                {queueSending ? ` · ${t('count.queueSending')}` : ''}
+              </Text>
+              <Group gap="xs">
+                <Button
+                  size="xs"
+                  variant="light"
+                  loading={queueSending}
+                  onClick={() => {
+                    persistQueue(wakePending(queueOpsRef.current, Date.now()));
+                    void flushQueue();
+                  }}
+                >
+                  {t('count.queueSendNow')}
+                </Button>
+                {queueStats(queueOps).failed > 0 && (
+                  <Button
+                    size="xs"
+                    variant="light"
+                    color="red"
+                    onClick={() => {
+                      persistQueue(retryFailed(queueOpsRef.current, Date.now()));
+                      void flushQueue();
+                    }}
+                  >
+                    {t('count.queueRetryFailed')}
+                  </Button>
+                )}
+              </Group>
+            </Group>
+            <Text size="sm">{t('count.queueHint')}</Text>
+            {queueOps
+              .filter((q) => q.status === 'failed')
+              .map((q) => (
+                <Group key={q.id} justify="space-between" wrap="nowrap">
+                  <Text size="sm" dir="auto">
+                    {`${payloadOf(q).meta.barcode} × ${formatQty(payloadOf(q).meta.quantity)} · ${q.lastError ?? ''}`}
+                  </Text>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    color="red"
+                    onClick={() => persistQueue(discardFailed(queueOpsRef.current, q.id))}
+                  >
+                    {t('count.queueDiscard')}
+                  </Button>
+                </Group>
+              ))}
+          </Stack>
+        </Paper>
+      )}
       <Paper withBorder p="md" radius="md" shadow="xs">
         <Stack>
           <Group justify="space-between" align="flex-end">
@@ -676,6 +1107,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
               data={[
                 { value: 'quick', label: t('count.modeQuick') },
                 { value: 'confirm', label: t('count.modeConfirm') },
+                { value: 'plusOne', label: t('count.modePlusOne') },
               ]}
             />
             <Switch
@@ -685,7 +1117,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
             />
           </Group>
           <Text size="sm" c="dimmed">
-            {mode === 'quick' ? t('count.modeQuickHint') : t('count.modeConfirmHint')}
+            {mode === 'quick'
+              ? t('count.modeQuickHint')
+              : mode === 'confirm'
+                ? t('count.modeConfirmHint')
+                : t('count.modePlusOneHint')}
           </Text>
           {locationOptions.length > 0 && (
             <Select
@@ -701,20 +1137,25 @@ export const TaskCountPage = ({ id }: { id: string }) => {
               maw={420}
             />
           )}
-          <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
+          <form ref={formRef} onSubmit={submit} noValidate>
             <Group align="flex-end">
               <TextInput
                 ref={barcodeRef}
                 label={t('count.barcode')}
                 description={t('count.barcodeHint')}
                 value={barcode}
-                onChange={(e) => setBarcode(e.currentTarget.value)}
+                onChange={(e) => {
+                  editSeqRef.current += 1;
+                  latestRef.current.barcode = e.currentTarget.value;
+                  setBarcode(e.currentTarget.value);
+                }}
                 disabled={!running}
                 autoComplete="off"
                 dir="ltr"
                 style={{ flex: 1, minWidth: 220 }}
               />
-              <Button type="submit" loading={busy} disabled={!running}>
+              {/* لا loading هنا: تعطيل زر الإرسال يمنع إرسال Enter الضمني أثناء انتظار الطابور. No loading here: a disabled submit button blocks implicit Enter submission while the queue waits. */}
+              <Button type="submit" aria-busy={busy} disabled={!running}>
                 {t('count.add')}
               </Button>
               <Button variant="default" disabled={!running} onClick={() => setCameraOpen(true)}>
@@ -737,7 +1178,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                   variant="default"
                   size="lg"
                   aria-label={t('count.minus')}
-                  disabled={!running}
+                  disabled={!running || mode === 'plusOne'}
                   onClick={() => setQuantity((q) => stepQty(q, -1))}
                 >
                   −
@@ -745,16 +1186,21 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                 <TextInput
                   ref={qtyRef}
                   label={t('count.quantity')}
-                  value={quantity}
-                  onChange={(e) => setQuantity(e.currentTarget.value)}
+                  value={mode === 'plusOne' ? '1' : quantity}
+                  onChange={(e) => {
+                    latestRef.current.quantity = e.currentTarget.value;
+                    setQuantity(e.currentTarget.value);
+                  }}
                   description={
-                    isQuantityExpression(quantity)
-                      ? evaluateQuantity(quantity) !== null
-                        ? t('count.exprResult', { value: formatQty(evaluateQuantity(quantity)!) })
-                        : t('count.exprInvalid')
-                      : undefined
+                    mode === 'plusOne'
+                      ? t('count.plusOneQtyHint')
+                      : isQuantityExpression(quantity)
+                        ? evaluateQuantity(quantity) !== null
+                          ? t('count.exprResult', { value: formatQty(evaluateQuantity(quantity)!) })
+                          : t('count.exprInvalid')
+                        : undefined
                   }
-                  disabled={!running}
+                  disabled={!running || mode === 'plusOne'}
                   inputMode="text"
                   w={150}
                   dir="ltr"
@@ -763,7 +1209,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                   variant="default"
                   size="lg"
                   aria-label={t('count.plus')}
-                  disabled={!running}
+                  disabled={!running || mode === 'plusOne'}
                   onClick={() => setQuantity((q) => stepQty(q, 1))}
                 >
                   +
@@ -790,16 +1236,22 @@ export const TaskCountPage = ({ id }: { id: string }) => {
             <Stack gap="xs" mt="sm">
               <Switch
                 label={t('count.damaged')}
-                description={canUpload ? t('count.damagedHint') : t('count.damagedNoUpload')}
-                checked={damagedMode}
-                disabled={!running || !canUpload}
+                description={
+                  mode === 'plusOne'
+                    ? t('count.damagedPlusOneHint')
+                    : canUpload
+                      ? t('count.damagedHint')
+                      : t('count.damagedNoUpload')
+                }
+                checked={damagedMode && mode !== 'plusOne'}
+                disabled={!running || !canUpload || mode === 'plusOne'}
                 color="orange"
                 onChange={(e) => {
                   setDamagedMode(e.currentTarget.checked);
                   setDamagePhoto(null);
                 }}
               />
-              {damagedMode && (
+              {damagedMode && mode !== 'plusOne' && (
                 <>
                   <Alert color="orange" role="status">
                     {t('count.damagedActive')}
@@ -849,28 +1301,47 @@ export const TaskCountPage = ({ id }: { id: string }) => {
                   })}
                 </Badge>
               )}
+              {/* في التأكيد يظهر تنبيه التكرار قبل الحفظ؛ لا يمنع الإضافة. In confirm mode the repeat warning shows before saving; it never blocks the addition. */}
+              {mode === 'confirm' && card.mine.entries > 0 && (
+                <Text size="sm" c="orange" fw={600}>
+                  {t('count.cardRepeat', {
+                    qty: formatQty(card.mine.baseQuantity),
+                    unit: card.item.baseUnit,
+                    entries: card.mine.entries,
+                  })}
+                </Text>
+              )}
               {chosenUnit && (
                 <Text size="sm">
                   {t('count.unitEquivalent', {
-                    qty: formatQty(quantity || '0'),
+                    qty: formatQty(mode === 'plusOne' ? '1' : quantity || '0'),
                     unit: chosenUnit.name,
-                    base: formatQty(toBase(quantity, chosenUnit.factor)),
+                    base: formatQty(toBase(mode === 'plusOne' ? '1' : quantity, chosenUnit.factor)),
                     baseUnit: card.item.baseUnit,
                   })}
                 </Text>
               )}
             </Stack>
           ) : (
-            <Group justify="space-between" wrap="nowrap">
-              <Text c="red" fw={600}>
-                {t('count.cardUnknown', { barcode: card.barcode })}
-              </Text>
-              {canRegister && (
-                <Button size="xs" variant="light" onClick={() => setRegistering(card.barcode)}>
-                  {t('pending.register')}
-                </Button>
+            <Stack gap={2}>
+              <Group justify="space-between" wrap="nowrap">
+                <Text c="red" fw={600}>
+                  {t('count.cardUnknown', { barcode: card.barcode })}
+                </Text>
+                {canRegister && (
+                  <Button size="xs" variant="light" onClick={() => setRegistering(card.barcode)}>
+                    {t('pending.register')}
+                  </Button>
+                )}
+              </Group>
+              {mode === 'confirm' && (sessionUnknownRef.current.get(card.barcode) ?? 0) > 0 && (
+                <Text size="sm" c="orange" fw={600}>
+                  {t('count.resultRepeatUnknown', {
+                    count: sessionUnknownRef.current.get(card.barcode),
+                  })}
+                </Text>
               )}
-            </Group>
+            </Stack>
           )}
         </Paper>
       )}
@@ -893,13 +1364,17 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       )}
       <Modal
         opened={cameraOpen}
-        onClose={() => setCameraOpen(false)}
+        returnFocus={false}
+        onClose={() => {
+          setCameraOpen(false);
+          barcodeRef.current?.focus();
+        }}
         title={t('count.camera.open')}
         size="lg"
       >
         {cameraOpen && (
           <Stack>
-            {mode === 'quick' && (
+            {mode !== 'confirm' && (
               <Switch
                 label={t('count.camera.continuous')}
                 description={t('count.camera.continuousHint')}
@@ -914,19 +1389,21 @@ export const TaskCountPage = ({ id }: { id: string }) => {
               />
             )}
             <CameraScanner
-              continuous={mode === 'quick' && continuousCam}
+              continuous={mode !== 'confirm' && continuousCam}
               onDetect={(code) => {
-                if (!(mode === 'quick' && continuousCam)) setCameraOpen(false);
+                if (!(mode !== 'confirm' && continuousCam)) setCameraOpen(false);
+                editSeqRef.current += 1;
+                latestRef.current.barcode = code;
                 setBarcode(code);
                 setScanned(code);
               }}
             />
-            {mode === 'quick' && continuousCam && (
+            {mode !== 'confirm' && continuousCam && (
               <Text role="status" fw={600} dir="auto">
                 {outcome ? `${outcome.title} · ${outcome.detail}` : t('count.camera.aim')}
               </Text>
             )}
-            {mode === 'quick' && continuousCam && (
+            {mode !== 'confirm' && continuousCam && (
               <Text size="sm" c="dimmed">
                 {t('count.sessionEntries', { count: stats.entries })}
               </Text>
@@ -936,7 +1413,11 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       </Modal>
       <Modal
         opened={searchOpen}
-        onClose={() => setSearchOpen(false)}
+        returnFocus={false}
+        onClose={() => {
+          setSearchOpen(false);
+          barcodeRef.current?.focus();
+        }}
         title={t('count.manualSearch')}
         size="lg"
       >

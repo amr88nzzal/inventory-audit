@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fail, fakeServer, ok, renderApp, user } from '../../test/helpers';
 import type { Handler } from '../../test/helpers';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
 
 const TASK = {
   id: 't1',
@@ -172,7 +175,7 @@ describe('count from the browser', () => {
     expect(await screen.findByText('مسجّل سابقاً')).toBeInTheDocument();
   });
 
-  it('a rejected event shows its reason and keeps the barcode for correction', async () => {
+  it('a rejected event shows its reason and parks in the failed queue panel', async () => {
     session(SCAN, TASK, {
       'POST /tasks/t1/scans': () =>
         ok([{ id: 'r', status: 'rejected', code: 'RECOUNT_RESTRICTED' }]),
@@ -181,11 +184,12 @@ describe('count from the browser', () => {
     const u = userEvent.setup();
     const field = await screen.findByLabelText('الباركود');
     await u.type(field, '777{Enter}');
-    expect(await screen.findByRole('alert')).toHaveTextContent('إعادة عدّ لمراجع آخر');
-    expect(field).toHaveValue('777');
+    expect((await screen.findAllByText(/إعادة عدّ لمراجع آخر/)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/فاشلة: 1/)).toBeInTheDocument();
+    expect(field).toHaveValue('');
   });
 
-  it('a network failure keeps the event id so the retry cannot double-count', async () => {
+  it('a network failure queues the reading durably and resends it once with the same id', async () => {
     let n = 0;
     const server = session(SCAN, TASK, {
       'POST /tasks/t1/scans': () => {
@@ -197,12 +201,83 @@ describe('count from the browser', () => {
     const u = userEvent.setup();
     const field = await screen.findByLabelText('الباركود');
     await u.type(field, '555{Enter}');
-    await screen.findByRole('alert');
-    expect(field).toHaveValue('555');
-    await u.click(screen.getByRole('button', { name: 'إضافة' }));
+    // محفوظة محلياً والحقل فارغ للمسح التالي. Saved locally, field clear for the next scan.
+    expect(await screen.findByText(/حُفظت محلياً بانتظار الإرسال/)).toBeInTheDocument();
+    expect(field).toHaveValue('');
+    expect(field).toHaveFocus();
+    expect(localStorage.getItem('inventory.count.queue.v1.t1')).toContain('555');
+    await u.click(screen.getByRole('button', { name: 'إرسال الآن' }));
     await waitFor(() => expect(post(server)).toHaveLength(2));
     const ids = post(server).map((c) => (c.body as { events: { id: string }[] }).events[0]!.id);
     expect(ids[0]).toBe(ids[1]);
+    await waitFor(() => expect(localStorage.getItem('inventory.count.queue.v1.t1')).toBeNull());
+  });
+
+  it('a queued reading survives a reload and is sent on return', async () => {
+    const eventId = '33333333-3333-4333-8333-333333333333';
+    localStorage.setItem(
+      'inventory.count.queue.v1.t1',
+      JSON.stringify([
+        {
+          id: eventId,
+          kind: 'count',
+          createdAt: 1000,
+          attempts: 1,
+          nextAttemptAt: 0,
+          status: 'pending',
+          payload: {
+            event: {
+              id: eventId,
+              kind: 'count',
+              barcode: '777',
+              quantity: '3',
+              scannedAt: '2026-12-19T10:00:00.000Z',
+            },
+            meta: {
+              barcode: '777',
+              quantity: '3',
+              unitId: null,
+              unitName: null,
+              unitFactor: null,
+              locationId: null,
+              locationCode: null,
+              damaged: false,
+              name: null,
+              itemId: null,
+              baseUnit: null,
+              mineEntries: 0,
+              mineBaseQuantity: '0',
+              mode: 'quick',
+            },
+          },
+        },
+      ]),
+    );
+    const server = session(SCAN, TASK, {
+      'POST /tasks/t1/scans': () => ok([created(eventId)]),
+    });
+    await renderApp('/tasks/t1/count');
+    await waitFor(() => expect(post(server)).toHaveLength(1));
+    const ev = (post(server)[0]!.body as { events: Record<string, unknown>[] }).events[0]!;
+    expect(ev).toMatchObject({ id: eventId, barcode: '777', quantity: '3' });
+    await waitFor(() => expect(localStorage.getItem('inventory.count.queue.v1.t1')).toBeNull());
+  });
+
+  it('a permanent refusal parks as failed, is not retried, and can be discarded', async () => {
+    const server = session(SCAN, TASK, {
+      'POST /tasks/t1/scans': () =>
+        ok([{ id: 'x', status: 'rejected', code: 'ITEM_OUT_OF_SCOPE' }]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '888{Enter}');
+    expect(await screen.findByText(/فاشلة: 1/)).toBeInTheDocument();
+    expect(screen.getByText(/ITEM_OUT_OF_SCOPE/)).toBeInTheDocument();
+    // لا إعادة تلقائية. No automatic retry.
+    await new Promise((r) => setTimeout(r, 3500));
+    expect(post(server)).toHaveLength(1);
+    await u.click(screen.getByRole('button', { name: 'تجاهل' }));
+    await waitFor(() => expect(localStorage.getItem('inventory.count.queue.v1.t1')).toBeNull());
   });
 
   it('a changed entry after a failure gets a fresh event id', async () => {
@@ -217,8 +292,7 @@ describe('count from the browser', () => {
     const u = userEvent.setup();
     const field = await screen.findByLabelText('الباركود');
     await u.type(field, '555{Enter}');
-    await screen.findByRole('alert');
-    await u.clear(field);
+    expect(await screen.findByText(/حُفظت محلياً بانتظار الإرسال/)).toBeInTheDocument();
     await u.type(field, '556{Enter}');
     await waitFor(() => expect(post(server)).toHaveLength(2));
     const ids = post(server).map((c) => (c.body as { events: { id: string }[] }).events[0]!.id);

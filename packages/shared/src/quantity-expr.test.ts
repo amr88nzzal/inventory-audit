@@ -71,6 +71,54 @@ describe('evaluateQuantity', () => {
     expect(evaluateQuantity('1+'.repeat(60) + '1')).toBeNull();
     expect(evaluateQuantity('99999999999999*10')).toBeNull();
   });
+  it('AC-05: 6*24 and ٦*٢٤ give 144; 6* and abc are rejected', () => {
+    expect(evaluateQuantity('6*24')).toBe('144');
+    expect(evaluateQuantity('٦*٢٤')).toBe('144');
+    expect(evaluateQuantity('6*')).toBeNull();
+    expect(evaluateQuantity('abc')).toBeNull();
+  });
+  it('accepts Persian digits and mixed digit systems', () => {
+    expect(evaluateQuantity('۶*۲۴')).toBe('144');
+    expect(evaluateQuantity('٦*24')).toBe('144');
+    expect(evaluateQuantity('6*٢۴')).toBe('144');
+    expect(evaluateQuantity('۱۲٫۵*۲')).toBe('25');
+  });
+  it('accepts ✕, ✖, ＊ for multiply and ／ for divide', () => {
+    expect(evaluateQuantity('6✕24')).toBe('144');
+    expect(evaluateQuantity('6✖24')).toBe('144');
+    expect(evaluateQuantity('6＊24')).toBe('144');
+    expect(evaluateQuantity('48／2')).toBe('24');
+  });
+  it('accepts a factor starting with a decimal point, but not a trailing one', () => {
+    expect(evaluateQuantity('.5*2')).toBe('1');
+    expect(evaluateQuantity('٫٥*٢')).toBe('1');
+    expect(evaluateQuantity('.5')).toBe('0.5');
+    expect(evaluateQuantity('2+.5')).toBe('2.5');
+    expect(evaluateQuantity('5.')).toBeNull();
+    expect(evaluateQuantity('5.*2')).toBeNull();
+    expect(evaluateQuantity('.')).toBeNull();
+  });
+  it('accepts repeated unary signs like the old system', () => {
+    expect(evaluateQuantity('--5')).toBe('5');
+    expect(evaluateQuantity('+-5+10')).toBe('5');
+    expect(evaluateQuantity('-+5+10')).toBe('5');
+    expect(evaluateQuantity('+5')).toBe('5');
+  });
+  it('rejects a space inside a number instead of silently merging digits', () => {
+    expect(evaluateQuantity('6 24')).toBeNull();
+    expect(evaluateQuantity('٦ ٢٤')).toBeNull();
+    expect(evaluateQuantity('۶ ۲۴')).toBeNull();
+    expect(evaluateQuantity('6 .5')).toBeNull();
+    // Spaces around operators stay fine.
+    expect(evaluateQuantity('6 * 24')).toBe('144');
+    expect(evaluateQuantity('( 2 + 3 ) * 4')).toBe('20');
+  });
+  it('deep nesting within the length cap returns a value, never crashes', () => {
+    expect(evaluateQuantity('('.repeat(49) + '1' + ')'.repeat(49))).toBe('1');
+    expect(evaluateQuantity('('.repeat(50) + '1' + ')'.repeat(49))).toBeNull();
+    expect(evaluateQuantity('-'.repeat(98) + '5')).toBe('5');
+    expect(evaluateQuantity('-'.repeat(99) + '5')).toBeNull();
+  });
 });
 
 describe('isQuantityExpression', () => {
@@ -81,5 +129,10 @@ describe('isQuantityExpression', () => {
     expect(isQuantityExpression('12')).toBe(false);
     expect(isQuantityExpression('2.5')).toBe(false);
     expect(isQuantityExpression('1,5')).toBe(false);
+    expect(isQuantityExpression('۶*۲۴')).toBe(true);
+    expect(isQuantityExpression('6✕24')).toBe(true);
+    expect(isQuantityExpression('48／2')).toBe(true);
+    expect(isQuantityExpression('.5')).toBe(false);
+    expect(isQuantityExpression('٫٥')).toBe(false);
   });
 });

@@ -43,11 +43,14 @@ export const outcomeFor = (
   return { tone: 'warning', title: 'حُفظ دون اتصال', detail: barcode };
 };
 
-// زر + و−: خطوة بعدد صحيح، لا ينزل عن 1، ويحافظ على الكسور (حتى 3 منازل) ويقبل الأرقام العربية.
-// The + / − stepper: whole steps, never below 1, keeps fractions (up to 3 decimals) and accepts Arabic digits.
+// زر + و−: خطوة بعدد صحيح، لا ينزل عن 1، ويحافظ على الكسور (حتى 6 منازل مثل مخطط الخادم)
+// ويقبل التعبيرات والأرقام العربية/الفارسية عبر parseQuantity (6*24 ثم + تصير 145).
+// The + / − stepper: whole steps, never below 1, keeps fractions (up to 6 decimals like the
+// server schema) and accepts expressions and Arabic/Persian digits via parseQuantity
+// (6*24 then + becomes 145).
 export const stepQty = (current: string, delta: 1 | -1): string => {
   const parsed = parseQuantity(current);
   const base = parsed === null ? 1 : Number(parsed);
-  const next = Math.max(1, Math.round((base + delta) * 1000) / 1000);
+  const next = Math.max(1, Math.round((base + delta) * 1e6) / 1e6);
   return String(next);
 };

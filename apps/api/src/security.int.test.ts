@@ -114,7 +114,14 @@ beforeAll(async () => {
     [auth.protectedRouter, '/auth'],
     [rbac.router, ''],
     [createItemsModule({ db: t.db, requirePermission: rbac.requirePermission }).router, ''],
-    [createAuditModule({ db: t.db, requirePermission: rbac.requirePermission }).router, ''],
+    [
+      createAuditModule({
+        db: t.db,
+        permissions: rbac.permissions,
+        requirePermission: rbac.requirePermission,
+      }).router,
+      '',
+    ],
     [
       createTasksModule({
         db: t.db,

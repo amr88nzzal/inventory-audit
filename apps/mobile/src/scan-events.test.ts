@@ -17,8 +17,28 @@ describe('parseQuantity', () => {
     expect(parseQuantity(' ٢٫٥ ')).toBe('2.5');
     expect(parseQuantity('1,25')).toBe('1.25');
   });
-  it('rejects zero, negatives, too many decimals and junk', () => {
-    for (const t of ['', '0', '0.0', '-1', '1.2345', 'abc', '1e3', '1.'])
+  it('AC-05: accepts expressions in Western, Arabic and Persian digits', () => {
+    expect(parseQuantity('6*24')).toBe('144');
+    expect(parseQuantity('٦*٢٤')).toBe('144');
+    expect(parseQuantity('۶*۲۴')).toBe('144');
+    expect(parseQuantity('6✕24')).toBe('144');
+    expect(parseQuantity('48／2')).toBe('24');
+    expect(parseQuantity('.5*2')).toBe('1');
+    expect(parseQuantity('4*24+6*12')).toBe('168');
+  });
+  // تغيّر مقصود: كان الحد 3 منازل ويرفض ما زاد؛ الآن حتى 6 منازل مثل مخطط الخادم وما زاد يُقرَّب.
+  // Intentional change: the cap was 3 decimals, rejecting more; now 6 like the server schema,
+  // and extra places are rounded.
+  it('accepts up to 6 decimals (server schema), rounding beyond', () => {
+    expect(parseQuantity('1.2345')).toBe('1.2345');
+    expect(parseQuantity('1.234567')).toBe('1.234567');
+    expect(parseQuantity('1.2345678')).toBe('1.234568');
+    expect(parseQuantity('1/3')).toBe('0.333333');
+    expect(parseQuantity('99999999999999')).toBe('99999999999999');
+    expect(parseQuantity('999999999999999')).toBeNull();
+  });
+  it('rejects zero, negatives, malformed expressions and junk', () => {
+    for (const t of ['', '0', '0.0', '-1', '6*', 'abc', '1e3', '1.', '6 24', '5-5', '4/0'])
       expect(parseQuantity(t), t).toBeNull();
   });
 });

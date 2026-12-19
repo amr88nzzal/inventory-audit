@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { parseCsv, CsvError, csvSafeText, writeCsv } from './csv';
 import {
   barcodeSchema,
@@ -31,19 +32,29 @@ export type ImportField =
   | 'packBarcode'
   | 'packUnit2'
   | 'packFactor2'
-  | 'packBarcode2';
+  | 'packBarcode2'
+  // الرصيد النظري في ملف الدورة: يُحمل مع الصف ولا يُلزم. Theoretical balance in the cycle file: carried on the row, never required.
+  | 'theoreticalBalance';
 
 // أسماء الأعمدة المقبولة (بعد التطبيع: حروف صغيرة، بلا فراغات أو _ أو -، وأشكال الألف واحدة).
 // Accepted column names (normalised: lowercase, no spaces/_/-, one alef form).
 const ALIASES: Record<ImportField, string[]> = {
   barcode: ['barcode', 'الباركود', 'باركود'],
   name: ['name', 'itemname', 'الاسم', 'اسمالصنف', 'اسم'],
-  sku: ['sku', 'code', 'itemcode', 'الرمز', 'رمزالصنف', 'رقمالصنف'],
+  sku: ['sku', 'code', 'itemcode', 'الرمز', 'رمزالصنف', 'رقمالصنف', 'رمز المادة'],
   price: ['price', 'السعر', 'سعر'],
   supplier: ['supplier', 'vendor', 'المورد', 'مورد'],
-  category: ['category', 'group', 'الفئة', 'فئة', 'المجموعة'],
+  category: ['category', 'group', 'الفئة', 'فئة', 'المجموعة', 'المجموعة/الفئة'],
   accountNo: ['accountno', 'account', 'رقمالحساب', 'الحساب'],
-  baseUnit: ['unit', 'baseunit', 'الوحدة', 'وحدة', 'الوحدهالاساسيه', 'الوحدةالاساسية'],
+  baseUnit: [
+    'unit',
+    'baseunit',
+    'الوحدة',
+    'وحدة',
+    'الوحدهالاساسيه',
+    'الوحدةالاساسية',
+    'الوحدة الأساسية',
+  ],
   tolerancePct: ['tolerancepct', 'tolerance', 'نسبةالتفاوت', 'التفاوت'],
   // باركودات بديلة مفصولة بـ | في خلية واحدة. Alternative barcodes separated by | in one cell.
   barcodes: [
@@ -60,6 +71,7 @@ const ALIASES: Record<ImportField, string[]> = {
   packUnit2: ['packunit2', 'وحدةالتعبئة2', 'وحدةتعبئة2'],
   packFactor2: ['packfactor2', 'packqty2', 'معاملالتعبئة2', 'كميةالتعبئة2'],
   packBarcode2: ['packbarcode2', 'باركودالتعبئة2', 'باركودتعبئة2'],
+  theoreticalBalance: ['theoreticalbalance', 'الرصيدالنظري', 'رصيدنظري'],
 };
 
 const headerKey = (h: string): string => normalizeSearch(h).replace(/[\s_\-.]/g, '');
@@ -84,6 +96,8 @@ export interface ImportRow {
   altBarcodes?: string[];
   // وحدتا تعبئة كحد أقصى من أعمدة الملف. At most two pack units from the file columns.
   packUnits?: { name: string; factor: string; barcode?: string }[];
+  // رصيد نظري اختياري بالوحدة الأساسية؛ غيابه ليس صفراً. Optional theoretical balance in the base unit; absent is not zero.
+  theoreticalBalance?: string;
 }
 
 export interface ImportRowError {
@@ -121,6 +135,16 @@ export const normalizeNumberText = (v: string): string =>
     .replace(/[٫,]/g, '.')
     .replace(/[٬\s]/g, '');
 
+// نفس نمط BALANCE_PATTERN في balances-import (لا نستورده تجنباً لدورة استيراد): غير سالب، 3 منازل كحد أقصى.
+// The same pattern as BALANCE_PATTERN in balances-import (not imported, to avoid a cycle): non-negative, at most 3 decimals.
+const theoreticalBalanceSchema = z
+  .string()
+  .trim()
+  .regex(
+    /^\d{1,15}(\.\d{1,3})?$/,
+    'Theoretical balance must be a non-negative number with at most 3 decimals',
+  );
+
 const FIELD_SCHEMAS = {
   barcode: barcodeSchema,
   name: nameSchema,
@@ -138,12 +162,14 @@ const FIELD_SCHEMAS = {
   packUnit2: shortText,
   packFactor2: factorSchema,
   packBarcode2: barcodeSchema,
+  theoreticalBalance: theoreticalBalanceSchema,
 } as const;
 const NUMERIC: ReadonlySet<ImportField> = new Set<ImportField>([
   'price',
   'tolerancePct',
   'packFactor',
   'packFactor2',
+  'theoreticalBalance',
 ]);
 const REQUIRED: readonly ImportField[] = ['barcode', 'name'];
 
@@ -155,6 +181,12 @@ export const parseItemsCsv = (text: string): ParsedImport => {
     if (e instanceof CsvError) throw new ImportFileError('BAD_CSV', e.message);
     throw e;
   }
+  return parseItemsRows(table);
+};
+
+// نفس تحقق CSV على جدول جاهز (من XLSX مثلاً): الصف الأول رؤوس، وline رقم السطر الحقيقي في المصدر.
+// The same validation as CSV over a ready table (from XLSX, say): first row is the header, line is the true source line.
+export const parseItemsRows = (table: { line: number; cells: string[] }[]): ParsedImport => {
   const header = table[0];
   if (!header) throw new ImportFileError('EMPTY_FILE', 'The file is empty');
   const body = table.slice(1);
@@ -367,7 +399,33 @@ export const ITEMS_IMPORT_COLUMNS: readonly {
   { field: 'packUnit2', header: 'pack_unit2', required: false },
   { field: 'packFactor2', header: 'pack_factor2', required: false },
   { field: 'packBarcode2', header: 'pack_barcode2', required: false },
+  // في النهاية حتى لا ينكسر ترتيب قائم. Last, so no existing order breaks.
+  { field: 'theoreticalBalance', header: 'theoretical_balance', required: false },
 ];
+
+// أعمدة ملف الدورة الـ13 بترتيب الملف الذهبي المجرَّب. The 13 cycle-file columns in the proven golden order.
+export const CYCLE_IMPORT_HEADERS: readonly string[] = [
+  'الباركود',
+  'الاسم',
+  'المورد',
+  'المجموعة/الفئة',
+  'الرصيد النظري',
+  'الوحدة الأساسية',
+  'رمز المادة',
+  'وحدة التعبئة',
+  'معامل التعبئة',
+  'باركود التعبئة',
+  'وحدة التعبئة 2',
+  'معامل التعبئة 2',
+  'باركود التعبئة 2',
+];
+
+// قالب الدورة: BOM ورؤوس مفصولة ; (فاصل Excel العربي) وصف مثال واحد. Cycle template: BOM, ;-separated headers (Arabic Excel), one example row.
+export const CYCLE_IMPORT_TEMPLATE =
+  '\uFEFF' +
+  CYCLE_IMPORT_HEADERS.join(';') +
+  '\r\n' +
+  '6281000000011;مياه 330 مل;مورد المثال;مشروبات;240;قارورة;WATER-330;صندوق;24;6281000000028;;;\r\n';
 
 // صف تصدير الأصناف: نفس أعمدة الاستيراد كي يعود الملف كما خرج (ذهاباً وعودة).
 // An items export row: the same columns as import, so the file returns as it left (round trip).
@@ -409,6 +467,8 @@ export const itemsToCsv = (rows: readonly ExportItemRow[]): string =>
         csvSafeText(u2?.name ?? ''),
         u2?.factor ?? '',
         csvSafeText(u2?.barcode ?? ''),
+        // عمود الرصيد النظري فارغ في التصدير الحالي كي يبقى الصف مستطيلاً. Theoretical-balance column stays blank in this export so rows stay rectangular.
+        '',
       ];
     }),
   ]);

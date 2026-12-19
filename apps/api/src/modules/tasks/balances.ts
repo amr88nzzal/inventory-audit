@@ -5,15 +5,14 @@ import {
   searchTerms,
   offsetOf,
   pageMeta,
-  parseBalancesCsv,
 } from '@inventory/shared';
-import type { ImportRowError, PageMeta } from '@inventory/shared';
+import type { ImportRowError, PageMeta, ParsedBalances } from '@inventory/shared';
 import { sql } from 'kysely';
 import { withTenant } from '../../db';
 import { AppError } from '../../errors';
 import { isEditable } from '@inventory/shared';
 import { loadVisible } from './service';
-import type { Actor, TaskDeps } from './service';
+import type { Actor, TaskDeps, Trx } from './service';
 
 export interface BalancesReport {
   mode: 'preview' | 'apply';
@@ -50,11 +49,10 @@ export const uploadBalances = (
   deps: TaskDeps,
   actor: Actor,
   taskId: string,
-  csv: string,
+  parsed: ParsedBalances,
   opts: { mode: 'preview' | 'apply'; skipInvalid: boolean },
-): Promise<BalancesReport> => {
-  const parsed = parseBalancesCsv(csv);
-  return withTenant(deps.db, actor, async ({ trx }) => {
+): Promise<BalancesReport> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
     const task = await loadVisible(trx, actor, taskId, true);
     if (!isEditable(task.status))
       throw new AppError(
@@ -166,35 +164,9 @@ export const uploadBalances = (
     if (good.length === 0)
       throw new AppError('IMPORT_EMPTY', 422, 'No valid rows to import', report);
 
-    await trx.deleteFrom('audit_task_balances').where('task_id', '=', taskId).execute();
-    for (const part of chunks(good))
-      await trx
-        .insertInto('audit_task_balances')
-        .values(
-          part.map((g) => ({
-            task_id: taskId,
-            item_id: g.itemId,
-            company_id: actor.companyId,
-            quantity: g.quantity,
-          })),
-        )
-        .execute();
-    await trx
-      .updateTable('audit_tasks')
-      .set((eb) => ({
-        balances_count: good.length,
-        balances_uploaded_at: new Date(),
-        balances_uploaded_by: actor.userId,
-        version: eb('version', '+', 1),
-        updated_at: new Date(),
-        updated_by: actor.userId,
-      }))
-      .where('id', '=', taskId)
-      .where('status', '=', 'draft')
-      .execute();
+    await bindSnapshot(trx, actor, taskId, good);
     return report;
   });
-};
 
 const pad = (n: number): number => Math.max(1, n);
 
@@ -244,3 +216,39 @@ export const listBalances = (
       meta: pageMeta(query.page, query.pageSize, total),
     };
   });
+
+// ربط لقطة الأرصدة بالمهمة: استبدال كامل وتحديث عدّادها ووقتها، داخل معاملة المستدعي.
+// Binding the balance snapshot to the task: wholesale replacement plus its counter/timestamp, inside the caller's transaction.
+export const bindSnapshot = async (
+  trx: Trx,
+  actor: Actor,
+  taskId: string,
+  rows: { itemId: string; quantity: string }[],
+): Promise<void> => {
+  await trx.deleteFrom('audit_task_balances').where('task_id', '=', taskId).execute();
+  for (const part of chunks(rows))
+    await trx
+      .insertInto('audit_task_balances')
+      .values(
+        part.map((g) => ({
+          task_id: taskId,
+          item_id: g.itemId,
+          company_id: actor.companyId,
+          quantity: g.quantity,
+        })),
+      )
+      .execute();
+  await trx
+    .updateTable('audit_tasks')
+    .set((eb) => ({
+      balances_count: rows.length,
+      balances_uploaded_at: new Date(),
+      balances_uploaded_by: actor.userId,
+      version: eb('version', '+', 1),
+      updated_at: new Date(),
+      updated_by: actor.userId,
+    }))
+    .where('id', '=', taskId)
+    .where('status', '=', 'draft')
+    .execute();
+};

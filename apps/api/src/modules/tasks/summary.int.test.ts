@@ -71,7 +71,7 @@ type Sum = {
     id: string;
     title: string;
     countedItems: number | null;
-    balancesCount: number;
+    balancesCount: number | null;
     blindCount: boolean;
   }[];
 };
@@ -205,8 +205,10 @@ describe('task summary', () => {
     const mine = (await summary(emp1.token)).inProgress.find((x) => x.id === tk.id)!;
     expect(mine.blindCount).toBe(true);
     expect(mine.countedItems).toBeNull();
+    expect(mine.balancesCount).toBeNull();
     const all = (await summary(adminA.token)).inProgress.find((x) => x.id === tk.id)!;
     expect(all.countedItems).toBe(1);
+    expect(all.balancesCount).toBe(0);
   });
 
   it('keeps only the five most recent in-progress tasks, and never leaks across companies', async () => {
