@@ -50,6 +50,75 @@
 التوقيع يولّده EAS تلقائيًا عند أول بناء ويحفظه في الحساب — احفظ نسخة
 احتياطية منه بعد أول بناء كما في قسم «ما يحتاجه Amr».
 
+### إنشاء ملف الـWorkflow مرة واحدة من واجهة GitHub
+
+صلاحية الموصل لا تشمل ملفات `.github/workflows`، فيُنشأ الملف مرة واحدة يدويًا:
+في المستودع افتح Add file ← Create new file، والاسم
+`.github/workflows/build-apk.yml`، والصق المحتوى التالي كاملًا ثم Commit.
+بعدها يظهر «Build APK» في تبويب Actions.
+
+```yaml
+name: Build APK
+
+# بناء APK يدوي فقط من تبويب Actions — لا بناء تلقائي يستهلك حصة EAS.
+# Manual-only APK build from the Actions tab — no automatic builds eating the EAS quota.
+# يحتاج سر EXPO_TOKEN في إعدادات المستودع (انظر docs/mobile-app-ar.md).
+# Requires the EXPO_TOKEN repository secret (see docs/mobile-app-ar.md).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: التحقق من سر EXPO_TOKEN
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::سر EXPO_TOKEN غير موجود. أنشئ رمز وصول من حساب Expo واحفظه في Settings > Secrets and variables > Actions باسم EXPO_TOKEN (انظر docs/mobile-app-ar.md)."
+            exit 1
+          fi
+      - run: pnpm install --frozen-lockfile
+      # ملف preview في eas.json ينتج APK توزيع داخلي قابلًا للتثبيت المباشر،
+      # وخطاف eas-build-pre-install يولّد الأيقونات على خوادم EAS قبل التثبيت.
+      # The preview profile in eas.json yields a directly installable internal APK;
+      # the eas-build-pre-install hook generates the icons on EAS before install.
+      - name: بناء APK على EAS (preview / android)
+        working-directory: apps/mobile
+        run: |
+          set -o pipefail
+          npx eas-cli@latest build --profile preview --platform android --non-interactive 2>&1 | tee "$RUNNER_TEMP/eas-build.log"
+      - name: رابط التثبيت في ملخص التشغيل
+        if: always()
+        run: |
+          link=$(grep -oE 'https://expo\.dev/[^[:space:]]+' "$RUNNER_TEMP/eas-build.log" | tail -1 || true)
+          {
+            echo '## بناء APK — جرد المستودع'
+            echo ''
+            if [ -n "$link" ]; then
+              echo "رابط البناء والتثبيت: $link"
+              echo ''
+              echo 'افتح الرابط على هاتف أندرويد، نزّل الـAPK وثبّته (اسمح بالتثبيت من المتصفح عند الطلب)، ثم سجّل الدخول برمز الشركة واسم المستخدم وكلمة المرور نفسها في الويب.'
+            else
+              echo 'لم يُعثر على رابط بناء في السجل — راجع خطوة البناء أعلاه لمعرفة الخطأ.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+```
+
 ## بناء APK بالأوامر المحلية (بديل)
 
 ```bash
