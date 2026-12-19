@@ -1620,7 +1620,7 @@ export const TaskCountPage = ({ id }: { id: string }) => {
           barcodeRef.current?.focus();
         }}
         title={t('count.camera.open')}
-        size="lg"
+        size="sm"
       >
         {cameraOpen && (
           <Stack>

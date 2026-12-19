@@ -10,7 +10,12 @@ const read = (f: string): any =>
 describe('EAS build config', () => {
   const eas = read('eas.json');
   it('preview builds an internal APK', () => {
-    expect(eas.build.preview).toEqual({ distribution: 'internal', android: { buildType: 'apk' } });
+    expect(eas.build.preview.distribution).toBe('internal');
+    expect(eas.build.preview.android).toEqual({ buildType: 'apk' });
+    // عنوان الإنتاج مضبوط في ملفي البناء كي لا يشير التطبيق لخادم خاطئ.
+    // The production API URL is pinned in both build profiles so the app never points at the wrong server.
+    expect(eas.build.preview.env.EXPO_PUBLIC_API_URL).toBe('https://inv.amrodev.com');
+    expect(eas.build.production.env.EXPO_PUBLIC_API_URL).toBe('https://inv.amrodev.com');
   });
   it('production builds an app bundle with auto-incrementing version code', () => {
     expect(eas.build.production.android.buildType).toBe('app-bundle');
@@ -19,5 +24,23 @@ describe('EAS build config', () => {
   });
   it('the Android package id never changes (an update would otherwise install as a new app)', () => {
     expect(read('app.json').expo.android.package).toBe('com.amrodev.inventory');
+  });
+});
+
+describe('app identity config', () => {
+  const app = read('app.json').expo;
+  it('has a store-ready name, version, icon and splash', () => {
+    expect(app.name).toBe('جرد المستودع');
+    expect(app.version).toBe('1.0.0');
+    expect(app.icon).toBe('./assets/icon.png');
+    expect(app.android.adaptiveIcon.foregroundImage).toBe('./assets/adaptive-icon.png');
+    expect(app.ios.bundleIdentifier).toBe('com.amrodev.inventory');
+  });
+  it('asks only for the camera, with an Arabic reason, and never the microphone', () => {
+    expect(app.android.permissions).toEqual(['android.permission.CAMERA']);
+    const camera = app.plugins.find((p: any) => Array.isArray(p) && p[0] === 'expo-camera');
+    expect(camera[1].microphonePermission).toBe(false);
+    expect(camera[1].recordAudioAndroid).toBe(false);
+    expect(app.ios.infoPlist.NSCameraUsageDescription).toContain('الكاميرا');
   });
 });

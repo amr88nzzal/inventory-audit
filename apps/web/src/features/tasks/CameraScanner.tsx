@@ -28,6 +28,9 @@ export const CameraScanner = ({
   const [status, setStatus] = useState<Status>('starting');
   const trackRef = useRef<MediaStreamTrack | null>(null);
   const [torchOn, setTorchOn] = useState(false);
+  // نافذة كاميرا صغيرة مدمجة افتراضيًا حتى لا تهيمن على شاشة العدّ، وتُكبَّر عند الحاجة.
+  // A small embedded camera window by default so it never dominates the count screen; expandable on demand.
+  const [expanded, setExpanded] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   // مرجع للدالة كي لا تعيد الكاميرا التشغيل مع كل رسم. A ref so the camera does not restart on every render.
   const cb = useRef(onDetect);
@@ -135,8 +138,14 @@ export const CameraScanner = ({
     }
   };
   return (
-    <Stack>
-      <div style={{ position: 'relative' }}>
+    <Stack align="center" gap="xs">
+      <div
+        style={{
+          position: 'relative',
+          width: expanded ? '100%' : 'min(340px, 100%)',
+          transition: 'width 200ms ease',
+        }}
+      >
         <video
           ref={video}
           muted
@@ -144,7 +153,9 @@ export const CameraScanner = ({
           aria-label={t('count.camera.preview')}
           style={{
             width: '100%',
-            maxHeight: '60vh',
+            aspectRatio: '4 / 3',
+            maxHeight: expanded ? '60vh' : '255px',
+            objectFit: 'cover',
             borderRadius: 12,
             background: 'black',
             display: 'block',
@@ -165,19 +176,24 @@ export const CameraScanner = ({
           }}
         />
       </div>
-      <Group justify="space-between">
+      <Group justify="space-between" style={{ width: expanded ? '100%' : 'min(340px, 100%)' }}>
         <Text c="dimmed" size="sm" role="status">
           {t(status === 'starting' ? 'count.camera.starting' : 'count.camera.aim')}
         </Text>
-        {torchSupported && (
-          <Button
-            size="md"
-            variant={torchOn ? 'filled' : 'default'}
-            onClick={() => void toggleTorch()}
-          >
-            {t(torchOn ? 'count.camera.torchOff' : 'count.camera.torchOn')}
+        <Group gap="xs">
+          <Button size="md" variant="default" onClick={() => setExpanded((v) => !v)}>
+            {t(expanded ? 'count.camera.shrink' : 'count.camera.expand')}
           </Button>
-        )}
+          {torchSupported && (
+            <Button
+              size="md"
+              variant={torchOn ? 'filled' : 'default'}
+              onClick={() => void toggleTorch()}
+            >
+              {t(torchOn ? 'count.camera.torchOff' : 'count.camera.torchOn')}
+            </Button>
+          )}
+        </Group>
       </Group>
     </Stack>
   );
