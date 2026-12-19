@@ -28,6 +28,10 @@ describe('normalizeSearch', () => {
     expect(normalizeSearch('  مستودع   رئيسي ')).toBe('مستودع رييسي');
     expect(normalizeSearch('')).toBe('');
   });
+  it('unifies Persian letters and drops punctuation separators', () => {
+    expect(normalizeSearch('کتاب، چای/پسته')).toBe(normalizeSearch('كتاب جاي بسته'));
+    expect(searchTerms('مياه (330) مل')).toEqual(['مياه', '330', 'مل']);
+  });
   it('is idempotent', () => {
     const once = normalizeSearch('أَلْمُسْتَوْدَعُ الرَّئِيسِيَّة ١٢');
     expect(normalizeSearch(once)).toBe(once);
@@ -50,6 +54,11 @@ describe('searchTerms', () => {
   });
   it('normalizes Arabic forms like the stored search text', () => {
     expect(searchTerms('إيمان ٥')).toEqual(['ايمان', '5']);
+  });
+  it('a punctuation-only search matches nothing, and % stays literal', () => {
+    expect(searchTerms('!!!')).toEqual(['\u0000']);
+    expect(searchTerms('%')).toEqual(['%']);
+    expect(searchTerms('   ')).toEqual([]);
   });
   it('is capped so a huge query cannot balloon', () => {
     expect(searchTerms(Array.from({ length: 30 }, (_, i) => `w${i}`).join(' '))).toHaveLength(

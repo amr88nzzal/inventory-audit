@@ -31,7 +31,7 @@ export const cycleImport = (
   actor: Actor,
   taskId: string,
   table: CsvRow[],
-  opts: { mode: 'preview' | 'apply'; skipInvalid: boolean },
+  opts: { mode: 'preview' | 'apply'; skipInvalid: boolean; hideAbsent?: boolean },
 ): Promise<CycleImportReport> => {
   const header = table[0];
   if (!header || !header.cells.some((h) => guessImportField(h) === 'theoreticalBalance'))

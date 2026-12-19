@@ -24,6 +24,7 @@ const TASK = {
   closedAt: null,
   cancelledAt: null,
   balancesCount: 3,
+  exportState: null,
   balancesUploadedAt: null,
   assignees: [],
   version: 3,

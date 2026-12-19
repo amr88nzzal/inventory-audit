@@ -28,6 +28,7 @@ const TASK = {
   closedAt: null,
   cancelledAt: null,
   balancesCount: 3,
+  exportState: null,
   balancesUploadedAt: null,
   assignees: [{ userId: REVIEWER, displayName: 'سعيد' }],
   version: 3,
@@ -106,7 +107,7 @@ describe('recount request', () => {
     session(['inventory.task.read', 'inventory.task.read_all']);
     await renderApp('/tasks/t1/results');
     await screen.findByText('6290001');
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /تحديد/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /إعادة عدّ/ })).not.toBeInTheDocument();
   });
 
@@ -114,7 +115,7 @@ describe('recount request', () => {
     session(PERMS, {}, { ...TASK, status: 'closed' });
     await renderApp('/tasks/t1/results');
     await screen.findByText('6290001');
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /تحديد/ })).not.toBeInTheDocument();
   });
 
   it('selected items are sent as itemIds with the reviewer, reason and tolerance; pending rows cannot be selected', async () => {

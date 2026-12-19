@@ -22,6 +22,8 @@ import { AppError } from '../../errors';
 import { recordAudit } from '../audit';
 import { scopeOf } from '../warehouses';
 import { replaceScopeItems, replaceScopeLocations, scopeIdsOf } from './task-scope';
+import { exportFingerprints, exportStateOf } from './export-state';
+import type { ExportState } from './export-state';
 import type { ScopeIds } from './task-scope';
 
 export interface Actor {
@@ -61,6 +63,8 @@ export interface TaskView {
   balancesCount: number | null;
   balancesUploadedAt: string | null;
   assignees: { userId: string; displayName: string }[];
+  /** شارة التصدير؛ null في عدّ أعمى لغير read_all. Export badge; null in a blind count without read_all. */
+  exportState: ExportState | null;
   version: number;
   createdAt: string;
 }
@@ -89,6 +93,9 @@ export interface Row {
   cancelled_at: Date | null;
   balances_count: number;
   balances_uploaded_at: Date | null;
+  last_exported_at: Date | null;
+  last_export_kind: string | null;
+  last_export_fingerprint: string | null;
   version: number;
   created_at: Date;
 }
@@ -117,6 +124,9 @@ const baseSelect = (trx: Trx) =>
       't.cancelled_at',
       't.balances_count',
       't.balances_uploaded_at',
+      't.last_exported_at',
+      't.last_export_kind',
+      't.last_export_fingerprint',
       't.version',
       't.created_at',
     ])
@@ -156,6 +166,7 @@ export const blindRedacted = (v: TaskView, seeAll: boolean): TaskView => {
     ...v,
     scopeLocationIds: v.scopeLocationIds ?? [],
     scopeItemIds: v.scopeItemIds ?? [],
+    exportState: v.exportState ?? null,
   };
   return full.blindCount && !seeAll
     ? {
@@ -164,6 +175,7 @@ export const blindRedacted = (v: TaskView, seeAll: boolean): TaskView => {
         closingNote: null,
         balancesCount: null,
         balancesUploadedAt: null,
+        exportState: null,
       }
     : full;
 };
@@ -173,6 +185,7 @@ const toView = (
   assignees: TaskView['assignees'],
   seeAll: boolean,
   scope: ScopeIds = { locationIds: [], itemIds: [] },
+  fingerprint?: string,
 ): TaskView =>
   blindRedacted(
     {
@@ -198,6 +211,7 @@ const toView = (
       balancesCount: r.balances_count,
       balancesUploadedAt: iso(r.balances_uploaded_at),
       assignees,
+      exportState: seeAll ? exportStateOf(r, fingerprint) : null,
       version: r.version,
       createdAt: iso(r.created_at) as string,
     },
@@ -386,6 +400,7 @@ export const view = async (trx: Trx, row: Row, seeAll: boolean): Promise<TaskVie
     (await assigneesOf(trx, [row.id])).get(row.id) ?? [],
     seeAll,
     (await scopeIdsOf(trx, [row.id])).get(row.id),
+    seeAll ? (await exportFingerprints(trx, [row.id])).get(row.id) : undefined,
   );
 
 export const createTask = (
@@ -504,8 +519,22 @@ export const listTasks = (
       trx,
       rows.map((r) => r.id),
     );
+    const fingerprints = seeAll
+      ? await exportFingerprints(
+          trx,
+          rows.map((r) => r.id),
+        )
+      : new Map<string, string>();
     return {
-      data: rows.map((r) => toView(r as Row, assignees.get(r.id) ?? [], seeAll, scopes.get(r.id))),
+      data: rows.map((r) =>
+        toView(
+          r as Row,
+          assignees.get(r.id) ?? [],
+          seeAll,
+          scopes.get(r.id),
+          fingerprints.get(r.id),
+        ),
+      ),
       meta: pageMeta(query.page, query.pageSize, total),
     };
   });

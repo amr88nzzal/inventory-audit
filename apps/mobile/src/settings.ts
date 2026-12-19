@@ -1,5 +1,5 @@
-// إعدادات الجهاز: صوت المسح واهتزازه وأنواع الباركود التي تقرأها الكاميرا. تُحفظ محلياً؛ أي قيمة تالفة ترجع للافتراضي.
-// Device settings: the scan sound, its vibration, and the barcode types the camera reads. Saved locally; any corrupt value falls back to the default.
+// إعدادات الجهاز: صوت المسح واهتزازه (منفصلان)، وتبسيط العدّ (إخفاء التالف والكاميرا)، وأنواع الباركود التي تقرأها الكاميرا. تُحفظ محلياً؛ أي قيمة تالفة ترجع للافتراضي.
+// Device settings: the scan sound and its vibration (separate), counting simplification (hide damaged, hide camera), and the barcode types the camera reads. Saved locally; any corrupt value falls back to the default.
 export type BarcodeType =
   | 'ean13'
   | 'ean8'
@@ -41,12 +41,18 @@ const KNOWN = new Set<string>(BARCODE_TYPES.map((t) => t.id));
 export interface Settings {
   sound: boolean;
   vibration: boolean;
+  // تبسيط العدّ: إخفاء تسجيل التالف كلياً من واجهة العدّ (لمن لا يتعامل مع التالف). Hide damaged registration entirely from the counting UI.
+  hideDamaged: boolean;
+  // إخفاء كاميرا المسح من واجهة العدّ (المسح بقارئ الجهاز والإدخال اليدوي يبقيان). Hide the scan camera from the counting UI (device scanner and manual entry stay).
+  hideCamera: boolean;
   barcodeTypes: BarcodeType[];
 }
-// الافتراضي = ما كانت الكاميرا تقرؤه قبل الإعدادات. The default = what the camera read before settings existed.
+// الافتراضي = ما كانت الكاميرا تقرؤه قبل الإعدادات، ولا شيء مخفي. The default = what the camera read before settings existed, with nothing hidden.
 export const DEFAULT_SETTINGS: Settings = {
   sound: true,
   vibration: true,
+  hideDamaged: false,
+  hideCamera: false,
   barcodeTypes: ['ean13', 'ean8', 'upc_a', 'code128', 'qr'],
 };
 export const SETTINGS_KEY = 'inventory.settings';
@@ -66,11 +72,43 @@ export const parseSettings = (raw: string | null): Settings => {
     return {
       sound: typeof v['sound'] === 'boolean' ? v['sound'] : DEFAULT_SETTINGS.sound,
       vibration: typeof v['vibration'] === 'boolean' ? v['vibration'] : DEFAULT_SETTINGS.vibration,
+      hideDamaged:
+        typeof v['hideDamaged'] === 'boolean' ? v['hideDamaged'] : DEFAULT_SETTINGS.hideDamaged,
+      hideCamera:
+        typeof v['hideCamera'] === 'boolean' ? v['hideCamera'] : DEFAULT_SETTINGS.hideCamera,
       barcodeTypes: sanitizeTypes(v['barcodeTypes']),
     };
   } catch {
     return { ...DEFAULT_SETTINGS, barcodeTypes: [...DEFAULT_SETTINGS.barcodeTypes] };
   }
+};
+
+// ما يظهر في واجهة العدّ بحسب مفاتيح التبسيط؛ المسح بقارئ الجهاز والإدخال اليدوي والطابور لا تتأثر أبداً.
+// What the counting UI shows per the simplification switches; device-scanner input, manual entry and the queue are never affected.
+export interface CountingVisibility {
+  damaged: boolean;
+  camera: boolean;
+}
+export const countingVisibility = (s: Settings): CountingVisibility => ({
+  damaged: !s.hideDamaged,
+  camera: !s.hideCamera,
+});
+
+// ترحيل مفتاح الكاميرا القديم (خارج الإعدادات): إن لم يحمل المحفوظ hideCamera صريحاً وكان القديم «off» تبقى الكاميرا مخفية كما تركها المستخدم.
+// Migrates the old camera key (kept outside settings): if the stored settings carry no explicit hideCamera and the old key was 'off', the camera stays hidden as the user left it.
+export const withLegacyCamera = (
+  s: Settings,
+  rawSettings: string | null,
+  legacyCamera: string | null,
+): Settings => {
+  if (legacyCamera !== 'off' || s.hideCamera) return s;
+  try {
+    const v = rawSettings ? (JSON.parse(rawSettings) as Record<string, unknown>) : null;
+    if (v && typeof v['hideCamera'] === 'boolean') return s;
+  } catch {
+    /* محفوظ تالف: نأخذ بالقديم. Corrupt stored value: fall through to the legacy key. */
+  }
+  return { ...s, hideCamera: true };
 };
 
 // تبديل نوع: يرجع null إن كان سيُفرغ القائمة («يجب أن يبقى نوع واحد على الأقل»). Toggle a type: null if it would empty the list.

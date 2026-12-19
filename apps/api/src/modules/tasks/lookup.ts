@@ -173,7 +173,8 @@ export const searchItemsForCount = (
       .selectFrom('items')
       .select(['id', 'barcode', 'sku', 'name', 'base_unit'])
       .where('deleted_at', 'is', null)
-      .where('active', '=', true);
+      .where('active', '=', true)
+      .where('import_hidden', '=', false);
     for (const w of words) {
       const like = `%${escapeLike(w)}%`;
       q = q.where((eb) =>

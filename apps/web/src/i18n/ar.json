@@ -86,7 +86,8 @@
     "pendingItems": "المواد غير المعرّفة",
     "roles": "الأدوار",
     "audit": "سجل التدقيق",
-    "varianceSettings": "اعتماد الفروقات"
+    "varianceSettings": "اعتماد الفروقات",
+    "guide": "الشروحات"
   },
   "entity": {
     "code": "الرمز",
@@ -179,7 +180,10 @@
     "aliasNotFound": "الباركود البديل غير موجود.",
     "unitBarcode": "باركود الوحدة {{n}}",
     "unitBarcodePh": "باركود التعبئة (اختياري)",
-    "unitBarcodeCol": "باركود التعبئة"
+    "unitBarcodeCol": "باركود التعبئة",
+    "includeHidden": "إظهار المخفية من الاستيراد",
+    "importHiddenBadge": "مخفي من الاستيراد",
+    "restoreHidden": "إظهار"
   },
   "labels": {
     "open": "طباعة ملصقات",
@@ -225,7 +229,9 @@
       "skipped": "صفوف متجاوَزة",
       "errorsTotal": "أخطاء",
       "aliasesAdded": "باركودات بديلة ستُضاف",
-      "theoreticalBalances": "أرصدة نظرية في الملف"
+      "theoreticalBalances": "أرصدة نظرية في الملف",
+      "hidden": "ستُخفى لغيابها",
+      "restored": "تعود للظهور"
     },
     "ignoredColumns": "أعمدة غير معروفة تم تجاهلها: {{cols}}",
     "errors": "الأخطاء",
@@ -298,7 +304,10 @@
     "balancesNotStored": "في الملف {{count}} رصيد نظري؛ لا تُخزَّن الأرصدة هنا ولا ترتبط بمهمة من هذه الصفحة. لربطها افتح صفحة أرصدة المهمة واستورد ملف الدورة هناك.",
     "cycleTemplateHint": "قالب ملف الدورة الكامل (الأصناف وأرصدتها ووحدات التعبئة) لاستيراده من صفحة أرصدة المهمة:",
     "cycleTemplateCsv": "قالب الدورة CSV",
-    "cycleTemplateXlsx": "قالب الدورة Excel"
+    "cycleTemplateXlsx": "قالب الدورة Excel",
+    "hideAbsent": "إخفاء الأصناف الغائبة عن هذا الملف",
+    "hideAbsentHint": "يخفي فقط الأصناف التي مصدرها استيراد سابق؛ المضافة يدويًا لا تُخفى أبدًا، والحاضرة تعود للظهور.",
+    "diffTitle": "ملخص فروق الاستيراد"
   },
   "tasks": {
     "title": "مهام الجرد",
@@ -502,7 +511,8 @@
     "exportSummary": "ملخص الفروقات (Excel)",
     "exportReadings": "سجل القراءات (Excel)",
     "exportUncounted": "أصناف لم تُجرد (Excel)",
-    "exportCombined": "التقرير المجمّع (Excel)"
+    "exportCombined": "التقرير المجمّع (Excel)",
+    "exportPdf": "تقرير PDF"
   },
   "close": {
     "open": "إغلاق المهمة",
@@ -716,7 +726,12 @@
     "filterDamaged": "تالف",
     "readyToScan": "جاهز للمسح",
     "cameraPanel": "كاميرا المسح",
-    "cameraHide": "إخفاء الكاميرا"
+    "cameraHide": "إخفاء الكاميرا",
+    "vibration": "اهتزاز",
+    "hideDamaged": "إخفاء التالف",
+    "hideCamera": "إخفاء الكاميرا",
+    "lineSheet": "سطر العدّ",
+    "lineSheetDamagedHint": "سطر التالف لا يُعدَّل؛ يُبطل فقط عند الحاجة."
   },
   "pending": {
     "title": "مواد غير معرّفة",
@@ -1016,5 +1031,25 @@
     "inactive": "معطَّل",
     "deleteTitle": "حذف السبب",
     "deleteMessage": "سيُحذف السبب «{{name}}» من القائمة؛ تبقى الاعتمادات القديمة التي استعملته كما هي."
+  },
+  "exportBadge": {
+    "title": "التصدير",
+    "never": "لم تُصدَّر",
+    "exported": "آخر تصدير {{when}}",
+    "changed": "تغيّرت منذ التصدير",
+    "changedHint": "تغيّرت المهمة بعد آخر تصدير؛ صدّر من جديد قبل الإرسال للمحاسبة"
+  },
+  "guide": {
+    "title": "شروحات المشروع خطوة بخطوة",
+    "subtitle": "رحلة مرقّمة لكل دور: اختر دورك، ابحث، وعلّم كل خطوة أنجزتها",
+    "manager": "المدير / المشرف",
+    "employee": "الموظف / العدّاد",
+    "search": "ابحث في الشروحات…",
+    "progress": "أنجزت {{done}} من {{total}} خطوة",
+    "done": "أنجزتها",
+    "faq": "أسئلة شائعة",
+    "noResults": "لا نتائج مطابقة لبحثك",
+    "step": "خطوة {{n}}",
+    "reset": "تصفير التقدم"
   }
 }

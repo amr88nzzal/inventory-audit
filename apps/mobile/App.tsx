@@ -32,9 +32,12 @@ import { playFeedback } from './src/feedback';
 import {
   BARCODE_TYPES,
   DEFAULT_SETTINGS,
-  loadSettings,
+  SETTINGS_KEY,
+  countingVisibility,
+  parseSettings,
   saveSettings,
   toggleType,
+  withLegacyCamera,
 } from './src/settings';
 import type { Settings } from './src/settings';
 import type { FeedbackKind } from './src/feedback';
@@ -60,6 +63,7 @@ import type { RecentScan } from './src/recent-scans';
 import { loadLocations, loadSavedLocation, locationLabel, saveLocation } from './src/locations';
 import type { Loc } from './src/locations';
 import { colors, toneColor } from './src/theme';
+import { GuideScreen } from './src/guide-screen';
 import { Btn, Card, Field, Notice, Screen } from './src/ui';
 import { buildScanOp, NOTE_MAX, parseNote, parseQuantity, sendScanOp } from './src/scan-events';
 import { linkBarcodeToItem, searchItems } from './src/item-search';
@@ -67,15 +71,10 @@ import type { ItemHit } from './src/item-search';
 import { describeQueue } from './src/queue-view';
 import { buildVoidEvent, describeMyCounts, loadMyCounts, voidMyCount } from './src/my-counts';
 import type { MyCount } from './src/my-counts';
-import {
-  csvTitle,
-  loadResultsCsv,
-  loadTaskReport,
-  reportErrorMessage,
-  rowLine,
-  summaryLines,
-} from './src/task-report';
+import { loadTaskReport, reportErrorMessage, rowLine, summaryLines } from './src/task-report';
 import type { TaskReport } from './src/task-report';
+import { downloadReport, shareErrorMessage, shareReport } from './src/report-share';
+import type { ReportFileKind } from './src/report-share';
 import { loadProgress } from './src/task-progress';
 import type { Progress } from './src/task-progress';
 import { submitDamaged } from './src/damaged';
@@ -167,6 +166,7 @@ interface TaskLite {
   title: string;
 }
 const TASK_KEY = 'inventory.task.current';
+// مفتاح الكاميرا القديم (قبل انتقاله للإعدادات)؛ يُقرأ مرة للترحيل ثم يُحذف. The old camera key (before it moved into settings); read once to migrate, then removed.
 const CAMERA_KEY = 'inventory.scan.camera';
 const DEVICE_SCANNER_KEY = 'inventory.scan.deviceScanner';
 
@@ -209,8 +209,8 @@ export const App = () => {
   const [searchText, setSearchText] = useState('');
   const [hits, setHits] = useState<ItemHit[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
-  // الكاميرا قابلة للإخفاء، وماسح الجهاز الخارجي يكتب في حقل الباركود بلا لوحة مفاتيح. The camera can be hidden, and an external device scanner types into the barcode field with no soft keyboard.
-  const [cameraOn, setCameraOn] = useState(true);
+  // إخفاء الكاميرا والتالف من إعدادات تبسيط العدّ، وماسح الجهاز الخارجي يكتب في حقل الباركود بلا لوحة مفاتيح.
+  // Hiding the camera and damaged entry lives in the counting-simplification settings; an external device scanner types into the barcode field with no soft keyboard.
   const [deviceScanner, setDeviceScanner] = useState(false);
   const [manual, setManual] = useState('');
   const manualRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -221,12 +221,15 @@ export const App = () => {
   const [showMine, setShowMine] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   // الإضاءة (الفلاش) لا تُحفظ: تُطفأ مع كل فتح للكاميرا. The torch is not saved: it goes off each time the camera opens.
   const [torch, setTorch] = useState(false);
   // تقرير المهمة للمشرف. The supervisor's task report.
   const [showReport, setShowReport] = useState(false);
   const [report, setReport] = useState<TaskReport | null>(null);
   const [reportMsg, setReportMsg] = useState('');
+  // تنبيه غير خطأ في شاشة التقرير (مثلاً شُورك CSV نصاً). A non-error notice on the report screen (e.g. the CSV shared as text).
+  const [reportNotice, setReportNotice] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
   const [mine, setMine] = useState<MyCount[]>([]);
   // العدّة المطلوب تأكيد إبطالها (خطوة تأكيد ثانية). The count awaiting void confirmation (a second step).
@@ -258,9 +261,20 @@ export const App = () => {
   useEffect(() => {
     void api.isSignedIn().then(setSignedIn);
     void loadQueue(AsyncStorage).then(setQueue);
-    void loadSettings(AsyncStorage).then(setSettings);
+    // الإعدادات مع ترحيل مفتاح الكاميرا القديم إليها مرة واحدة. Settings, migrating the old camera key into them once.
+    void (async () => {
+      const [raw, legacy] = await Promise.all([
+        AsyncStorage.getItem(SETTINGS_KEY).catch(() => null),
+        AsyncStorage.getItem(CAMERA_KEY).catch(() => null),
+      ]);
+      const merged = withLegacyCamera(parseSettings(raw), raw, legacy);
+      setSettings(merged);
+      if (legacy !== null) {
+        void saveSettings(AsyncStorage, merged);
+        void AsyncStorage.removeItem(CAMERA_KEY).catch(() => undefined);
+      }
+    })();
     // آخر مهمة مختارة تبقى متاحة دون اتصال. The last chosen task stays available offline.
-    void AsyncStorage.getItem(CAMERA_KEY).then((v) => setCameraOn(v !== 'off'));
     void AsyncStorage.getItem(DEVICE_SCANNER_KEY).then((v) => setDeviceScanner(v === 'on'));
     void AsyncStorage.getItem(TASK_KEY).then((raw) => {
       if (raw) setTask(JSON.parse(raw) as TaskLite);
@@ -509,13 +523,6 @@ export const App = () => {
     }
     setMessage('');
     changeSettings({ ...settings, barcodeTypes: next });
-  };
-  const toggleCamera = (): void => {
-    setTorch(false);
-    setCameraOn((on) => {
-      void AsyncStorage.setItem(CAMERA_KEY, on ? 'off' : 'on');
-      return !on;
-    });
   };
   const toggleDeviceScanner = (): void => {
     setDeviceScanner((on) => {
@@ -794,7 +801,8 @@ export const App = () => {
       </Screen>
     );
 
-  if (damaging)
+  // إخفاء التالف كلي: لا زر ولا شاشة. Hiding damaged is total: no button and no screen.
+  if (damaging && !settings.hideDamaged)
     return (
       <Screen title="تسجيل كمية تالفة" subtitle="تُحسب منفصلة عن العدّ السليم، والصورة إلزامية">
         <Field
@@ -881,6 +889,7 @@ export const App = () => {
     setShowReport(true);
     setReport(null);
     setReportMsg('');
+    setReportNotice('');
     setReportBusy(true);
     try {
       setReport(await loadTaskReport(api, task.id));
@@ -889,15 +898,46 @@ export const App = () => {
     }
     setReportBusy(false);
   };
-  const shareCsv = async (): Promise<void> => {
+  // مشاركة ملف حقيقي عبر تطبيقات الجهاز؛ الوحدتان الأصليتان تُحمَّلان عند الحاجة فقط، فبناء قديم بلا هما يشارك CSV نصاً كما كان ولا ينهار.
+  // Sharing a real file through the device apps; the native modules load only when needed, so an old build without them shares the CSV as text as before instead of crashing.
+  const shareReportFile = async (kind: ReportFileKind): Promise<void> => {
     if (!task || reportBusy) return;
     setReportBusy(true);
     setReportMsg('');
+    setReportNotice('');
     try {
-      const csv = await loadResultsCsv(api, task.id);
-      await Share.share({ title: csvTitle(task.taskNo), message: csv });
+      const outcome = await shareReport(
+        {
+          download: (k) => downloadReport(api, task.id, k),
+          isAvailable: async () => {
+            const Sharing = await import('expo-sharing');
+            return Sharing.isAvailableAsync();
+          },
+          writeFile: async (name, content) => {
+            const { File, Paths } = await import('expo-file-system');
+            const file = new File(Paths.cache, name);
+            await file.write(content);
+            return file.uri;
+          },
+          shareFile: async (uri, file) => {
+            const Sharing = await import('expo-sharing');
+            await Sharing.shareAsync(uri, {
+              mimeType: file.mimeType,
+              UTI: file.uti,
+              dialogTitle: file.dialogTitle,
+            });
+          },
+          shareText: async (title, message) => {
+            await Share.share({ title, message });
+          },
+        },
+        task,
+        kind,
+      );
+      if (outcome === 'text')
+        setReportNotice('شُورك CSV نصاً لأن مشاركة الملفات غير متاحة في هذا البناء من التطبيق');
     } catch (e) {
-      setReportMsg(reportErrorMessage(e));
+      setReportMsg(shareErrorMessage(e, kind));
     }
     setReportBusy(false);
   };
@@ -909,6 +949,7 @@ export const App = () => {
         subtitle={`#${task.taskNo} ${task.title}${report?.frozen ? ' · نتيجة مجمَّدة' : ''}`}
       >
         <Notice tone="error" text={reportMsg} />
+        <Notice tone="warning" text={reportNotice} />
         {reportBusy && !report && <Notice text="جارٍ التحميل…" />}
         {report && (
           <>
@@ -942,11 +983,19 @@ export const App = () => {
           </>
         )}
         <Btn
-          title={reportBusy ? 'جارٍ العمل…' : 'مشاركة النتائج (CSV)'}
+          title={reportBusy ? 'جارٍ العمل…' : 'مشاركة النتائج ملف CSV'}
           variant="primary"
           disabled={reportBusy}
           onPress={() => {
-            shareCsv().catch((e: Error) => setReportMsg(e.message));
+            shareReportFile('csv').catch((e: Error) => setReportMsg(e.message));
+          }}
+        />
+        <Btn
+          title="مشاركة التقرير ملف PDF"
+          variant="secondary"
+          disabled={reportBusy}
+          onPress={() => {
+            shareReportFile('pdf').catch((e: Error) => setReportMsg(e.message));
           }}
         />
         <Btn
@@ -1049,6 +1098,8 @@ export const App = () => {
       </Screen>
     );
 
+  if (showGuide) return <GuideScreen onBack={() => setShowGuide(false)} />;
+
   if (showSettings)
     return (
       <Screen title="الإعدادات" subtitle="تُحفظ على هذا الجهاز">
@@ -1073,6 +1124,38 @@ export const App = () => {
             />
           </View>
           <Text style={styles.itemSub}>اهتزاز قصير عند كل قراءة، ومضاعف للخطأ والتحذير.</Text>
+        </Card>
+        <Card>
+          <Text style={styles.itemName}>تبسيط العدّ</Text>
+          <View style={styles.reportLine}>
+            <Text style={styles.itemName}>إخفاء تسجيل التالف</Text>
+            <Switch
+              accessibilityLabel="إخفاء تسجيل التالف"
+              value={settings.hideDamaged}
+              onValueChange={(v) => {
+                if (v) setDamaging(false);
+                changeSettings({ ...settings, hideDamaged: v });
+              }}
+            />
+          </View>
+          <Text style={styles.itemSub}>
+            يختفي زر «تسجيل تالف» كلياً من شاشة العدّ، لمن لا يتعامل مع الكميات التالفة.
+          </Text>
+          <View style={styles.reportLine}>
+            <Text style={styles.itemName}>إخفاء الكاميرا</Text>
+            <Switch
+              accessibilityLabel="إخفاء الكاميرا"
+              value={settings.hideCamera}
+              onValueChange={(v) => {
+                if (v) setTorch(false);
+                changeSettings({ ...settings, hideCamera: v });
+              }}
+            />
+          </View>
+          <Text style={styles.itemSub}>
+            تخفى كاميرا المسح وزر الإضاءة من شاشة العدّ؛ يبقى المسح بقارئ الجهاز والإدخال اليدوي
+            والطابور كما هي.
+          </Text>
         </Card>
         {(['1d', '2d'] as const).map((dim) => (
           <Card key={dim}>
@@ -1142,6 +1225,7 @@ export const App = () => {
             loadTasks().catch((e: Error) => setMessage(e.message));
           }}
         />
+        <Btn title="الشروحات خطوة بخطوة" variant="secondary" onPress={() => setShowGuide(true)} />
         <Btn title="الإعدادات" variant="ghost" onPress={() => setShowSettings(true)} />
         <Notice text={message} />
       </Screen>
@@ -1174,6 +1258,8 @@ export const App = () => {
   // معاينة ناتج التعبير قبل الحفظ (6*24 ← = 144)؛ undefined لرقم عادي فلا تظهر.
   // Preview of the expression result before saving (6*24 → = 144); undefined for a plain number.
   const qtyExpr = isQuantityExpression(qty) ? evaluateQuantity(qty) : undefined;
+  // تبسيط العدّ: التالف والكاميرا يظهران أو يختفيان بحسب الإعدادات، والباقي ثابت. Counting simplification: damaged and camera show or hide per settings; the rest is unchanged.
+  const vis = countingVisibility(settings);
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -1204,30 +1290,23 @@ export const App = () => {
         </Pressable>
       )}
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <View style={styles.row2}>
-          <Btn
-            flex
-            title={cameraOn ? 'إخفاء الكاميرا' : 'إظهار الكاميرا'}
-            variant={cameraOn ? 'secondary' : 'primary'}
-            onPress={toggleCamera}
-          />
-          <Btn
-            flex
-            title={deviceScanner ? 'ماسح الجهاز: مفعّل' : 'ماسح الجهاز'}
-            variant={deviceScanner ? 'primary' : 'secondary'}
-            onPress={toggleDeviceScanner}
-          />
-        </View>
         <Btn
-          title="تسجيل تالف (بصورة)"
-          variant="secondary"
-          onPress={() => {
-            setMessage('');
-            setDmg({ barcode: recent[0]?.barcode ?? '', qty: '1' });
-            setDamaging(true);
-          }}
+          title={deviceScanner ? 'ماسح الجهاز: مفعّل' : 'ماسح الجهاز'}
+          variant={deviceScanner ? 'primary' : 'secondary'}
+          onPress={toggleDeviceScanner}
         />
-        {cameraOn && (
+        {vis.damaged && (
+          <Btn
+            title="تسجيل تالف (بصورة)"
+            variant="secondary"
+            onPress={() => {
+              setMessage('');
+              setDmg({ barcode: recent[0]?.barcode ?? '', qty: '1' });
+              setDamaging(true);
+            }}
+          />
+        )}
+        {vis.camera && (
           <View style={styles.cameraBox}>
             {permission?.granted ? (
               <CameraView
@@ -1250,7 +1329,7 @@ export const App = () => {
             <View pointerEvents="none" style={styles.frame} />
           </View>
         )}
-        {cameraOn && permission?.granted && (
+        {vis.camera && permission?.granted && (
           <Btn
             title={torch ? 'الإضاءة: مفعّلة' : 'الإضاءة'}
             variant={torch ? 'primary' : 'secondary'}
@@ -1454,6 +1533,7 @@ export const App = () => {
           />
           <Btn flex title="الطابور" onPress={() => setShowQueue(true)} />
         </View>
+        <Btn title="الشروحات خطوة بخطوة" variant="secondary" onPress={() => setShowGuide(true)} />
         <Btn title="الإعدادات" variant="secondary" onPress={() => setShowSettings(true)} />
         <Btn
           title="تقرير المهمة (للمشرف)"

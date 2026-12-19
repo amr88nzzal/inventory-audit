@@ -27,7 +27,7 @@ import type { PermissionService, RequirePermission } from '../rbac';
 import { tableFromUpload } from '../import-file';
 import { listBalances, uploadBalances } from './balances';
 import { cycleImport } from './cycle-import';
-import { exportTaskReport } from './reports';
+import { exportTaskPdf, exportTaskReport } from './reports';
 import type { ReportKind } from './reports';
 import { scopeOptions } from './scope-options';
 import { approveVariance, listVarianceApprovals } from './approvals';
@@ -53,6 +53,7 @@ const uploadQuerySchema = z
   .object({
     mode: z.enum(['preview', 'apply']).default('preview'),
     skipInvalid: z.enum(['true', 'false']).default('false'),
+    hideAbsent: z.enum(['true', 'false']).default('false'),
   })
   .strict();
 const balancesQuerySchema = paginationSchema.extend({ q: z.string().trim().max(100).optional() });
@@ -141,10 +142,7 @@ export const createTaskRouter = (
           actorOf(req),
           idParam(req),
           parseBalancesRows(tableFromUpload(req.body)),
-          {
-            mode: q.mode,
-            skipInvalid: q.skipInvalid === 'true',
-          },
+          { mode: q.mode, skipInvalid: q.skipInvalid === 'true' },
         );
         res.json({ data, meta: {} });
       } catch (err) {
@@ -188,6 +186,7 @@ export const createTaskRouter = (
           {
             mode: q.mode,
             skipInvalid: q.skipInvalid === 'true',
+            hideAbsent: q.hideAbsent === 'true',
           },
         );
         res.json({ data, meta: {} });
@@ -205,7 +204,16 @@ export const createTaskRouter = (
     '/tasks/:id/reports/:kind',
     requirePermission('inventory.task.read_all'),
     async (req, res) => {
-      const kind = String(req.params['kind']) as ReportKind;
+      const kind = String(req.params['kind']) as ReportKind | 'pdf';
+      if (kind === 'pdf') {
+        const out = await exportTaskPdf(deps, actorOf(req), idParam(req));
+        res
+          .type('application/pdf')
+          .setHeader('Content-Disposition', `attachment; filename="${out.filename}"`)
+          .setHeader('Cache-Control', 'no-store');
+        res.send(out.pdf);
+        return;
+      }
       if (!['summary', 'readings', 'uncounted', 'combined'].includes(kind))
         throw new AppError('NOT_FOUND', 404, 'Not found');
       const out = await exportTaskReport(deps, actorOf(req), idParam(req), kind);

@@ -29,6 +29,7 @@ const TASK = {
   closedAt: null,
   cancelledAt: null,
   balancesCount: 0,
+  exportState: null,
   balancesUploadedAt: null,
   assignees: [{ userId: 'u1', displayName: 'أنا' }],
   version: 3,

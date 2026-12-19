@@ -11,6 +11,9 @@ export interface NavItem {
 }
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: '/', icon: 'home', labelKey: 'nav.home' },
+  // الشروحات لكل الأدوار وضمن أول خمسة لتظهر في الشريط السفلي على الهاتف.
+  // The guide is for every role and within the first five so it reaches the phone bottom bar.
+  { to: '/guide', icon: 'guide', labelKey: 'nav.guide' },
   {
     to: '/warehouses',
     icon: 'warehouse',
