@@ -63,6 +63,7 @@ import type { RecentScan } from './src/recent-scans';
 import { loadLocations, loadSavedLocation, locationLabel, saveLocation } from './src/locations';
 import type { Loc } from './src/locations';
 import { colors, toneColor } from './src/theme';
+import { GuideScreen } from './src/guide-screen';
 import { Btn, Card, Field, Notice, Screen } from './src/ui';
 import { buildScanOp, NOTE_MAX, parseNote, parseQuantity, sendScanOp } from './src/scan-events';
 import { linkBarcodeToItem, searchItems } from './src/item-search';
@@ -220,6 +221,7 @@ export const App = () => {
   const [showMine, setShowMine] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   // الإضاءة (الفلاش) لا تُحفظ: تُطفأ مع كل فتح للكاميرا. The torch is not saved: it goes off each time the camera opens.
   const [torch, setTorch] = useState(false);
   // تقرير المهمة للمشرف. The supervisor's task report.
@@ -1096,6 +1098,8 @@ export const App = () => {
       </Screen>
     );
 
+  if (showGuide) return <GuideScreen onBack={() => setShowGuide(false)} />;
+
   if (showSettings)
     return (
       <Screen title="الإعدادات" subtitle="تُحفظ على هذا الجهاز">
@@ -1221,6 +1225,7 @@ export const App = () => {
             loadTasks().catch((e: Error) => setMessage(e.message));
           }}
         />
+        <Btn title="الشروحات خطوة بخطوة" variant="secondary" onPress={() => setShowGuide(true)} />
         <Btn title="الإعدادات" variant="ghost" onPress={() => setShowSettings(true)} />
         <Notice text={message} />
       </Screen>
@@ -1528,6 +1533,7 @@ export const App = () => {
           />
           <Btn flex title="الطابور" onPress={() => setShowQueue(true)} />
         </View>
+        <Btn title="الشروحات خطوة بخطوة" variant="secondary" onPress={() => setShowGuide(true)} />
         <Btn title="الإعدادات" variant="secondary" onPress={() => setShowSettings(true)} />
         <Btn
           title="تقرير المهمة (للمشرف)"

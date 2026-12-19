@@ -243,3 +243,5 @@ export {
 } from './csv-mapping';
 export type { CsvEncoding, CsvTable, MappingTarget } from './csv-mapping';
 export { encodeCode128 } from './code128';
+export { GUIDE_FAQ, GUIDE_STEPS, filterGuideFaq, filterGuideSteps, guideMatches } from './guide';
+export type { GuideFaq, GuideRole, GuideStep, GuideText } from './guide';
