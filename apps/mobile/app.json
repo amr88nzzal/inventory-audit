@@ -45,7 +45,11 @@
       }
     },
     "extra": {
-      "apiUrl": "https://inv.amrodev.com"
-    }
+      "apiUrl": "https://inv.amrodev.com",
+      "eas": {
+        "projectId": "56158f59-bdd1-4116-a31e-0dea8b414e8c"
+      }
+    },
+    "owner": "amr.nzzal"
   }
 }

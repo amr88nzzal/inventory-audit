@@ -36,6 +36,13 @@ describe('app identity config', () => {
     expect(app.android.adaptiveIcon.foregroundImage).toBe('./assets/adaptive-icon.png');
     expect(app.ios.bundleIdentifier).toBe('com.amrodev.inventory');
   });
+  it('carries the Expo account identity so server pulls never conflict on app.json', () => {
+    // هوية حساب Expo مودعة في المستودع؛ بدونها يعيد eas init كتابة الملف على السيرفر فيتعارض كل سحب.
+    // The Expo identity lives in the repo; otherwise eas init rewrites app.json on the server and every pull conflicts.
+    expect(app.owner).toBe('amr.nzzal');
+    expect(app.extra.eas.projectId).toBe('56158f59-bdd1-4116-a31e-0dea8b414e8c');
+    expect(JSON.stringify(app)).not.toContain('RECORD_AUDIO');
+  });
   it('asks only for the camera, with an Arabic reason, and never the microphone', () => {
     expect(app.android.permissions).toEqual(['android.permission.CAMERA']);
     const camera = app.plugins.find((p: any) => Array.isArray(p) && p[0] === 'expo-camera');
