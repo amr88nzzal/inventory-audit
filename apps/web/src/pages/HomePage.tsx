@@ -29,7 +29,8 @@ interface Summary {
     title: string;
     warehouseName: string;
     blindCount: boolean;
-    balancesCount: number;
+    // null في مهمة عمياء لغير read_all: يُخفى التقدم. Null on a blind task without read_all: progress is hidden.
+    balancesCount: number | null;
     countedItems: number | null;
   }[];
 }
@@ -90,7 +91,7 @@ const TasksOverview = () => {
           </Title>
           {s.inProgress.map((k) => {
             const pct =
-              k.countedItems !== null && k.balancesCount > 0
+              k.countedItems !== null && k.balancesCount !== null && k.balancesCount > 0
                 ? Math.min(100, Math.round((k.countedItems / k.balancesCount) * 100))
                 : null;
             return (
@@ -108,7 +109,7 @@ const TasksOverview = () => {
                       {k.warehouseName}
                     </Text>
                   </Group>
-                  {k.countedItems === null ? (
+                  {k.countedItems === null || k.balancesCount === null ? (
                     <Text size="sm" c="dimmed">
                       {t('home.blindHidden')}
                     </Text>

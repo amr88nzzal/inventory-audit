@@ -17,6 +17,7 @@ describe('progressOf', () => {
   it('hides progress for blind counts, no balance, or no row', () => {
     expect(progressOf({ id: 'a', balancesCount: 10, countedItems: null })).toBeNull();
     expect(progressOf({ id: 'a', balancesCount: 0, countedItems: 3 })).toBeNull();
+    expect(progressOf({ id: 'a', balancesCount: null, countedItems: 3 })).toBeNull();
     expect(progressOf(undefined)).toBeNull();
   });
   it('shows 0 percent for a started task with nothing counted', () => {

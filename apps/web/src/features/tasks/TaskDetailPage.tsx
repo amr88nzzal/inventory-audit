@@ -90,15 +90,25 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
   const draft = k.status === 'draft';
   const noAssignees = k.assignees.length === 0;
   const yes = (b: boolean) => t(b ? 'common.yes' : 'common.no');
+  // قيم null (مهمة عمياء لغير read_all أو غير مضبوطة) تُخفى ولا تُعرض كرقم. Null values (blind task without read_all, or unset) are hidden, never shown as a number.
   const fields: [string, string][] = [
     [t('tasks.warehouse'), k.warehouseName],
     [t('tasks.startsAt'), formatDateTime(k.startsAt, i18n.language)],
     [t('tasks.blindCount'), yes(k.blindCount)],
     [t('tasks.aggregateLocations'), yes(k.aggregateLocations)],
-    [t('tasks.tolerancePct'), k.tolerancePct ?? '—'],
+    ...(k.tolerancePct !== null
+      ? [[t('tasks.tolerancePct'), k.tolerancePct] as [string, string]]
+      : []),
     [t('tasks.scopeCategories'), k.scopeCategories?.join('، ') ?? t('tasks.scopeAll')],
     [t('tasks.scopeSuppliers'), k.scopeSuppliers?.join('، ') ?? t('tasks.scopeAll')],
-    [t('tasks.balances'), t('tasks.balancesCount', { count: k.balancesCount })],
+    ...(k.balancesCount !== null
+      ? [
+          [t('tasks.balances'), t('tasks.balancesCount', { count: k.balancesCount })] as [
+            string,
+            string,
+          ],
+        ]
+      : []),
     [t('tasks.startedAt'), formatDateTime(k.startedAt, i18n.language)],
     [t('tasks.closedAt'), formatDateTime(k.closedAt, i18n.language)],
     [t('tasks.cancelledAt'), formatDateTime(k.cancelledAt, i18n.language)],

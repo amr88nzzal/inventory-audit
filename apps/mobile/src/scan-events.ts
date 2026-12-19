@@ -1,3 +1,4 @@
+import { evaluateQuantity } from '@inventory/shared';
 import type { QueuedOp } from '@inventory/shared';
 import { ApiError } from './api';
 
@@ -41,16 +42,16 @@ export const buildScanOp = (input: {
   },
 });
 
-// يقبل الأرقام العربية والفاصلة العربية؛ يعيد null لما لا يصلح كمية موجبة (حتى 3 منازل).
-// Accepts Arabic digits and the Arabic comma; returns null for anything that is not a positive quantity (up to 3 decimals).
-export const parseQuantity = (text: string): string | null => {
-  const t = text
-    .trim()
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/[٫,،]/g, '.');
-  if (!/^\d{1,12}(\.\d{1,3})?$/.test(t)) return null;
-  return Number(t) > 0 ? t : null;
-};
+// كمية موجبة أو تعبير حسابي (6*24) بأرقام عربية/فارسية/غربية؛ يعيد الناتج نصاً عشرياً يطابق
+// مخطط الخادم (حتى 14 رقماً صحيحاً و6 منازل، تقريب 6 لا 4 كما في القديم)، وnull لما لا يصلح.
+// تغيّر مقصود عن السابق: كان يقبل رقماً صرفاً حتى 12 رقماً و3 منازل فقط ويرفض ما زاد؛
+// الآن التعبيرات مقبولة والمنازل حتى 6 (وما زاد يُقرَّب لا يُرفض).
+// A positive quantity or an arithmetic expression (6*24) in Arabic/Persian/Western digits;
+// returns the result as a decimal string matching the server schema (up to 14 integer digits
+// and 6 decimals, rounded to 6 not the old system's 4), null for anything invalid.
+// Intentional change: previously a plain number only, up to 12 digits and 3 decimals, rejecting
+// more; now expressions are accepted and decimals go to 6 (extra places are rounded, not rejected).
+export const parseQuantity = (text: string): string | null => evaluateQuantity(text);
 
 // ملاحظة السطر: فراغ = بلا ملاحظة، وإلا 1–200 محرفاً؛ null إن زادت عن الحد.
 // Line note: blank = no note, else 1–200 chars; null when over the limit.

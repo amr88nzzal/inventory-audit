@@ -44,6 +44,11 @@ describe('stepQty', () => {
     expect(stepQty('٣', 1)).toBe('4');
     expect(stepQty('0.1', 1)).toBe('1.1');
     expect(stepQty('0.118', 1)).toBe('1.118');
+    expect(stepQty('0.333333', 1)).toBe('1.333333');
+  });
+  it('steps from an expression result', () => {
+    expect(stepQty('6*24', 1)).toBe('145');
+    expect(stepQty('٦*٢٤', -1)).toBe('143');
   });
   it('an invalid text restarts from 1', () => {
     expect(stepQty('abc', 1)).toBe('2');

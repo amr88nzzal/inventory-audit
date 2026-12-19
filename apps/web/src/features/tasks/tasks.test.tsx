@@ -245,6 +245,30 @@ describe('task detail', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('a blind task with null balance/tolerance/closing values hides those fields', async () => {
+    detail(
+      {
+        ...T1,
+        status: 'in_progress',
+        blindCount: true,
+        balancesCount: null,
+        balancesUploadedAt: null,
+        tolerancePct: null,
+        closingNote: null,
+      },
+      {},
+      ['inventory.task.read', 'inventory.task.scan'],
+    );
+    const { container } = await renderApp('/tasks/t1');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
+      '#7 — جرد نهاية العام',
+    );
+    expect(screen.queryByText(/^\d+ صنف$/)).not.toBeInTheDocument();
+    expect(screen.queryByText('نسبة التفاوت %')).not.toBeInTheDocument();
+    expect(screen.queryByText('ملاحظة الإغلاق')).not.toBeInTheDocument();
+    expect(container.textContent ?? '').not.toMatch(/NaN|null/);
+  });
+
   it('start is disabled with a reason while nobody is assigned', async () => {
     detail({ ...T1, assignees: [] });
     await renderApp('/tasks/t1');

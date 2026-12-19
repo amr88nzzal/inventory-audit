@@ -19,7 +19,9 @@ export interface Task {
   startedAt: string | null;
   closedAt: string | null;
   cancelledAt: string | null;
-  balancesCount: number;
+  // في مهمة عمياء لغير read_all تُخفى قيم الرصيد/التفاوت/الإغلاق (null) فلا تُعرض.
+  // On a blind task without read_all, balance/tolerance/closing values are hidden (null) and never shown.
+  balancesCount: number | null;
   balancesUploadedAt: string | null;
   assignees: { userId: string; displayName: string }[];
   version: number;

@@ -332,7 +332,8 @@
     "balancesLink": "Balance snapshot",
     "scansLink": "Scan log",
     "resultsLink": "Results and variances",
-    "countLink": "Count from the browser"
+    "countLink": "Count from the browser",
+    "toleranceHidden": "Hidden in blind counting; kept unchanged on save"
   },
   "balances": {
     "intro": "Upload a CSV of barcode and quantity (in the base unit). An upload replaces the previous snapshot entirely, and it freezes when the task starts.",
@@ -423,7 +424,9 @@
     "reconciliationNotClosed": "The reconciliation file is available only after the task is closed.",
     "export": "Export CSV",
     "damaged": "Damaged",
-    "damagedQuantity": "Total damaged"
+    "damagedQuantity": "Total damaged",
+    "balancesNotLinked": "No balance snapshot is linked to this task despite counts existing: the variances shown are fictitious, not a \"match\", and closing and export are blocked until balances are linked.",
+    "balancesAllZero": "Every linked balance is zero despite counts existing: verify the snapshot link before approving or exporting variances."
   },
   "close": {
     "open": "Close task",
@@ -551,6 +554,13 @@
     "modeConfirm": "Confirm quantity",
     "modeQuickHint": "Quick: every scan saves at once with the quantity shown (1 by default). Best for counting pieces one by one.",
     "modeConfirmHint": "Confirm quantity: scan to see the item card; the cursor jumps to the selected quantity. Type a quantity or a simple formula such as 4*24+6*12 and press Enter. Best for large quantities.",
+    "modePlusOne": "+1",
+    "modePlusOneHint": "+1: every scan saves at once with a locked quantity of 1 (a ×24 box barcode adds one box = 24). Repeats are intended here, and manual search adds 1 too. It cannot combine with damaged mode.",
+    "plusOneQtyHint": "Locked in +1 mode: every scan = 1",
+    "damagedPlusOneHint": "Not available in +1 mode; switch mode to record damaged items.",
+    "cardRepeat": "You counted this item before: {{qty}} {{unit}} ({{entries}} earlier entries); the new entry will add to it.",
+    "resultRepeat": "Note: you counted this item before ({{prev}} {{unit}}); added {{added}}, your total is now {{total}} {{unit}}.",
+    "resultRepeatUnknown": "Note: you scanned this unknown barcode before in this session ({{count}} time(s)); it was saved again.",
     "exprResult": "= {{value}}",
     "exprInvalid": "Invalid formula",
     "sound": "Result sound",

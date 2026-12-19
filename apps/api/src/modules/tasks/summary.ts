@@ -14,8 +14,9 @@ export interface TaskSummary {
     warehouseName: string;
     blindCount: boolean;
     startedAt: string | null;
-    /** أصناف الرصيد النظري (قد تكون 0 إن لم يُرفع). Theoretical-balance items (0 when none was uploaded). */
-    balancesCount: number;
+    /** أصناف الرصيد النظري (قد تكون 0 إن لم يُرفع)؛ null في عدّ أعمى لغير حامل read_all.
+     * Theoretical-balance items (0 when none was uploaded); null in a blind count without read_all. */
+    balancesCount: number | null;
     /** أصناف عُدَّت فعلاً (دون الملغاة)؛ null حين يُخفى التقدم. Items actually counted (voids excluded); null when progress is hidden. */
     countedItems: number | null;
   }[];
@@ -104,8 +105,9 @@ export const taskSummary = (deps: TaskDeps, actor: Actor, seeAll: boolean): Prom
         warehouseName: r.warehouse_name,
         blindCount: r.blind_count,
         startedAt: r.started_at ? r.started_at.toISOString() : null,
-        balancesCount: r.balances_count,
-        // العدّ الأعمى: من لا يرى النتائج لا يرى التقدم أيضاً. Blind count: whoever cannot see results cannot see progress either.
+        // العدّ الأعمى: من لا يرى النتائج لا يرى التقدم ولا حجم لقطة الرصيد أيضاً.
+        // Blind count: whoever cannot see results sees neither progress nor the balance snapshot's size.
+        balancesCount: r.blind_count && !seeAll ? null : r.balances_count,
         countedItems: r.blind_count && !seeAll ? null : (counted.get(r.id) ?? 0),
       })),
     };
