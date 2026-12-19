@@ -35,6 +35,21 @@ import { usePermission } from '../../auth/AuthProvider';
 import { RegisterUnknownModal } from '../pending-items/RegisterUnknownModal';
 import { CameraScanner } from './CameraScanner';
 import { parseScansSearch } from './TaskScansPage';
+import {
+  discardFailed,
+  enqueueCount,
+  failureStatus,
+  loadCountQueue,
+  markFailed,
+  markSent,
+  nextDue,
+  payloadOf,
+  queueStats,
+  retryFailed,
+  saveCountQueue,
+  wakePending,
+} from './count-queue';
+import type { CountQueue, CountQueuePayload } from './count-queue';
 import { formatQty, sessionStats, stepQty, toBase } from './count-utils';
 import type { SessionEntry } from './count-utils';
 import type { Task } from './types';
@@ -157,6 +172,12 @@ export const TaskCountPage = ({ id }: { id: string }) => {
   // عدد الإرسالات في الطابور (جارٍ + منتظر). Number of submits in the queue (running + waiting).
   const [pendingCount, setPendingCount] = useState(0);
   const busy = pendingCount > 0;
+  // طابور القراءات الدائم (انقطاع قصير): معلّقة/فاشلة محفوظة في المتصفح حتى تصل الخادم.
+  // The durable readings queue (brief drop): pending/failed readings kept in the browser until they reach the server.
+  const [queueOps, setQueueOps] = useState<CountQueue>(() => loadCountQueue(id));
+  const [queueSending, setQueueSending] = useState(false);
+  const queueOpsRef = useRef<CountQueue>(queueOps);
+  const flushingRef = useRef(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   // سجل الجلسة كاملاً (لا يُقصّ مثل قائمة آخر الإدخالات) لعدّادات الأداء. The full session log (not trimmed like the recent list) for the stats.
   const [log, setLog] = useState<SessionEntry[]>([]);
@@ -221,8 +242,6 @@ export const TaskCountPage = ({ id }: { id: string }) => {
       ).data,
     retry: false,
   });
-  // معرّف الحدث المعلّق بعد فشل شبكة. The id of an event left pending by a network failure.
-  const pending = useRef<{ key: string; id: string } | null>(null);
   // طابور الإرسال المتسلسل ومفاتيح الإرسالات الجارية/المنتظرة لكبح ازدواج Enter لنفس الإدخال فقط.
   // The serial submit queue and the keys of running/waiting submits, to suppress only a doubled Enter on one entry.
   const queueRef = useRef<Promise<void>>(Promise.resolve());
@@ -392,6 +411,182 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     if (running) barcodeRef.current?.focus();
   }, [running]);
 
+  // حفظ الطابور بعد كل تغيير: إعادة التحميل في أي لحظة تستأنف من هنا.
+  // Persist the queue after every change: a reload at any moment resumes from here.
+  const persistQueue = (next: CountQueue): boolean => {
+    queueOpsRef.current = next;
+    setQueueOps(next);
+    return saveCountQueue(id, next);
+  };
+
+  // نجاح إرسال قراءة من الطابور (فورياً أو بعد انقطاع): بطاقة النتيجة وسجل الجلسة كما في الإرسال المباشر.
+  // A queued reading reached the server (at once or after a drop): outcome card and session log as with a direct send.
+  const applyQueuedSuccess = (payload: CountQueuePayload, res: ScanResult) => {
+    const { meta } = payload;
+    const code = meta.barcode;
+    const qty = meta.quantity;
+    const unknownItem = res.unknownItem === true;
+    const name = !unknownItem && res.status !== 'duplicate' ? meta.name : null;
+    const unitLabel = meta.unitName
+      ? ` ${meta.unitName}`
+      : meta.baseUnit
+        ? ` ${meta.baseUnit}`
+        : '';
+    const prevUnknown = sessionUnknownRef.current.get(code) ?? 0;
+    const isRepeat =
+      res.status === 'created' &&
+      !meta.damaged &&
+      meta.mode !== 'plusOne' &&
+      (unknownItem ? prevUnknown > 0 : meta.name !== null && meta.mineEntries > 0);
+    const outcomeNext: Outcome =
+      res.status === 'duplicate'
+        ? { tone: 'warning', title: code, detail: t('count.resultDuplicate') }
+        : unknownItem
+          ? {
+              tone: isRepeat ? 'warning' : 'error',
+              title: t('count.resultUnknown'),
+              detail: isRepeat ? t('count.resultRepeatUnknown', { count: prevUnknown }) : code,
+            }
+          : isRepeat && meta.name && meta.baseUnit
+            ? {
+                tone: 'warning',
+                title: name ?? code,
+                detail: t('count.resultRepeat', {
+                  prev: formatQty(meta.mineBaseQuantity),
+                  added: `${formatQty(qty)}${unitLabel}`,
+                  total: formatQty(Number(meta.mineBaseQuantity) + toBase(qty, meta.unitFactor)),
+                  unit: meta.baseUnit,
+                }),
+              }
+            : {
+                tone: meta.damaged ? 'warning' : 'success',
+                title: name ?? code,
+                detail: t(meta.damaged ? 'count.resultDamaged' : 'count.resultSaved', {
+                  qty: `${formatQty(qty)}${unitLabel}`,
+                }),
+              };
+    setOutcome(outcomeNext);
+    beep(outcomeNext.tone);
+    if (res.status === 'created' && unknownItem && !meta.damaged)
+      sessionUnknownRef.current.set(code, prevUnknown + 1);
+    if (res.status !== 'duplicate' && meta.name && !meta.damaged) {
+      setCard((prev) =>
+        prev && prev.barcode === code && prev.found
+          ? {
+              ...prev,
+              mine: {
+                entries: prev.mine.entries + 1,
+                baseQuantity: String(
+                  Math.round(
+                    (Number(prev.mine.baseQuantity) + toBase(qty, meta.unitFactor)) * 1000,
+                  ) / 1000,
+                ),
+              },
+            }
+          : prev,
+      );
+    }
+    const entry: Entry = {
+      id: res.id,
+      barcode: code,
+      unitId: meta.unitId,
+      unitName: meta.unitName,
+      locationId: meta.locationId,
+      locationCode: meta.locationCode,
+      name,
+      quantity: qty,
+      status: res.status === 'duplicate' ? 'duplicate' : 'created',
+      unknownItem,
+      damaged: meta.damaged,
+    };
+    setEntries((prev) => [entry, ...prev].slice(0, KEEP));
+    if (res.status !== 'duplicate' && !meta.damaged)
+      setLog((prev) => [...prev, { id: res.id, key: meta.itemId ?? `bc:${code}` }]);
+  };
+
+  // تفريغ الطابور بالتسلسل: الأقدم أولاً، والشبكة المقطوعة توقف الباقي، والدائم يُركَن فاشلاً.
+  // Drain the queue serially: oldest first, a dead network stops the rest, permanent failures park as failed.
+  const flushQueue = async (): Promise<void> => {
+    if (flushingRef.current) return;
+    flushingRef.current = true;
+    setQueueSending(true);
+    try {
+      for (;;) {
+        const op = nextDue(queueOpsRef.current, Date.now());
+        if (!op) break;
+        const payload = payloadOf(op);
+        try {
+          const r = await api.post<ScanResult[]>(`/tasks/${id}/scans`, {
+            events: [payload.event],
+          });
+          const res = r.data[0];
+          if (!res || res.status === 'rejected') {
+            persistQueue(
+              markFailed(
+                queueOpsRef.current,
+                op.id,
+                { status: 422, message: res?.code ?? 'REJECTED' },
+                Date.now(),
+              ),
+            );
+            setOutcome({
+              tone: 'error',
+              title: payload.meta.barcode,
+              detail: t(REJECT_ERRORS[res?.code ?? ''] ?? 'count.queueFailedHint'),
+            });
+            beep('error');
+            continue;
+          }
+          persistQueue(markSent(queueOpsRef.current, op.id));
+          applyQueuedSuccess(payload, res);
+        } catch (e) {
+          const status = e instanceof ApiError ? e.status : 0;
+          const code = e instanceof ApiError ? e.code : 'NETWORK';
+          persistQueue(
+            markFailed(
+              queueOpsRef.current,
+              op.id,
+              { status: failureStatus(status), message: code },
+              Date.now(),
+            ),
+          );
+          // الشبكة مقطوعة: الباقي ينتظر عودتها. Offline: the rest waits for connectivity.
+          if (status === 0) break;
+        }
+      }
+    } finally {
+      flushingRef.current = false;
+      setQueueSending(false);
+    }
+  };
+  const flushRef = useRef(flushQueue);
+  flushRef.current = flushQueue;
+
+  // الاستئناف: عند فتح الشاشة، وعند عودة الاتصال، ودورياً لما حان موعد إعادة محاولته.
+  // Resume: on opening the screen, when connectivity returns, and periodically for due retries.
+  useEffect(() => {
+    void flushRef.current();
+    const onOnline = () => {
+      persistQueue(wakePending(queueOpsRef.current, Date.now()));
+      void flushRef.current();
+    };
+    window.addEventListener('online', onOnline);
+    const h = setInterval(() => void flushRef.current(), 3000);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      clearInterval(h);
+    };
+  }, [id]);
+
+  // تحذير قبل إغلاق التبويب وفي الطابور قراءات لم تصل بعد (وإن كانت محفوظة محلياً).
+  // Warn before closing the tab while readings are still undelivered (even though locally saved).
+  useEffect(() => {
+    if (queueOps.length === 0) return;
+    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [queueOps.length]);
+
   // معالجة لقطة إرسال واحدة داخل الطابور: بحث، ثم حفظ أو وقوف عند البطاقة في وضع التأكيد.
   // Processing one queued submit snapshot: lookup, then save, or stop at the card in confirm mode.
   const processSubmit = async (snap: SubmitSnapshot): Promise<void> => {
@@ -443,6 +638,12 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         return;
       }
     }
+    // التأكيد بلا بطاقة (انقطاع أثناء البحث) لا يُحفظ أعمى: يعود الباركود حتى يرى العدّاد الصنف.
+    // Confirm mode with no card (a drop during lookup) never saves blind: the barcode returns until the counter sees the item.
+    if (snap.mode === 'confirm' && snap.armed !== code && code && /^\S+$/u.test(code) && !info) {
+      fail('count.errConfirmOffline');
+      return;
+    }
     const snapUnit = snap.card?.item?.units.find((u) => u.id === snap.unitId) ?? null;
     // في السريع/+1 يفوز باركود التعبئة الممسوح؛ في التأكيد يبقى اختيار العدّاد الصريح بعد البطاقة.
     // In quick/+1 the scanned pack barcode wins; in confirm mode the counter's explicit choice after the card stands.
@@ -452,18 +653,18 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         : snap.card?.barcode === code
           ? snapUnit
           : (info?.matchedUnit ?? null);
-    const key = `${snap.damagedMode ? 'D' : 'C'}|${code}|${qty}|${snap.locationId ?? ''}|${unitFor?.id ?? ''}`;
-    const eventId = pending.current?.key === key ? pending.current.id : crypto.randomUUID();
     const base = {
-      id: eventId,
+      id: crypto.randomUUID(),
       barcode: code,
       quantity: qty,
       scannedAt: new Date().toISOString(),
       ...(snap.locationId ? { locationId: snap.locationId } : {}),
       ...(unitFor ? { unitId: unitFor.id } : {}),
     };
-    // التالف: تُرفع الصورة أولاً (مرة واحدة حتى لو أُعيدت المحاولة) ثم يُبنى الحدث بمعرّفها.
-    // Damaged: the photo is uploaded first (once even across retries), then the event is built with its id.
+    // التالف: تُرفع الصورة أولاً ثم يُبنى الحدث بمعرّفها؛ الصورة غير المرفوعة لا تُحفظ في الطابور
+    // (ملف لا يعيش في localStorage) فيعود الباركود للحقل عند فشل الرفع.
+    // Damaged: the photo uploads first, then the event carries its id; an unuploaded photo cannot
+    // live in the queue (a File does not survive localStorage), so an upload failure restores the barcode.
     let photoFileId: string | undefined;
     if (snap.damagedMode && snap.damagePhoto) {
       if (snap.damagePhoto.size > FILE_MAX_BYTES) {
@@ -471,142 +672,88 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         return;
       }
       photoFileId = uploadedPhotos.current.get(snap.damagePhoto);
+      if (!photoFileId) {
+        try {
+          const up = await api.upload<{ id: string }>(
+            '/files?purpose=damage_photo',
+            snap.damagePhoto,
+          );
+          photoFileId = up.data.id;
+          uploadedPhotos.current.set(snap.damagePhoto, photoFileId);
+        } catch (e) {
+          fail(
+            e instanceof ApiError
+              ? errorKey(e, {
+                  TASK_NOT_RUNNING: 'scans.errNotRunning',
+                  NOT_FOUND: 'scans.errNotAssigned',
+                })
+              : 'count.errGeneric',
+          );
+          return;
+        }
+      }
     }
     const draft = snap.damagedMode
-      ? scanEventSchema.safeParse({
-          ...base,
-          kind: 'damaged',
-          photoFileId: photoFileId ?? crypto.randomUUID(),
-        })
+      ? scanEventSchema.safeParse({ ...base, kind: 'damaged', photoFileId })
       : scanEventSchema.safeParse({ ...base, kind: 'count' });
     if (!draft.success) {
-      // خطأ كمية يركّز الكمية محددة؛ خطأ باركود يعود لحقل المسح. A quantity error focuses the selected quantity; a barcode error returns to the scan field.
       const badBarcode = !(code && /^\S+$/u.test(code));
       fail(badBarcode ? 'count.errBarcode' : 'count.errQuantity', !badBarcode);
       return;
     }
-    try {
-      let event = draft.data;
-      if (snap.damagedMode && snap.damagePhoto && event.kind === 'damaged' && !photoFileId) {
-        const up = await api.upload<{ id: string }>(
-          '/files?purpose=damage_photo',
-          snap.damagePhoto,
-        );
-        uploadedPhotos.current.set(snap.damagePhoto, up.data.id);
-        event = { ...event, photoFileId: up.data.id };
-      }
-      const r = await api.post<ScanResult[]>(`/tasks/${id}/scans`, { events: [event] });
-      pending.current = null;
-      const res = r.data[0];
-      if (!res || res.status === 'rejected') {
-        fail(REJECT_ERRORS[res?.code ?? ''] ?? 'count.errGeneric');
-        return;
-      }
-      const unknownItem = res.unknownItem === true;
-      // الاسم من بطاقة البحث؛ فشل البحث لا يمسّ العدّ المسجَّل. The name comes from the lookup card; a failed lookup never touches the saved count.
-      const name = !unknownItem && res.status !== 'duplicate' ? (info?.item?.name ?? null) : null;
-      const unitLabel = unitFor ? ` ${unitFor.name}` : info?.item ? ` ${info.item.baseUnit}` : '';
-      // تنبيه تكرار معلوماتي لا حاجب: عُدّ سابقاً (mine قبل الحفظ) في السريع/التأكيد؛ في +1 التكرار مقصود فلا تحذير.
-      // المجهول يُنبَّه من سجل الجلسة المحلي. فشل البحث = لا تنبيه ولا منع.
-      // An informational, non-blocking repeat warning: counted before (mine before saving) in quick/confirm; in +1 repeats are intended, so no warning.
-      // An unknown barcode warns from the local session log. A failed lookup means no warning and no block.
-      const prevUnknown = sessionUnknownRef.current.get(code) ?? 0;
-      const isRepeat =
-        res.status === 'created' &&
-        !snap.damagedMode &&
-        snap.mode !== 'plusOne' &&
-        (unknownItem ? prevUnknown > 0 : info?.found === true && info.mine.entries > 0);
-      const outcomeNext: Outcome =
-        res.status === 'duplicate'
-          ? { tone: 'warning', title: code, detail: t('count.resultDuplicate') }
-          : unknownItem
-            ? {
-                tone: isRepeat ? 'warning' : 'error',
-                title: t('count.resultUnknown'),
-                detail: isRepeat ? t('count.resultRepeatUnknown', { count: prevUnknown }) : code,
-              }
-            : isRepeat && info?.item
-              ? {
-                  tone: 'warning',
-                  title: name ?? code,
-                  detail: t('count.resultRepeat', {
-                    prev: formatQty(info.mine.baseQuantity),
-                    added: `${formatQty(qty)}${unitLabel}`,
-                    total: formatQty(
-                      Number(info.mine.baseQuantity) + toBase(qty, unitFor?.factor ?? null),
-                    ),
-                    unit: info.item.baseUnit,
-                  }),
-                }
-              : {
-                  tone: snap.damagedMode ? 'warning' : 'success',
-                  title: name ?? code,
-                  detail: t(snap.damagedMode ? 'count.resultDamaged' : 'count.resultSaved', {
-                    qty: `${formatQty(qty)}${unitLabel}`,
-                  }),
-                };
-      setOutcome(outcomeNext);
-      beep(outcomeNext.tone);
-      if (res.status === 'created' && unknownItem && !snap.damagedMode)
-        sessionUnknownRef.current.set(code, prevUnknown + 1);
-      // ما عدّه المستخدم من الصنف بعد هذا الإدخال. What the user has counted of the item including this entry.
-      if (res.status !== 'duplicate' && info?.found && !snap.damagedMode) {
-        const found = info;
-        setCard((prev) =>
-          prev && prev.barcode !== code
-            ? prev
-            : {
-                ...found,
-                mine: {
-                  entries: found.mine.entries + 1,
-                  baseQuantity: String(
-                    Math.round(
-                      (Number(found.mine.baseQuantity) + toBase(qty, unitFor?.factor ?? null)) *
-                        1000,
-                    ) / 1000,
-                  ),
-                },
-              },
-        );
-      }
-      if (latestRef.current.armed === code) setArmed(null);
-      const entry: Entry = {
-        id: res.id,
+    // كتابة قبل الإرسال: القراءة تدخل الطابور الدائم أولاً ثم يُفرَّغ فوراً إن أمكن،
+    // فلا انقطاع ولا إعادة تحميل يفقدها، والمسح التالي يستمر أثناء الانتظار.
+    // Write-ahead: the reading enters the durable queue first, then drains at once if possible,
+    // so neither a drop nor a reload loses it, and scanning continues while it waits.
+    const payload: CountQueuePayload = {
+      event: draft.data,
+      meta: {
         barcode: code,
+        quantity: qty,
         unitId: unitFor?.id ?? null,
         unitName: unitFor?.name ?? null,
+        unitFactor: unitFor?.factor ?? null,
         locationId: snap.locationId,
         locationCode: snap.locationCode,
-        name,
-        quantity: qty,
-        status: res.status === 'duplicate' ? 'duplicate' : 'created',
-        unknownItem,
         damaged: snap.damagedMode,
-      };
-      setEntries((prev) => [entry, ...prev].slice(0, KEEP));
-      if (res.status !== 'duplicate' && !snap.damagedMode)
-        setLog((prev) => [...prev, { id: res.id, key: info?.item?.id ?? `bc:${code}` }]);
-      // لا نمسح ما كُتب أثناء الانتظار: الكمية تعود 1 فقط إن لم تتغير، والصورة تُمسح إن كانت صورة هذه اللقطة.
-      // Never wipe what was typed while waiting: the quantity resets only if unchanged, and the photo clears only if it is this snapshot's.
+        name: info?.found ? (info.item?.name ?? null) : null,
+        itemId: info?.found ? (info.item?.id ?? null) : null,
+        baseUnit: info?.item?.baseUnit ?? null,
+        mineEntries: info?.mine.entries ?? 0,
+        mineBaseQuantity: info?.mine.baseQuantity ?? '0',
+        mode: snap.mode,
+      },
+    };
+    const durable = persistQueue(enqueueCount(queueOpsRef.current, payload, Date.now()));
+    if (latestRef.current.armed === code) setArmed(null);
+    if (snap.damagePhoto && latestRef.current.damagePhoto === snap.damagePhoto)
+      setDamagePhoto(null);
+    await flushQueue();
+    const op = queueOpsRef.current.find((q) => q.id === payload.event.id);
+    if (!op) {
+      // وصلت: بطاقة النتيجة عُرضت في التفريغ، والكمية تعود 1 إن لم تتغير أثناء الانتظار.
+      // Delivered: the outcome card was shown by the drain, and the quantity resets if unchanged while waiting.
       if (latestRef.current.quantity === snap.quantityText) {
         latestRef.current.quantity = '1';
         setQuantity('1');
       }
-      if (snap.damagePhoto && latestRef.current.damagePhoto === snap.damagePhoto)
-        setDamagePhoto(null);
       focusBarcode();
-    } catch (e) {
-      // الشبكة: نُبقي المعرّف ليُعاد الإرسال بأمان. Network: keep the id so a resend is safe.
-      if (e instanceof ApiError && e.code === 'NETWORK') pending.current = { key, id: eventId };
-      fail(
-        e instanceof ApiError
-          ? errorKey(e, {
-              TASK_NOT_RUNNING: 'scans.errNotRunning',
-              NOT_FOUND: 'scans.errNotAssigned',
-            })
-          : 'count.errGeneric',
-      );
+      return;
     }
+    if (op.status === 'failed') {
+      // رفض دائم: يظهر في لوحة الفاشلة للتصرف، ولا يدور في إعادة محاولة.
+      // A permanent refusal: shown in the failed panel for action, never retried in a loop.
+      setError(REJECT_ERRORS[op.lastError ?? ''] ?? 'count.queueFailedHint');
+      focusBarcode();
+      return;
+    }
+    setOutcome({
+      tone: 'warning',
+      title: code,
+      detail: t(durable ? 'count.resultQueued' : 'count.resultQueuedMemory'),
+    });
+    beep('warning');
+    focusBarcode();
   };
 
   // إدراج لقطة في الطابور المتسلسل. الحقل يُفرغ فوراً لتستقبل المسحة التالية أثناء الانتظار؛
@@ -879,6 +1026,76 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         </Group>
       </Paper>
       {!running && <Alert color="orange">{t('count.notRunning')}</Alert>}
+      {queueOps.length > 0 && (
+        <Paper
+          withBorder
+          p="md"
+          radius="md"
+          aria-label={t('count.queueTitle')}
+          style={{
+            borderColor:
+              queueStats(queueOps).failed > 0
+                ? 'var(--mantine-color-red-filled)'
+                : 'var(--mantine-color-orange-filled)',
+          }}
+        >
+          <Stack gap="xs">
+            <Group justify="space-between" wrap="wrap">
+              <Text fw={700}>
+                {t('count.queueStatus', {
+                  pending: queueStats(queueOps).pending,
+                  failed: queueStats(queueOps).failed,
+                })}
+                {queueSending ? ` · ${t('count.queueSending')}` : ''}
+              </Text>
+              <Group gap="xs">
+                <Button
+                  size="xs"
+                  variant="light"
+                  loading={queueSending}
+                  onClick={() => {
+                    persistQueue(wakePending(queueOpsRef.current, Date.now()));
+                    void flushQueue();
+                  }}
+                >
+                  {t('count.queueSendNow')}
+                </Button>
+                {queueStats(queueOps).failed > 0 && (
+                  <Button
+                    size="xs"
+                    variant="light"
+                    color="red"
+                    onClick={() => {
+                      persistQueue(retryFailed(queueOpsRef.current, Date.now()));
+                      void flushQueue();
+                    }}
+                  >
+                    {t('count.queueRetryFailed')}
+                  </Button>
+                )}
+              </Group>
+            </Group>
+            <Text size="sm">{t('count.queueHint')}</Text>
+            {queueOps
+              .filter((q) => q.status === 'failed')
+              .map((q) => (
+                <Group key={q.id} justify="space-between" wrap="nowrap">
+                  <Text size="sm" dir="auto">
+                    {`${payloadOf(q).meta.barcode} × ${formatQty(payloadOf(q).meta.quantity)} · ${q.lastError ?? ''}`}
+                  </Text>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    color="red"
+                    onClick={() => persistQueue(discardFailed(queueOpsRef.current, q.id))}
+                  >
+                    {t('count.queueDiscard')}
+                  </Button>
+                </Group>
+              ))}
+          </Stack>
+        </Paper>
+      )}
       <Paper withBorder p="md" radius="md" shadow="xs">
         <Stack>
           <Group justify="space-between" align="flex-end">

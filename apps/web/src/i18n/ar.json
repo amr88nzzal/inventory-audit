@@ -648,7 +648,18 @@
     "errDamagePhotoSize": "الصورة أكبر من 5 ميغابايت",
     "resultDamaged": "سُجّل تالفاً: {{qty}}",
     "damagedLabel": "تالف",
-    "packUnit": "{{unit}} ×{{factor}}"
+    "packUnit": "{{unit}} ×{{factor}}",
+    "queueTitle": "طابور القراءات غير المرسلة",
+    "queueStatus": "غير مرسلة: {{pending}} · فاشلة: {{failed}}",
+    "queueSending": "جارٍ الإرسال…",
+    "queueSendNow": "إرسال الآن",
+    "queueRetryFailed": "إعادة محاولة الفاشلة",
+    "queueDiscard": "تجاهل",
+    "queueHint": "القراءات محفوظة في هذا المتصفح وتُرسل تلقائياً عند عودة الاتصال؛ تابع المسح.",
+    "queueFailedHint": "رفض الخادم قراءة نهائياً؛ انظر لوحة الطابور للتصرف.",
+    "resultQueued": "حُفظت محلياً بانتظار الإرسال — تابع المسح",
+    "resultQueuedMemory": "تعذّر الحفظ المحلي؛ القراءة في الذاكرة فقط بانتظار الإرسال",
+    "errConfirmOffline": "لا اتصال لعرض بطاقة الصنف؛ أعد المسح عند عودة الاتصال أو بدّل للوضع السريع."
   },
   "pending": {
     "title": "مواد غير معرّفة",

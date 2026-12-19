@@ -73,6 +73,16 @@ export const retryFailedOps = async (storage: QueueStorage, now: number): Promis
   return queue;
 };
 
+// عند عودة التطبيق للمقدمة (غالباً عاد الاتصال) تصبح المعلّقة مستحقة فوراً دون تصفير محاولاتها.
+// On foreground return (connectivity usually back) pending ops become due at once, attempts kept.
+export const wakePendingOps = async (storage: QueueStorage, now: number): Promise<OfflineQueue> => {
+  const queue = (await loadQueue(storage)).map((q) =>
+    q.status === 'pending' ? { ...q, nextAttemptAt: now } : q,
+  );
+  await saveQueue(storage, queue);
+  return queue;
+};
+
 // التجاهل للفاشل فقط: العملية المعلّقة عدّ حقيقي لم يصل بعد فلا تُحذف من الواجهة بنقرة.
 // Discard is for failed ops only: a pending op is a real count not yet delivered, never dropped by a tap.
 export const discardFailedOp = async (storage: QueueStorage, id: string): Promise<OfflineQueue> => {
