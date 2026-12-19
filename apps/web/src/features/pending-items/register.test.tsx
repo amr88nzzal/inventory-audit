@@ -7,8 +7,9 @@ import type { Handler } from '../../test/helpers';
 
 afterEach(() => vi.unstubAllGlobals());
 
+const TASK_ID = '00000000-0000-7000-8000-000000000071';
 const TASK = {
-  id: 't1',
+  id: TASK_ID,
   taskNo: 7,
   title: 'جرد',
   warehouseId: 'w',
@@ -18,6 +19,10 @@ const TASK = {
   blindCount: false,
   aggregateLocations: true,
   tolerancePct: null,
+  scopeCategories: null,
+  scopeSuppliers: null,
+  scopeLocationIds: [],
+  scopeItemIds: [],
   notes: null,
   closingNote: null,
   startedAt: null,
@@ -40,8 +45,9 @@ const session = (permissions: string[], extra: Record<string, Handler> = {}) =>
     'POST /auth/refresh': () => ok({ accessToken: 'tok' }),
     'GET /auth/me': () => ok(user()),
     'GET /permissions/mine': () => ok({ permissions }),
-    'GET /tasks/t1': () => ok(TASK),
-    'POST /tasks/t1/scans': () => ok([{ id: 'e1', status: 'created', unknownItem: true }]),
+    [`GET /tasks/${TASK_ID}`]: () => ok(TASK),
+    [`POST /tasks/${TASK_ID}/scans`]: () =>
+      ok([{ id: 'e1', status: 'created', unknownItem: true }]),
     ...extra,
   });
 const png = (name: string) =>
@@ -51,7 +57,7 @@ const fileInput = (d: HTMLElement, i: number) =>
   d.querySelectorAll<HTMLInputElement>('input[type="file"]')[i]!;
 // يمسح باركوداً مجهولاً ويفتح نافذة التسجيل. Scans an unknown barcode and opens the register modal.
 const openModal = async () => {
-  await renderApp('/tasks/t1/count');
+  await renderApp(`/tasks/${TASK_ID}/count`);
   const u = userEvent.setup();
   await u.type(await screen.findByLabelText('الباركود'), '6290099{Enter}');
   await u.click(await screen.findByRole('button', { name: 'سجّل كمادة جديدة' }));
@@ -61,7 +67,7 @@ const openModal = async () => {
 describe('register an unknown item from the count page', () => {
   it('offers the action only for unknown barcodes and only with the create permission', async () => {
     session(['inventory.task.read', 'inventory.task.scan']);
-    await renderApp('/tasks/t1/count');
+    await renderApp(`/tasks/${TASK_ID}/count`);
     await userEvent.setup().type(await screen.findByLabelText('الباركود'), '6290099{Enter}');
     expect(await screen.findByText('سُجّل (باركود غير معرّف)')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'سجّل كمادة جديدة' })).not.toBeInTheDocument();
@@ -89,6 +95,8 @@ describe('register an unknown item from the count page', () => {
       barcode: '6290099',
       name: 'مادة جديدة',
       price: '4.5',
+      quantity: '1',
+      taskId: TASK_ID,
       productPhotoId: '00000000-0000-4000-8000-000000000001',
       barcodePhotoId: '00000000-0000-4000-8000-000000000002',
     });
@@ -104,6 +112,8 @@ describe('register an unknown item from the count page', () => {
       expect(server.calls.find((c) => c.key === 'POST /pending-items')?.body).toEqual({
         barcode: '6290099',
         name: 'بدون صور',
+        quantity: '1',
+        taskId: TASK_ID,
       }),
     );
     expect(server.calls.some((c) => c.key.startsWith('POST /files'))).toBe(false);

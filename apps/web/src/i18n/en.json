@@ -66,7 +66,9 @@
     "progress": "{{counted}} of {{total}} items counted ({{pct}}%)",
     "progressLabel": "Progress of task {{title}}",
     "pending": "Unknown items awaiting a decision: {{count}}",
-    "review": "Review"
+    "review": "Review",
+    "unknownPending": "Unknown items awaiting review in this task: {{count}}",
+    "scopeItems": "Scope items: {{count}}"
   },
   "nav": {
     "home": "Home",
@@ -360,7 +362,16 @@
     "scansLink": "Scan log",
     "resultsLink": "Results and variances",
     "countLink": "Count from the browser",
-    "toleranceHidden": "Hidden in blind counting; kept unchanged on save"
+    "toleranceHidden": "Hidden in blind counting; kept unchanged on save",
+    "scopeLocations": "Limit to warehouse locations",
+    "scopeLocationsHint": "Leave empty for all locations. With a restriction, a scan with no location or one outside the list is refused.",
+    "scopeItems": "Limit to an item list",
+    "scopeItemsHint": "Search and pick only the required items; leave empty for all items.",
+    "scopeItemsSearch": "Search by name or barcode",
+    "scopeCount": "{{count}} selected",
+    "scopeNone": "No restriction",
+    "invalidScopeLocation": "Invalid scope location: it must be active and in the task warehouse.",
+    "invalidScopeItem": "Invalid scope item: it must exist and be active."
   },
   "balances": {
     "intro": "Upload a CSV or Excel file to link the theoretical balance to this task. An upload replaces the previous snapshot entirely, and it freezes when the task starts. The full cycle file (items and balances together) is imported in the first section below.",
@@ -659,7 +670,8 @@
     "queueFailedHint": "The server permanently refused a reading; see the queue panel to act.",
     "resultQueued": "Saved locally, awaiting delivery — keep scanning",
     "resultQueuedMemory": "Local saving failed; the reading is in memory only, awaiting delivery",
-    "errConfirmOffline": "No connection to show the item card; rescan when back online or switch to quick mode."
+    "errConfirmOffline": "No connection to show the item card; rescan when back online or switch to quick mode.",
+    "errLocationOutOfScope": "This location is outside the task location scope."
   },
   "pending": {
     "title": "Unknown items",
@@ -723,7 +735,19 @@
     "link": "Link to item",
     "linkConfirmTitle": "Link to an existing item",
     "linkImpact": "Barcode {{barcode}} will become an alternative barcode of {{item}}, its counts will apply to that item, and the request closes. The request decision is final (the alias can be removed from the item screen).",
-    "itemNotFound": "The item or the request was not found."
+    "itemNotFound": "The item or the request was not found.",
+    "quantity": "Quantity",
+    "unitName": "Unit",
+    "task": "Task",
+    "location": "Location",
+    "accountNo": "Account no.",
+    "baseUnit": "Base unit",
+    "context": "Count context",
+    "packUnit": "Link as a pack unit",
+    "packUnitHint": "The barcode becomes a pack-unit barcode of the item with its factor, so scanning it selects the unit automatically.",
+    "packUnitName": "Pack unit name",
+    "packFactor": "Factor",
+    "invalidLocation": "The location is invalid or outside the task warehouse."
   },
   "perm": {
     "module": {

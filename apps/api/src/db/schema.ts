@@ -228,6 +228,8 @@ export interface FilesTable {
 
 export interface PendingItemsTable extends AuditColumns {
   id: string;
+  /** إلزامي في القاعدة (من سجّلها). Mandatory in the database (who registered it). */
+  created_by: string;
   company_id: string;
   barcode: string;
   name: string;
@@ -237,9 +239,30 @@ export interface PendingItemsTable extends AuditColumns {
   barcode_photo_id: string | null;
   status: Generated<string>;
   item_id: string | null;
+  /** سياق العدّ (المرحلة 5): كمية عشرية كنص ووحدة ومهمة وموقع ومورد وفئة وحساب.
+   * Count context (phase 5): decimal quantity as string, unit, task, location, supplier, category, account. */
+  quantity: string | null;
+  unit_name: string | null;
+  task_id: string | null;
+  location_id: string | null;
+  supplier: string | null;
+  category: string | null;
+  account_no: string | null;
   review_note: string | null;
   reviewed_by: string | null;
   reviewed_at: Date | null;
+}
+
+export interface TaskScopeLocationsTable {
+  task_id: string;
+  location_id: string;
+  company_id: string;
+}
+
+export interface TaskScopeItemsTable {
+  task_id: string;
+  item_id: string;
+  company_id: string;
 }
 
 export interface ItemBarcodesTable extends AuditColumns {
@@ -379,6 +402,8 @@ export interface Database {
   idempotency_keys: IdempotencyKeysTable;
   files: FilesTable;
   pending_items: PendingItemsTable;
+  task_scope_locations: TaskScopeLocationsTable;
+  task_scope_items: TaskScopeItemsTable;
   item_barcodes: ItemBarcodesTable;
   platform_admins: PlatformAdminsTable;
 }

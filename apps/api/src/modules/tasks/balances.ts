@@ -12,6 +12,7 @@ import { withTenant } from '../../db';
 import { AppError } from '../../errors';
 import { isEditable } from '@inventory/shared';
 import { loadVisible } from './service';
+import { loadTaskScope } from './task-scope';
 import type { Actor, TaskDeps, Trx } from './service';
 
 export interface BalancesReport {
@@ -106,6 +107,7 @@ export const uploadBalances = (
         .execute();
       for (const f of viaUnit) if (f.barcode && !itemOf.has(f.barcode)) itemOf.set(f.barcode, f);
     }
+    const scope = await loadTaskScope(trx, task);
     const dbErrors: ImportRowError[] = [];
     const good: { itemId: string; quantity: string }[] = [];
     const seenItems = new Set<string>();
@@ -130,12 +132,7 @@ export const uploadBalances = (
           code: 'ITEM_NOT_FOUND',
           message: 'No item has this barcode',
         });
-      else if (
-        !inScope(
-          { categories: task.scope_categories, suppliers: task.scope_suppliers },
-          { category: item.category, supplier: item.supplier },
-        )
-      )
+      else if (!inScope(scope, { id: item.id, category: item.category, supplier: item.supplier }))
         dbErrors.push({
           line: r.line,
           field: null,

@@ -10,7 +10,7 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../errors';
 import { parseInput } from '../../validation';
-import type { RequirePermission } from '../rbac';
+import type { PermissionService, RequirePermission } from '../rbac';
 import {
   approvePendingItem,
   createPendingItem,
@@ -35,16 +35,24 @@ const idParam = (req: Request): string => {
 
 export const createPendingItemRouter = (
   deps: PendingDeps,
+  permissions: PermissionService,
   requirePermission: RequirePermission,
 ): Router => {
   const router = Router();
+  // read_all يسمح بتسجيل سياق مهمة غير مسندة للمسجّل. read_all allows registering
+  // context for a task the registrar is not assigned to.
+  const seesAll = async (req: Request): Promise<boolean> =>
+    (await permissions.forUser(actorOf(req))).has('inventory.task.read_all');
 
   router.post(
     '/pending-items',
     requirePermission('inventory.pending_item.create'),
     async (req, res) => {
       const input = parseInput(createPendingItemSchema, req.body);
-      res.status(201).json({ data: await createPendingItem(deps, actorOf(req), input), meta: {} });
+      res.status(201).json({
+        data: await createPendingItem(deps, actorOf(req), input, await seesAll(req)),
+        meta: {},
+      });
     },
   );
 
