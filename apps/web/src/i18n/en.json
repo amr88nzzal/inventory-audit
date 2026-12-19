@@ -86,7 +86,8 @@
     "pendingItems": "Unknown items",
     "roles": "Roles",
     "audit": "Audit log",
-    "varianceSettings": "Variance approval"
+    "varianceSettings": "Variance approval",
+    "guide": "Guide"
   },
   "entity": {
     "code": "Code",
@@ -1037,5 +1038,18 @@
     "exported": "Last exported {{when}}",
     "changed": "Changed since export",
     "changedHint": "The task changed after the last export; export again before sending to accounting"
+  },
+  "guide": {
+    "title": "Project guide, step by step",
+    "subtitle": "A numbered journey for each role: pick your role, search, and tick off each step",
+    "manager": "Manager / supervisor",
+    "employee": "Employee / counter",
+    "search": "Search the guide…",
+    "progress": "{{done}} of {{total}} steps done",
+    "done": "Done",
+    "faq": "Frequently asked questions",
+    "noResults": "No results match your search",
+    "step": "Step {{n}}",
+    "reset": "Reset progress"
   }
 }

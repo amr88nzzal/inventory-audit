@@ -38,6 +38,7 @@ import { TaskBalancesPage, parseBalancesSearch } from './features/tasks/TaskBala
 import { TaskDetailPage } from './features/tasks/TaskDetailPage';
 import { TasksPage } from './features/tasks/TasksPage';
 import { parseTaskSearch } from './features/tasks/types';
+import { GuidePage } from './features/guide/GuidePage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 
@@ -94,6 +95,8 @@ const authed = createRoute({
   component: AppLayout,
 });
 const home = createRoute({ getParentRoute: () => authed, path: '/', component: HomePage });
+// الشروحات متاحة لكل الأدوار بلا صلاحية خاصة. The guide is open to every role, no special permission.
+const guide = createRoute({ getParentRoute: () => authed, path: '/guide', component: GuidePage });
 
 // المستودعات: حالة القائمة (صفحة/بحث/فلتر/فرز) في الـ URL. Warehouses: list state (page/search/filter/sort) lives in the URL.
 const warehouses = createRoute({
@@ -325,6 +328,7 @@ export const routeTree = root.addChildren([
   changePassword,
   authed.addChildren([
     home,
+    guide,
     warehouses,
     warehouseDetail,
     users,
