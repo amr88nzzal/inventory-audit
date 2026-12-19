@@ -9,7 +9,20 @@ export type BalanceField = 'barcode' | 'quantity';
 
 const ALIASES: Record<BalanceField, string[]> = {
   barcode: ['barcode', 'الباركود', 'باركود'],
-  quantity: ['quantity', 'qty', 'balance', 'stock', 'الكمية', 'كمية', 'الرصيد', 'رصيد'],
+  // «الرصيد النظري» مفتاحه الرصيدالنظري فلا يتعارض مع «الرصيد»؛ وجود العمودين معاً تكرار يُرفض.
+  // "الرصيد النظري" keys to الرصيدالنظري, distinct from "الرصيد"; having both columns is a duplicate and is rejected.
+  quantity: [
+    'quantity',
+    'qty',
+    'balance',
+    'stock',
+    'الكمية',
+    'كمية',
+    'الرصيد',
+    'رصيد',
+    'الرصيد النظري',
+    'theoreticalbalance',
+  ],
 };
 const headerKey = (h: string): string => normalizeSearch(h).replace(/[\s_\-.]/g, '');
 const INDEX: ReadonlyMap<string, BalanceField> = new Map(
@@ -42,6 +55,12 @@ export const parseBalancesCsv = (text: string): ParsedBalances => {
     if (e instanceof CsvError) throw new ImportFileError('BAD_CSV', e.message);
     throw e;
   }
+  return parseBalancesRows(table);
+};
+
+// نفس تحقق CSV على جدول جاهز (من XLSX مثلاً)؛ ملف الدورة ذو الـ13 عموداً يُقبل أرصدةً وتُتجاهل بقية أعمدته.
+// The same validation as CSV over a ready table (from XLSX, say); the 13-column cycle file is accepted as balances, other columns ignored.
+export const parseBalancesRows = (table: { line: number; cells: string[] }[]): ParsedBalances => {
   const header = table[0];
   if (!header) throw new ImportFileError('EMPTY_FILE', 'The file is empty');
   const body = table.slice(1);

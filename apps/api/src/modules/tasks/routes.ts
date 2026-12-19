@@ -14,16 +14,21 @@ import {
   idempotencyKeySchema,
   taskResultsQuerySchema,
   taskListQuerySchema,
+  parseBalancesRows,
   taskTransitionSchema,
   updateTaskSchema,
 } from '@inventory/shared';
-import { Router, text } from 'express';
+import { Router, raw } from 'express';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../errors';
 import { parseInput } from '../../validation';
 import type { PermissionService, RequirePermission } from '../rbac';
+import { tableFromUpload } from '../import-file';
 import { listBalances, uploadBalances } from './balances';
+import { cycleImport } from './cycle-import';
+import { exportTaskReport } from './reports';
+import type { ReportKind } from './reports';
 import { scopeOptions } from './scope-options';
 import { approveVariance, listVarianceApprovals } from './approvals';
 import { closeTask } from './close';
@@ -125,16 +130,22 @@ export const createTaskRouter = (
   router.post(
     '/tasks/:id/balances',
     requirePermission('inventory.task.balances'),
-    text({ type: ['text/csv', 'text/plain'], limit: IMPORT_MAX_BYTES }),
+    raw({ type: () => true, limit: IMPORT_MAX_BYTES }),
     async (req, res) => {
-      if (typeof req.body !== 'string')
-        throw new AppError('UNSUPPORTED_MEDIA_TYPE', 415, 'Send the file as text/csv');
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0)
+        throw new AppError('UNSUPPORTED_MEDIA_TYPE', 415, 'Send the CSV or Excel file as the body');
       const q = parseInput(uploadQuerySchema, req.query);
       try {
-        const data = await uploadBalances(deps, actorOf(req), idParam(req), req.body, {
-          mode: q.mode,
-          skipInvalid: q.skipInvalid === 'true',
-        });
+        const data = await uploadBalances(
+          deps,
+          actorOf(req),
+          idParam(req),
+          parseBalancesRows(tableFromUpload(req.body)),
+          {
+            mode: q.mode,
+            skipInvalid: q.skipInvalid === 'true',
+          },
+        );
         res.json({ data, meta: {} });
       } catch (err) {
         if (err instanceof ImportFileError)
@@ -155,6 +166,56 @@ export const createTaskRouter = (
     );
     res.json({ data, meta });
   });
+
+  // استيراد الدورة: ملف المحاسبة الواحد (CSV/Excel، 13 عموداً) يحدّث الأصناف ويربط لقطة الأرصدة
+  // بالمهمة المسودة ذرّياً؛ يشترط صلاحيتي الاستيراد والأرصدة معاً.
+  // Cycle import: the one accounting file (CSV/Excel, 13 columns) updates items and binds the balance
+  // snapshot to the draft task atomically; it requires both the import and balances permissions.
+  router.post(
+    '/tasks/:id/cycle-import',
+    requirePermission('inventory.item.import', 'inventory.task.balances'),
+    raw({ type: () => true, limit: IMPORT_MAX_BYTES }),
+    async (req, res) => {
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0)
+        throw new AppError('UNSUPPORTED_MEDIA_TYPE', 415, 'Send the CSV or Excel file as the body');
+      const q = parseInput(uploadQuerySchema, req.query);
+      try {
+        const data = await cycleImport(
+          deps,
+          actorOf(req),
+          idParam(req),
+          tableFromUpload(req.body),
+          {
+            mode: q.mode,
+            skipInvalid: q.skipInvalid === 'true',
+          },
+        );
+        res.json({ data, meta: {} });
+      } catch (err) {
+        if (err instanceof ImportFileError)
+          throw new AppError(`IMPORT_${err.code}`, 422, err.message, err.details);
+        throw err;
+      }
+    },
+  );
+
+  // تقارير Excel الثلاثة منفصلة أو مجمّعة؛ للمشرف فقط لأنها تكشف الرصيد النظري.
+  // The three Excel reports, separate or combined; supervisor-only because they reveal theoretical balances.
+  router.get(
+    '/tasks/:id/reports/:kind',
+    requirePermission('inventory.task.read_all'),
+    async (req, res) => {
+      const kind = String(req.params['kind']) as ReportKind;
+      if (!['summary', 'readings', 'uncounted', 'combined'].includes(kind))
+        throw new AppError('NOT_FOUND', 404, 'Not found');
+      const out = await exportTaskReport(deps, actorOf(req), idParam(req), kind);
+      res
+        .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        .setHeader('Content-Disposition', `attachment; filename="${out.filename}"`)
+        .setHeader('Cache-Control', 'no-store');
+      res.send(out.xlsx);
+    },
+  );
 
   // استقبال المسح: كل حدث يحمل معرّفه (مفتاح عدم التكرار)، والنتيجة لكل حدث. Scan ingest: each event carries its own id (idempotency key); the result is per event.
   router.post('/tasks/:id/scans', requirePermission('inventory.task.scan'), async (req, res) => {

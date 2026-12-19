@@ -107,6 +107,36 @@ describe('api client', () => {
     expect(lost).toHaveBeenCalledTimes(1);
   });
 
+  it('downloadFile carries the token, returns the blob and the UTF-8 filename', async () => {
+    setAccessToken('tok');
+    const fn = vi.fn(
+      async () =>
+        new Response(new Uint8Array([0x50, 0x4b]), {
+          status: 200,
+          headers: {
+            'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent('تقرير.xlsx')}`,
+          },
+        }),
+    );
+    vi.stubGlobal('fetch', fn);
+    const r = await api.downloadFile('/tasks/t1/reports/summary');
+    expect(r.filename).toBe('تقرير.xlsx');
+    expect(new Uint8Array(await r.data.arrayBuffer())).toEqual(new Uint8Array([0x50, 0x4b]));
+    const [url, init] = fn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/v1/tasks/t1/reports/summary');
+    expect((init.headers as Record<string, string>)['authorization']).toBe('Bearer tok');
+  });
+
+  it('downloadFile surfaces server errors as ApiError, like the rest', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(409, errBody('BALANCES_NOT_LINKED'))),
+    );
+    const err = await api.downloadFile('/tasks/t1/reports/summary').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 409, code: 'BALANCES_NOT_LINKED' });
+  });
+
   it('auth:false requests (sign-in) never trigger a refresh', async () => {
     const fn = vi.fn(async () => json(401, errBody('INVALID_CREDENTIALS')));
     vi.stubGlobal('fetch', fn);

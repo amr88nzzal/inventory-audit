@@ -42,6 +42,20 @@ const parse = async (res: Response): Promise<unknown> => {
   }
 };
 
+// اسم الملف من Content-Disposition، بصيغتيه العادية والمشفّرة UTF-8 (أسماء عربية).
+// The filename from Content-Disposition, in both its plain and UTF-8-encoded forms (Arabic names).
+const dispositionFilename = (header: string | null): string | undefined => {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header ?? '')?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      // اسم مشوّه: نرجع للصيغة العادية. A mangled name: fall back to the plain form.
+    }
+  }
+  return /filename="?([^";]+)"?/.exec(header ?? '')?.[1];
+};
+
 const toError = (status: number, body: unknown): ApiError => {
   const e = (body as { error?: Record<string, unknown> } | null)?.error;
   return new ApiError(
@@ -138,10 +152,14 @@ export const request = async <T>(
     onSessionLost?.();
   }
   if (raw && res.ok) {
-    const name = /filename="?([^";]+)"?/.exec(res.headers.get('content-disposition') ?? '')?.[1];
+    const name = dispositionFilename(res.headers.get('content-disposition'));
     return { data: (await res.text()) as T, meta: { filename: name ?? 'download.csv' } };
   }
-  if (blob && res.ok) return { data: (await res.blob()) as T, meta: {} };
+  if (blob && res.ok)
+    return {
+      data: (await res.blob()) as T,
+      meta: { filename: dispositionFilename(res.headers.get('content-disposition')) },
+    };
   const parsed = await parse(res);
   if (!res.ok) throw toError(res.status, parsed);
   return (parsed ?? { data: null, meta: {} }) as Envelope<T>;
@@ -150,6 +168,13 @@ export const request = async <T>(
 export const api = {
   get: <T>(path: string) => request<T>(path),
   download: (path: string) => request<string>(path, { raw: true }),
+  // تنزيل ملف ثنائي (تقارير/قوالب Excel) بالتوكن، مع اسم الملف من الخادم؛ الأخطاء ApiError كالمعتاد.
+  // Download a binary file (Excel reports/templates) with the token, filename from the server; errors are ApiError as usual.
+  downloadFile: async (path: string): Promise<{ data: Blob; filename: string }> => {
+    const r = await request<Blob>(path, { blob: true });
+    const name = r.meta['filename'];
+    return { data: r.data, filename: typeof name === 'string' && name ? name : 'download.xlsx' };
+  },
   // الصور خلف التوكن فلا تصلح <img src> مباشرة؛ نجلبها بالتوكن ونعرضها برابط محلي.
   // Images sit behind the token so a plain <img src> cannot load them; fetch with the token and show a local URL.
   blob: (path: string) => request<Blob>(path, { blob: true }),

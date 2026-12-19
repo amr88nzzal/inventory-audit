@@ -30,6 +30,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../api/client';
 import { errorKey } from '../api/errors';
+import { saveBlob } from '../download';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface RowError {
@@ -58,6 +59,7 @@ const IMPORT_ERRORS = {
   IMPORT_MISSING_COLUMNS: 'import.missingColumns',
   IMPORT_TOO_MANY_ROWS: 'import.tooManyRows',
   IMPORT_BAD_CSV: 'import.badCsv',
+  IMPORT_BAD_XLSX: 'import.badXlsx',
   IMPORT_DUPLICATE_COLUMNS: 'import.duplicateColumns',
   IMPORT_INVALID: 'import.invalidRows',
   IMPORT_CONFLICT: 'import.conflict',
@@ -75,17 +77,16 @@ const ROW_CODES = [
 ];
 
 // ينزّل القالب من نص مشترك (لا طلب للخادم). Downloads the template from shared text (no server call).
-const downloadTemplate = (text: string, filename: string): void => {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-};
+const downloadTemplate = (text: string, filename: string): void =>
+  saveBlob(new Blob([text], { type: 'text/csv' }), filename);
 
-// معاينة أولاً ثم تطبيق بتأكيد يعرض الأثر؛ الملف يُقرأ في المتصفح ويُرسل نصاً. مشترك بين استيراد الأصناف ولقطة الرصيد.
-// Preview first, then apply behind a confirmation showing the impact; the file is read in the browser and sent as text. Shared by the items import and the balance snapshot.
+// نوع ملف Excel؛ يُفرض إن لم يضعه المتصفح كي يعرف الخادم أنه XLSX لا CSV.
+// The Excel file type; forced when the browser left it blank so the server knows it is XLSX, not CSV.
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const isXlsxName = (name: string): boolean => /\.xlsx$/i.test(name);
+
+// معاينة أولاً ثم تطبيق بتأكيد يعرض الأثر؛ CSV يُقرأ في المتصفح ويُرسل نصاً، وExcel (.xlsx) يُرسل بايتات خاماً كما هو. مشترك بين استيراد الأصناف والأرصدة وملف الدورة.
+// Preview first, then apply behind a confirmation showing the impact; CSV is read in the browser and sent as text, Excel (.xlsx) is sent as raw bytes as-is. Shared by the items, balances and cycle-file imports.
 // قراءة بايتات الملف (FileReader احتياطاً لبيئات بلا arrayBuffer). Read a file's bytes (FileReader as a fallback where arrayBuffer is missing).
 const readBytes = (f: File): Promise<ArrayBuffer> =>
   typeof f.arrayBuffer === 'function'
@@ -120,13 +121,16 @@ export const CsvImportFlow = ({
   writeCount: (r: ImportReport) => number;
   confirmMessage: (r: ImportReport, t: TFunction) => string;
   onApplied?: (qc: QueryClient) => Promise<void>;
-  afterResult?: React.ReactNode;
+  // ما يظهر بعد التطبيق؛ دالة إن كان يعتمد على أرقام التقرير. Shown after apply; a function when it depends on the report's numbers.
+  afterResult?: React.ReactNode | ((r: ImportReport) => React.ReactNode);
   // يفعّل «خيارات متقدمة»: الترميز والفاصل وصف الرأس وتعيين الأعمدة. Enables the «advanced options»: encoding, delimiter, header row and column mapping.
   advanced?: AdvancedImport;
 }) => {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
+  // ملف Excel صالح مختار: يُرسل خاماً ولا خيارات متقدمة له. A valid Excel file is picked: sent raw, with no advanced options.
+  const [excel, setExcel] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [text, setText] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
@@ -187,7 +191,17 @@ export const CsvImportFlow = ({
   const run = useMutation({
     mutationFn: async (mode: 'preview' | 'apply') => {
       const q = new URLSearchParams({ mode, skipInvalid: String(skipInvalid) });
-      return (await api.postText<ImportReport>(`${endpoint}?${q.toString()}`, sendText ?? '')).data;
+      const path = `${endpoint}?${q.toString()}`;
+      // Excel بايتات خاماً إلى نقطة النهاية نفسها وبالاستعلام نفسه؛ CSV نصاً كما كان.
+      // Excel as raw bytes to the same endpoint with the same query; CSV as text as before.
+      if (excel && file)
+        return (
+          await api.upload<ImportReport>(
+            path,
+            file.type ? file : new Blob([file], { type: XLSX_TYPE }),
+          )
+        ).data;
+      return (await api.postText<ImportReport>(path, sendText ?? '')).data;
     },
     onSuccess: async (r) => {
       setReport(r);
@@ -204,6 +218,7 @@ export const CsvImportFlow = ({
 
   const pick = async (f: File | null) => {
     setFile(f);
+    setExcel(false);
     setReport(null);
     setText(null);
     setBytes(null);
@@ -211,12 +226,14 @@ export const CsvImportFlow = ({
     setFileError(null);
     run.reset();
     if (!f) return;
-    if (!/\.(csv|txt)$/i.test(f.name)) return setFileError('import.badExtension');
+    if (!/\.(csv|txt|xlsx)$/i.test(f.name)) return setFileError('import.badExtension');
     if (f.size > IMPORT_MAX_BYTES) return setFileError('import.tooBig');
+    if (isXlsxName(f.name)) return setExcel(true);
     setText(await f.text());
     if (advanced && adv) reread({ bytes: await readBytes(f) });
   };
   const toggleAdvanced = async (on: boolean) => {
+    if (excel) return;
     setAdv(on);
     setReport(null);
     run.reset();
@@ -244,21 +261,27 @@ export const CsvImportFlow = ({
           <FileInput
             label={t('import.file')}
             description={t('import.fileHint')}
-            accept=".csv,.txt,text/csv,text/plain"
+            accept={`.csv,.txt,.xlsx,text/csv,text/plain,${XLSX_TYPE}`}
             value={file}
             onChange={(f) => void pick(f)}
             clearable
             error={fileError ? t(fileError) : undefined}
           />
+          {excel && (
+            <Text c="dimmed" size="sm">
+              {t('import.excelNoAdvanced')}
+            </Text>
+          )}
           {advanced && (
             <Checkbox
               label={t('import.adv.toggle')}
               description={t('import.adv.toggleHint')}
-              checked={adv}
+              checked={adv && !excel}
+              disabled={excel}
               onChange={(e) => void toggleAdvanced(e.currentTarget.checked)}
             />
           )}
-          {advanced && adv && bytes && (
+          {advanced && adv && !excel && bytes && (
             <Stack gap="xs">
               <Group grow align="flex-start">
                 <Select
@@ -339,7 +362,7 @@ export const CsvImportFlow = ({
           <Group>
             <Button
               onClick={() => run.mutate('preview')}
-              disabled={sendText === null}
+              disabled={excel ? !file : sendText === null}
               loading={run.isPending && run.variables === 'preview'}
             >
               {t('import.preview')}
@@ -422,7 +445,7 @@ export const CsvImportFlow = ({
             {!applied && hasErrors && !skipInvalid && (
               <Alert color="orange">{t('import.fixOrSkip')}</Alert>
             )}
-            {applied && afterResult}
+            {applied && (typeof afterResult === 'function' ? afterResult(report) : afterResult)}
           </Stack>
         </Card>
       )}

@@ -106,6 +106,8 @@ export { RECONCILIATION_CSV_HEADER, reconciliationToCsv } from './reconciliation
 export type { ReconciliationInput } from './reconciliation-csv';
 export type { CsvDelimiter, CsvRow } from './csv';
 export {
+  CYCLE_IMPORT_HEADERS,
+  CYCLE_IMPORT_TEMPLATE,
   IMPORT_ERRORS_CAP,
   IMPORT_MAX_BYTES,
   IMPORT_MAX_ROWS,
@@ -116,6 +118,7 @@ export {
   ITEMS_IMPORT_TEMPLATE,
   normalizeNumberText,
   parseItemsCsv,
+  parseItemsRows,
 } from './import';
 export type { ExportItemRow, ImportField, ImportRow, ImportRowError, ParsedImport } from './import';
 export {
@@ -161,7 +164,12 @@ export type {
   TaskStatus,
   UpdateTaskInput,
 } from './tasks';
-export { BALANCES_IMPORT_TEMPLATE, BALANCE_PATTERN, parseBalancesCsv } from './balances-import';
+export {
+  BALANCES_IMPORT_TEMPLATE,
+  BALANCE_PATTERN,
+  parseBalancesCsv,
+  parseBalancesRows,
+} from './balances-import';
 export type { BalanceField, BalanceRow, ParsedBalances } from './balances-import';
 export { evaluateQuantity, isQuantityExpression } from './quantity-expr';
 export { SCAN_BATCH_MAX, scanBatchSchema, scanEventSchema, scanListQuerySchema } from './scans';
@@ -224,3 +232,4 @@ export {
   readCsvTable,
 } from './csv-mapping';
 export type { CsvEncoding, CsvTable, MappingTarget } from './csv-mapping';
+export { encodeCode128 } from './code128';

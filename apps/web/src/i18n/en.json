@@ -173,14 +173,33 @@
     "unitBarcodePh": "Pack barcode (optional)",
     "unitBarcodeCol": "Pack barcode"
   },
+  "labels": {
+    "open": "Print labels",
+    "title": "Print barcode labels",
+    "scopeSelected": "Printing for the selected items ({{count}})",
+    "scopePage": "Printing for the items on the current page ({{count}})",
+    "includePack": "Include pack units that have a barcode",
+    "copies": "Copies of each label",
+    "size": "Label size",
+    "size50": "50×30 mm",
+    "size70": "70×40 mm",
+    "sizeA4": "A4 grid",
+    "showPrice": "Show the price",
+    "count": "Total labels: {{count}}",
+    "print": "Print",
+    "empty": "No items to print labels for",
+    "unencodable": "Barcodes that Code 128 cannot encode (non-ASCII characters) will show as text without bars: {{barcodes}}",
+    "unencodableShort": "Unencodable barcode: shown as text without bars",
+    "popupBlocked": "The browser blocked the print window; allow pop-ups for this site and try again."
+  },
   "import": {
-    "open": "Import from CSV",
-    "title": "Import items from CSV",
-    "intro": "Upload a CSV to add new items and update existing ones (matched by barcode). Preview first: nothing is written before you apply.",
+    "open": "Import CSV or Excel",
+    "title": "Import items from CSV or Excel",
+    "intro": "Upload a CSV or Excel (.xlsx) file to add new items and update existing ones (matched by barcode). Preview first: nothing is written before you apply.",
     "template": "Download template",
-    "file": "CSV file",
-    "fileHint": "Up to 10 MB and 20,000 rows. An empty cell keeps the current value.",
-    "badExtension": "Choose a CSV file",
+    "file": "CSV or Excel file",
+    "fileHint": "Accepted formats: CSV or Excel (.xlsx), up to 10 MB and 20,000 rows. An empty cell keeps the current value.",
+    "badExtension": "Choose a CSV or Excel (.xlsx) file",
     "tooBig": "The file is larger than 10 MB",
     "skipInvalid": "Skip invalid rows and write only the valid ones",
     "skipInvalidHint": "Without it the whole apply is refused if any row is invalid.",
@@ -197,7 +216,8 @@
       "unchanged": "Identical (unchanged)",
       "skipped": "Skipped rows",
       "errorsTotal": "Errors",
-      "aliasesAdded": "Alternative barcodes to add"
+      "aliasesAdded": "Alternative barcodes to add",
+      "theoreticalBalances": "Theoretical balances in the file"
     },
     "ignoredColumns": "Unknown columns were ignored: {{cols}}",
     "errors": "Errors",
@@ -261,9 +281,16 @@
         "packBarcode": "Pack barcode",
         "packUnit2": "Pack unit 2",
         "packFactor2": "Pack factor 2",
-        "packBarcode2": "Pack barcode 2"
+        "packBarcode2": "Pack barcode 2",
+        "theoreticalBalance": "Theoretical balance"
       }
-    }
+    },
+    "badXlsx": "The Excel file could not be read; check it is a valid .xlsx file",
+    "excelNoAdvanced": "An Excel file is read directly with its own columns; advanced options and column mapping are for CSV files only.",
+    "balancesNotStored": "The file carries {{count}} theoretical balance(s); balances are not stored here and are not linked to a task from this page. To link them, open the task balances page and import the cycle file there.",
+    "cycleTemplateHint": "The full cycle-file template (items, their balances and pack units), to import from the task balances page:",
+    "cycleTemplateCsv": "Cycle template (CSV)",
+    "cycleTemplateXlsx": "Cycle template (Excel)"
   },
   "tasks": {
     "title": "Count tasks",
@@ -336,7 +363,7 @@
     "toleranceHidden": "Hidden in blind counting; kept unchanged on save"
   },
   "balances": {
-    "intro": "Upload a CSV of barcode and quantity (in the base unit). An upload replaces the previous snapshot entirely, and it freezes when the task starts.",
+    "intro": "Upload a CSV or Excel file to link the theoretical balance to this task. An upload replaces the previous snapshot entirely, and it freezes when the task starts. The full cycle file (items and balances together) is imported in the first section below.",
     "snapshot": "Current snapshot",
     "searchHint": "By barcode or name (word fragments in any order)",
     "quantity": "Quantity",
@@ -346,7 +373,13 @@
     "stat": {
       "validRows": "Valid rows"
     },
-    "confirmMessage": "This snapshot ({{count}} item(s)) will replace the previous one entirely; {{skipped}} invalid row(s) skipped. This cannot be undone."
+    "confirmMessage": "This snapshot ({{count}} item(s)) will replace the previous one entirely; {{skipped}} invalid row(s) skipped. This cannot be undone.",
+    "cycleTitle": "Import the cycle file",
+    "cycleIntro": "One file (CSV or Excel) with the items, their theoretical balances and pack units: it creates new items, updates existing ones and binds the balances to this task in one go, replacing the current balance snapshot.",
+    "cycleBound": "Balances to bind to the task",
+    "cycleConfirm": "{{created}} item(s) will be created and {{updated}} updated, {{bound}} theoretical balance(s) will be bound to this task replacing the current snapshot, and {{skipped}} invalid row(s) skipped. This cannot be undone.",
+    "simpleTitle": "Upload balances only",
+    "simpleIntro": "For items that already exist: a CSV or Excel file of barcode and quantity (in the base unit) only."
   },
   "scans": {
     "title": "Scan log",
@@ -426,7 +459,11 @@
     "damaged": "Damaged",
     "damagedQuantity": "Total damaged",
     "balancesNotLinked": "No balance snapshot is linked to this task despite counts existing: the variances shown are fictitious, not a \"match\", and closing and export are blocked until balances are linked.",
-    "balancesAllZero": "Every linked balance is zero despite counts existing: verify the snapshot link before approving or exporting variances."
+    "balancesAllZero": "Every linked balance is zero despite counts existing: verify the snapshot link before approving or exporting variances.",
+    "exportSummary": "Variance summary (Excel)",
+    "exportReadings": "Readings log (Excel)",
+    "exportUncounted": "Uncounted items (Excel)",
+    "exportCombined": "Combined report (Excel)"
   },
   "close": {
     "open": "Close task",

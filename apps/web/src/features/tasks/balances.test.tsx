@@ -60,7 +60,7 @@ const session = (permissions: string[], task = TASK, extra: Record<string, Handl
   });
 const UP = ['inventory.task.read', 'inventory.task.balances'];
 const upload = async (u: ReturnType<typeof userEvent.setup>) => {
-  await screen.findByText('ملف CSV');
+  await screen.findByText('ملف CSV أو Excel');
   const input = document.querySelector('input[type="file"]') as HTMLInputElement;
   await u.upload(input, new File([CSV], 'b.csv', { type: 'text/csv' }));
 };
@@ -165,6 +165,62 @@ describe('task balance snapshot', () => {
     await upload(u);
     await u.click(screen.getByRole('button', { name: 'معاينة' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('لا تُعدَّل إلا المسودة');
+  });
+
+  it('the cycle section needs both permissions; without the import one only the simple upload shows', async () => {
+    session(UP);
+    await renderApp('/tasks/t1/balances');
+    expect(await screen.findByText('رفع الأرصدة فقط')).toBeInTheDocument();
+    expect(screen.queryByText('استيراد ملف الدورة')).not.toBeInTheDocument();
+  });
+
+  it('imports the cycle file above the simple upload: preview stats, binding confirmation, apply', async () => {
+    const cycle = {
+      mode: 'preview',
+      totalRows: 2,
+      validRows: 2,
+      created: 1,
+      updated: 1,
+      unchanged: 0,
+      balancesBound: 2,
+      skipped: 0,
+      errorsTotal: 0,
+      errors: [],
+      errorsTruncated: false,
+      ignoredColumns: [],
+    };
+    const server = session([...UP, 'inventory.item.import'], TASK, {
+      'POST /tasks/t1/cycle-import?mode=preview&skipInvalid=false': () => ok(cycle),
+      'POST /tasks/t1/cycle-import?mode=apply&skipInvalid=false': () =>
+        ok({ ...cycle, mode: 'apply' }),
+    });
+    await renderApp('/tasks/t1/balances');
+    const u = userEvent.setup();
+    expect(await screen.findByText('استيراد ملف الدورة')).toBeInTheDocument();
+    // قسم الدورة قبل الرفع البسيط في الصفحة. The cycle section comes before the simple upload.
+    const titles = screen.getAllByRole('heading').map((h) => h.textContent);
+    expect(titles.indexOf('استيراد ملف الدورة')).toBeLessThan(titles.indexOf('رفع الأرصدة فقط'));
+    // أول حقل ملف هو ملف الدورة. The first file input is the cycle file.
+    const inputs = document.querySelectorAll('input[type="file"]');
+    expect(inputs).toHaveLength(2);
+    await u.upload(
+      inputs[0] as HTMLInputElement,
+      new File([CSV], 'cycle.csv', { type: 'text/csv' }),
+    );
+    await u.click(screen.getAllByRole('button', { name: 'معاينة' })[0]!);
+    expect(await screen.findByText('أرصدة ستُربط بالمهمة')).toBeInTheDocument();
+    expect(screen.getByText('أرصدة ستُربط بالمهمة').parentElement).toHaveTextContent('2');
+    await u.click(screen.getAllByRole('button', { name: 'تطبيق الاستيراد' })[0]!);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('تُربط 2 رصيد نظري بهذه المهمة');
+    await u.click(within(dialog).getByRole('button', { name: 'تطبيق الاستيراد' }));
+    expect(await screen.findByText('تم الاستيراد')).toBeInTheDocument();
+    expect(
+      server.calls.filter((c) => c.key.startsWith('POST /tasks/t1/cycle-import')).map((c) => c.key),
+    ).toEqual([
+      'POST /tasks/t1/cycle-import?mode=preview&skipInvalid=false',
+      'POST /tasks/t1/cycle-import?mode=apply&skipInvalid=false',
+    ]);
   });
 
   it('a file with no valid row cannot be applied', async () => {

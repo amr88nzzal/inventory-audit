@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BALANCES_IMPORT_TEMPLATE, parseBalancesCsv } from './balances-import';
+import { BALANCES_IMPORT_TEMPLATE, parseBalancesCsv, parseBalancesRows } from './balances-import';
+import { CYCLE_IMPORT_HEADERS, CYCLE_IMPORT_TEMPLATE } from './import';
 import type { ImportFileError } from './import';
 
 const code = (fn: () => unknown): string | undefined => {
@@ -58,5 +59,58 @@ describe('parseBalancesCsv', () => {
     const r = parseBalancesCsv(BALANCES_IMPORT_TEMPLATE);
     expect(r.errors).toEqual([]);
     expect(r.rows).toHaveLength(2);
+  });
+});
+
+describe('parseBalancesCsv: cycle file as balances', () => {
+  it('accepts the 13-column cycle file, quantity from الرصيد النظري, rest ignored', () => {
+    const csv =
+      CYCLE_IMPORT_HEADERS.join(';') +
+      '\n6281000000011;مياه 330 مل;مورد;مشروبات;240;قارورة;W-330;صندوق;24;6281000000028;;;' +
+      '\n6281000000042;عصير;مورد;مشروبات;0;قارورة;J-1;;;;;;';
+    const r = parseBalancesCsv(csv);
+    expect(r.errors).toEqual([]);
+    expect(r.rows).toEqual([
+      { line: 2, barcode: '6281000000011', quantity: '240' },
+      { line: 3, barcode: '6281000000042', quantity: '0' },
+    ]);
+    expect(r.ignoredColumns).toHaveLength(11);
+  });
+
+  it('the cycle template reads as balances too, and theoreticalbalance is an alias', () => {
+    expect(parseBalancesCsv(CYCLE_IMPORT_TEMPLATE).rows).toEqual([
+      { line: 2, barcode: '6281000000011', quantity: '240' },
+    ]);
+    const r = parseBalancesCsv('barcode,theoreticalbalance\n111,36.5');
+    expect(r.rows).toEqual([{ line: 2, barcode: '111', quantity: '36.5' }]);
+  });
+
+  it('الرصيد alone still works, but الرصيد with الرصيد النظري is a duplicate column', () => {
+    expect(parseBalancesCsv('الباركود;الرصيد\n111;5').rows).toEqual([
+      { line: 2, barcode: '111', quantity: '5' },
+    ]);
+    expect(code(() => parseBalancesCsv('الباركود;الرصيد;الرصيد النظري\n111;5;6'))).toBe(
+      'DUPLICATE_COLUMNS',
+    );
+  });
+
+  it('a blank theoretical balance in the cycle file is an error, not zero', () => {
+    const csv = CYCLE_IMPORT_HEADERS.join(';') + '\n111;A;;;;قارورة;;;;;;;';
+    const r = parseBalancesCsv(csv);
+    expect(r.rows).toEqual([]);
+    expect(r.errors).toEqual([expect.objectContaining({ line: 2, code: 'REQUIRED' })]);
+  });
+});
+
+describe('parseBalancesRows', () => {
+  it('validates a ready table keeping true source line numbers', () => {
+    const r = parseBalancesRows([
+      { line: 1, cells: ['الباركود', 'الرصيد النظري'] },
+      { line: 3, cells: ['111', '10.5'] },
+      { line: 7, cells: ['222', ''] },
+    ]);
+    expect(r.rows).toEqual([{ line: 3, barcode: '111', quantity: '10.5' }]);
+    expect(r.errors).toEqual([expect.objectContaining({ line: 7, code: 'REQUIRED' })]);
+    expect(code(() => parseBalancesRows([]))).toBe('EMPTY_FILE');
   });
 });

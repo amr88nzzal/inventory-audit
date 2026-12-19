@@ -386,7 +386,7 @@ export const taskResults = (
 // A live export with no linked snapshot, or an all-zero one, alongside real counts is refused: the
 // variance would be fictitious and "match" false (the golden report's linking fault). After an
 // acknowledged close it is allowed.
-const assertExportableBalances = (report: Report): void => {
+export const assertExportableBalances = (report: Report): void => {
   if (report.frozen) return;
   const counted = new Decimal(report.summary.totalCounted);
   if (!report.balancesLinked && counted.gt(0))

@@ -1,14 +1,40 @@
-import { guessImportField, ITEMS_IMPORT_COLUMNS, ITEMS_IMPORT_TEMPLATE } from '@inventory/shared';
-import { Anchor, List, Stack, Text, Title } from '@mantine/core';
+import {
+  CYCLE_IMPORT_TEMPLATE,
+  guessImportField,
+  ITEMS_IMPORT_COLUMNS,
+  ITEMS_IMPORT_TEMPLATE,
+} from '@inventory/shared';
+import { Alert, Anchor, Button, Group, List, Stack, Text, Title } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { api } from '../../api/client';
+import { errorKey } from '../../api/errors';
 import { CsvImportFlow } from '../../components/CsvImportFlow';
 import type { ImportReport } from '../../components/CsvImportFlow';
+import { saveBlob } from '../../download';
 
 const num = (r: ImportReport, k: string): number => Number(r[k] ?? 0);
 
+// استيراد الأصناف (CSV أو Excel)؛ أرصدة الملف النظرية لا تُخزَّن هنا، وقالب الدورة يُنزَّل من هنا ليُستورد من صفحة أرصدة المهمة.
+// Items import (CSV or Excel); the file's theoretical balances are not stored here, and the cycle template downloads from here to be imported on the task balances page.
 export const ItemsImportPage = () => {
   const { t } = useTranslation();
+  const [templateLoading, setTemplateLoading] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  // قالب Excel يبنيه الخادم؛ CSV من النص المشترك محلياً. The Excel template is built by the server; CSV comes from the shared text locally.
+  const downloadCycleXlsx = async (): Promise<void> => {
+    setTemplateLoading(true);
+    setTemplateError(null);
+    try {
+      const r = await api.downloadFile('/items/import/cycle-template?format=xlsx');
+      saveBlob(r.data, r.filename);
+    } catch (e) {
+      setTemplateError(errorKey(e, { FORBIDDEN: 'common.forbidden' }));
+    } finally {
+      setTemplateLoading(false);
+    }
+  };
   return (
     <Stack>
       <Anchor component={Link} to="/items">
@@ -18,6 +44,32 @@ export const ItemsImportPage = () => {
         {t('import.title')}
       </Title>
       <Text c="dimmed">{t('import.intro')}</Text>
+      <Stack gap="xs">
+        <Text c="dimmed" size="sm">
+          {t('import.cycleTemplateHint')}
+        </Text>
+        <Group>
+          <Button
+            variant="default"
+            onClick={() =>
+              saveBlob(
+                new Blob([CYCLE_IMPORT_TEMPLATE], { type: 'text/csv' }),
+                'cycle-template.csv',
+              )
+            }
+          >
+            {t('import.cycleTemplateCsv')}
+          </Button>
+          <Button
+            variant="default"
+            loading={templateLoading}
+            onClick={() => void downloadCycleXlsx()}
+          >
+            {t('import.cycleTemplateXlsx')}
+          </Button>
+        </Group>
+        {templateError && <Alert color="red">{t(templateError)}</Alert>}
+      </Stack>
       <CsvImportFlow
         endpoint="/items/import"
         advanced={{
@@ -34,6 +86,7 @@ export const ItemsImportPage = () => {
           ['import.stat.updated', num(r, 'updated')],
           ['import.stat.aliasesAdded', num(r, 'aliasesAdded')],
           ['import.stat.unchanged', num(r, 'unchanged')],
+          ['import.stat.theoreticalBalances', num(r, 'theoreticalBalances')],
           ['import.stat.skipped', r.skipped],
           ['import.stat.errorsTotal', r.errorsTotal],
         ]}
@@ -46,15 +99,22 @@ export const ItemsImportPage = () => {
           })
         }
         onApplied={(qc) => qc.invalidateQueries({ queryKey: ['items'] })}
-        afterResult={
-          <List>
-            <List.Item>
-              <Anchor component={Link} to="/items">
-                {t('import.viewItems')}
-              </Anchor>
-            </List.Item>
-          </List>
-        }
+        afterResult={(r) => (
+          <Stack gap="xs">
+            {num(r, 'theoreticalBalances') > 0 && (
+              <Alert color="orange">
+                {t('import.balancesNotStored', { count: num(r, 'theoreticalBalances') })}
+              </Alert>
+            )}
+            <List>
+              <List.Item>
+                <Anchor component={Link} to="/items">
+                  {t('import.viewItems')}
+                </Anchor>
+              </List.Item>
+            </List>
+          </Stack>
+        )}
       />
     </Stack>
   );

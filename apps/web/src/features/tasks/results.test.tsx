@@ -322,6 +322,57 @@ describe('reconciliation export', () => {
   });
 });
 
+describe('Excel reports', () => {
+  it('the buttons download each of the four reports from its own path, named by the server', async () => {
+    const names: string[] = [];
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    const kinds = ['summary', 'readings', 'uncounted', 'combined'] as const;
+    const extra: Record<string, Handler> = {};
+    for (const kind of kinds)
+      extra[`GET /tasks/t1/reports/${kind}`] = () => ({
+        text: 'PK-binary',
+        headers: { 'content-disposition': `attachment; filename="task-7-${kind}.xlsx"` },
+      });
+    const server = session(SUP, extra);
+    await renderApp('/tasks/t1/results');
+    const u = userEvent.setup();
+    await screen.findByText('6290002');
+    const labels = [
+      'ملخص الفروقات (Excel)',
+      'سجل القراءات (Excel)',
+      'أصناف لم تُجرد (Excel)',
+      'التقرير المجمّع (Excel)',
+    ];
+    for (const [i, label] of labels.entries()) {
+      await u.click(await screen.findByRole('button', { name: label }));
+      await waitFor(() => expect(names).toHaveLength(i + 1));
+    }
+    expect(names).toEqual(kinds.map((k) => `task-7-${k}.xlsx`));
+    expect(server.calls.filter((c) => c.key.includes('/reports/')).map((c) => c.key)).toEqual(
+      kinds.map((k) => `GET /tasks/t1/reports/${k}`),
+    );
+    // تصدير CSV يبقى كما هو. The CSV export stays as it was.
+    expect(screen.getByRole('button', { name: 'تصدير CSV' })).toBeInTheDocument();
+  });
+
+  it('a refused report shows the translated reason', async () => {
+    session(SUP, {
+      'GET /tasks/t1/reports/summary': () => fail(409, 'BALANCES_NOT_LINKED'),
+    });
+    await renderApp('/tasks/t1/results');
+    const u = userEvent.setup();
+    await screen.findByText('6290002');
+    await u.click(await screen.findByRole('button', { name: 'ملخص الفروقات (Excel)' }));
+    expect(await screen.findByText(/لا لقطة رصيد مربوطة/)).toBeInTheDocument();
+  });
+});
+
 describe('damaged in the results', () => {
   it('shows the damaged column per row and the total apart from the counted total', async () => {
     session(SUP, {
