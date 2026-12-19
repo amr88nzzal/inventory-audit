@@ -11,7 +11,7 @@ export interface Item {
   tolerancePct: string | null;
   active: boolean;
   version: number;
-  units: { name: string; factor: string }[];
+  units: { id: string; name: string; factor: string; barcode: string | null }[];
   barcodes: { id: string; barcode: string }[];
   createdAt: string;
 }

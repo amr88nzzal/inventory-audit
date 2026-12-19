@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   IMPORT_MAX_ROWS,
   ITEMS_IMPORT_TEMPLATE,
+  itemsToCsv,
   normalizeNumberText,
   parseItemsCsv,
 } from './import';
@@ -109,5 +110,60 @@ describe('parseItemsCsv: alternative barcodes', () => {
     const r = parseItemsCsv(ITEMS_IMPORT_TEMPLATE);
     expect(r.errors).toEqual([]);
     expect(r.rows[0]?.altBarcodes).toEqual(['6281000000028', '6281000000035']);
+  });
+});
+
+describe('parseItemsCsv: pack units', () => {
+  it('reads pack columns in English and Arabic headers', () => {
+    const r = parseItemsCsv(
+      'barcode,name,pack_unit,pack_factor,pack_barcode,pack_unit2,pack_factor2,pack_barcode2\n' +
+        '111,A,صندوق,24,111-BOX,علبة,6,111-P6',
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.rows[0]?.packUnits).toEqual([
+      { name: 'صندوق', factor: '24', barcode: '111-BOX' },
+      { name: 'علبة', factor: '6', barcode: '111-P6' },
+    ]);
+    const ar = parseItemsCsv(
+      'الباركود,الاسم,وحدة التعبئة,معامل التعبئة,باركود التعبئة\n111,A,صندوق,٢٤,111-BOX',
+    );
+    expect(ar.errors).toEqual([]);
+    expect(ar.rows[0]?.packUnits).toEqual([{ name: 'صندوق', factor: '24', barcode: '111-BOX' }]);
+  });
+  it('requires name and factor together and a factor above 1', () => {
+    const a = parseItemsCsv('barcode,name,pack_barcode\n111,A,111-BOX');
+    expect(a.errors).toMatchObject([{ line: 2, code: 'REQUIRED' }]);
+    const b = parseItemsCsv('barcode,name,pack_unit,pack_factor\n111,A,صندوق,1');
+    expect(b.errors).toMatchObject([{ line: 2, field: 'packFactor', code: 'INVALID_VALUE' }]);
+  });
+  it('a pack barcode may not repeat anywhere in the file', () => {
+    const r = parseItemsCsv(
+      'barcode,name,pack_unit,pack_factor,pack_barcode\n111,A,صندوق,24,222\n222,B,,,',
+    );
+    expect(r.errors).toMatchObject([{ line: 3, field: 'barcode', code: 'DUPLICATE_IN_FILE' }]);
+  });
+  it('export round-trips through import with pack barcodes intact', () => {
+    const csv = itemsToCsv([
+      {
+        barcode: '111',
+        name: 'A',
+        sku: null,
+        price: null,
+        category: null,
+        supplier: null,
+        baseUnit: 'قطعة',
+        tolerancePct: null,
+        accountNo: null,
+        altBarcodes: ['112'],
+        packUnits: [{ name: 'صندوق', factor: '24', barcode: '111-BOX' }],
+      },
+    ]);
+    const r = parseItemsCsv(csv);
+    expect(r.errors).toEqual([]);
+    expect(r.rows[0]).toMatchObject({
+      barcode: '111',
+      altBarcodes: ['112'],
+      packUnits: [{ name: 'صندوق', factor: '24', barcode: '111-BOX' }],
+    });
   });
 });

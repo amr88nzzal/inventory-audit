@@ -327,6 +327,8 @@ export interface ItemUnitsTable {
   item_id: string;
   name: string;
   factor: string;
+  /** باركود التعبئة الاختياري؛ مسحه يختار هذه الوحدة. Optional pack barcode; scanning it selects this unit. */
+  barcode: string | null;
   created_at: DefaultedTimestamp;
   created_by: string | null;
 }

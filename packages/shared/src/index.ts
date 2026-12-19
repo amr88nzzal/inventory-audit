@@ -111,12 +111,13 @@ export {
   IMPORT_MAX_ROWS,
   ImportFileError,
   guessImportField,
+  itemsToCsv,
   ITEMS_IMPORT_COLUMNS,
   ITEMS_IMPORT_TEMPLATE,
   normalizeNumberText,
   parseItemsCsv,
 } from './import';
-export type { ImportField, ImportRow, ImportRowError, ParsedImport } from './import';
+export type { ExportItemRow, ImportField, ImportRow, ImportRowError, ParsedImport } from './import';
 export {
   QUEUE_BACKOFF_CAP_MS,
   QUEUE_MAX_ATTEMPTS,

@@ -21,6 +21,7 @@ import {
   bulkDeleteItems,
   createItem,
   deleteItem,
+  exportItemsCsv,
   getItem,
   getItemByBarcode,
   listItems,
@@ -69,6 +70,14 @@ export const createItemRouter = (deps: ItemDeps, requirePermission: RequirePermi
       res.json({ data: await getItemByBarcode(deps, actorOf(req), barcode), meta: {} });
     },
   );
+
+  // تصدير الكتالوج بأعمدة الاستيراد (قبل /items/:id). Catalog export in import columns (before /items/:id).
+  router.get('/items/export', requirePermission('inventory.item.read'), async (req, res) => {
+    res
+      .type('text/csv; charset=utf-8')
+      .setHeader('Content-Disposition', 'attachment; filename="items-catalog.csv"');
+    res.send(await exportItemsCsv(deps, actorOf(req)));
+  });
 
   // قالب الاستيراد (قبل /items/:id). The import template (before /items/:id).
   router.get('/items/import/template', requirePermission('inventory.item.import'), (_req, res) => {

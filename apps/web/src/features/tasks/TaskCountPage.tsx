@@ -54,8 +54,10 @@ interface Lookup {
     name: string;
     sku: string | null;
     baseUnit: string;
-    units: { id: string; name: string; factor: string }[];
+    units: { id: string; name: string; factor: string; barcode: string | null }[];
   } | null;
+  // وحدة التعبئة المطابقة لباركود المسح، مختارة سلفاً. The pack unit matching the scanned barcode, preselected.
+  matchedUnit?: { id: string; name: string; factor: string; barcode: string } | null;
   mine: { entries: number; baseQuantity: string };
   restricted: boolean;
   outOfScope?: boolean;
@@ -291,7 +293,10 @@ export const TaskCountPage = ({ id }: { id: string }) => {
     try {
       const info = (await api.get<Lookup>(`/tasks/${id}/lookup/${encodeURIComponent(code)}`)).data;
       setCard((prev) => {
-        if (prev?.item?.id !== info.item?.id) setUnitId('');
+        // مسح باركود تعبئة يختار وحدته تلقائياً؛ غيره يصفّر الاختيار عند تغيّر الصنف.
+        // Scanning a pack barcode auto-selects its unit; otherwise a new item clears the choice.
+        if (info.matchedUnit) setUnitId(info.matchedUnit.id);
+        else if (prev?.item?.id !== info.item?.id) setUnitId('');
         return info;
       });
       return info;
@@ -362,7 +367,14 @@ export const TaskCountPage = ({ id }: { id: string }) => {
         return;
       }
     }
-    const unitFor = card?.barcode === code ? chosenUnit : null;
+    // في السريع يفوز باركود التعبئة الممسوح؛ في التأكيد يبقى اختيار العدّاد الصريح بعد البطاقة.
+    // In quick mode the scanned pack barcode wins; in confirm mode the counter's explicit choice after the card stands.
+    const unitFor =
+      mode === 'quick'
+        ? (info?.matchedUnit ?? (card?.barcode === code ? chosenUnit : null))
+        : card?.barcode === code
+          ? chosenUnit
+          : (info?.matchedUnit ?? null);
     const key = `${damagedMode ? 'D' : 'C'}|${code}|${qty}|${locationId ?? ''}|${unitFor?.id ?? ''}`;
     const eventId = pending.current?.key === key ? pending.current.id : crypto.randomUUID();
     const base = {
@@ -829,6 +841,14 @@ export const TaskCountPage = ({ id }: { id: string }) => {
               <Text size="sm" c="dimmed" dir="auto">
                 {[card.item.sku, card.barcode].filter(Boolean).join(' · ')}
               </Text>
+              {card.matchedUnit && (
+                <Badge variant="filled" color="orange" style={{ alignSelf: 'flex-start' }}>
+                  {t('count.packUnit', {
+                    unit: card.matchedUnit.name,
+                    factor: formatQty(card.matchedUnit.factor),
+                  })}
+                </Badge>
+              )}
               {chosenUnit && (
                 <Text size="sm">
                   {t('count.unitEquivalent', {

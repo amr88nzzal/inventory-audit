@@ -74,6 +74,51 @@ describe('count from the browser', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('scanning a pack barcode auto-selects its unit and shows the ×24 badge', async () => {
+    const server = session(SCAN, TASK, {
+      'GET /tasks/t1/lookup/6290001-BOX': () =>
+        ok({
+          barcode: '6290001-BOX',
+          found: true,
+          item: {
+            id: 'i1',
+            name: 'عصير',
+            sku: null,
+            baseUnit: 'قطعة',
+            units: [
+              {
+                id: '11111111-1111-4111-8111-111111111111',
+                name: 'صندوق',
+                factor: '24',
+                barcode: '6290001-BOX',
+              },
+            ],
+          },
+          mine: { entries: 0, baseQuantity: '0' },
+          restricted: false,
+          outOfScope: false,
+          matchedUnit: {
+            id: '11111111-1111-4111-8111-111111111111',
+            name: 'صندوق',
+            factor: '24',
+            barcode: '6290001-BOX',
+          },
+        }),
+      'POST /tasks/t1/scans': () => ok([created('e1')]),
+    });
+    await renderApp('/tasks/t1/count');
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('الباركود'), '6290001-BOX{Enter}');
+    await waitFor(() => expect(post(server)).toHaveLength(1));
+    const ev = (post(server)[0]!.body as { events: Record<string, unknown>[] }).events[0]!;
+    expect(ev).toMatchObject({
+      barcode: '6290001-BOX',
+      quantity: '1',
+      unitId: '11111111-1111-4111-8111-111111111111',
+    });
+    expect(await screen.findByText('صندوق ×24')).toBeInTheDocument();
+  });
+
   it('returns focus to the barcode field after using the button', async () => {
     session(SCAN, TASK, { 'POST /tasks/t1/scans': () => ok([created()]) });
     await renderApp('/tasks/t1/count');

@@ -168,7 +168,10 @@
     "aliasRemove": "Remove alternative barcode {{barcode}}",
     "aliasRemoveTitle": "Remove an alternative barcode",
     "aliasRemoveImpact": "Barcode {{barcode}} will no longer resolve to this item: new counts become unknown (and earlier ones detach from it in live results). It can be added again.",
-    "aliasNotFound": "Alternative barcode not found."
+    "aliasNotFound": "Alternative barcode not found.",
+    "unitBarcode": "Unit {{n}} barcode",
+    "unitBarcodePh": "Pack barcode (optional)",
+    "unitBarcodeCol": "Pack barcode"
   },
   "import": {
     "open": "Import from CSV",
@@ -252,7 +255,13 @@
         "baseUnit": "Unit",
         "tolerancePct": "Tolerance %",
         "accountNo": "Account no.",
-        "barcodes": "Alternative barcodes (separated by |)"
+        "barcodes": "Alternative barcodes (separated by |)",
+        "packUnit": "Pack unit",
+        "packFactor": "Pack factor",
+        "packBarcode": "Pack barcode",
+        "packUnit2": "Pack unit 2",
+        "packFactor2": "Pack factor 2",
+        "packBarcode2": "Pack barcode 2"
       }
     }
   },
@@ -591,7 +600,8 @@
     "errDamagePhoto": "The damage photo is required: take or pick one, then try again",
     "errDamagePhotoSize": "The photo is larger than 5 MB",
     "resultDamaged": "Recorded as damaged: {{qty}}",
-    "damagedLabel": "Damaged"
+    "damagedLabel": "Damaged",
+    "packUnit": "{{unit}} ×{{factor}}"
   },
   "pending": {
     "title": "Unknown items",

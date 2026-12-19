@@ -78,11 +78,53 @@ export const uploadBalances = (
         .where('deleted_at', 'is', null)
         .execute();
       for (const f of found) itemOf.set(f.barcode, f);
+      // البديل وباركود التعبئة يحلّان لصنفهما؛ الكمية تبقى بالوحدة الأساسية كما في الملف.
+      // An alias or pack barcode resolves to its item; the quantity stays in base units as in the file.
+      const viaAlias = await trx
+        .selectFrom('item_barcodes as b')
+        .innerJoin('items as i', 'i.id', 'b.item_id')
+        .select([
+          'b.barcode as barcode',
+          'i.id as id',
+          'i.category as category',
+          'i.supplier as supplier',
+        ])
+        .where('b.barcode', 'in', part)
+        .where('b.deleted_at', 'is', null)
+        .where('i.deleted_at', 'is', null)
+        .execute();
+      for (const f of viaAlias) if (!itemOf.has(f.barcode)) itemOf.set(f.barcode, f);
+      const viaUnit = await trx
+        .selectFrom('item_units as u')
+        .innerJoin('items as i', 'i.id', 'u.item_id')
+        .select([
+          'u.barcode as barcode',
+          'i.id as id',
+          'i.category as category',
+          'i.supplier as supplier',
+        ])
+        .where('u.barcode', 'in', part)
+        .where('i.deleted_at', 'is', null)
+        .execute();
+      for (const f of viaUnit) if (f.barcode && !itemOf.has(f.barcode)) itemOf.set(f.barcode, f);
     }
     const dbErrors: ImportRowError[] = [];
     const good: { itemId: string; quantity: string }[] = [];
+    const seenItems = new Set<string>();
     for (const r of parsed.rows) {
       const item = itemOf.get(r.barcode);
+      // صنف واحد بباركودين في الملف (أساسي وتعبئة مثلاً) خطأ صريح لا كتابة مزدوجة.
+      // One item under two barcodes in the file (primary and pack, say) is an explicit error, not a double write.
+      if (item && seenItems.has(item.id)) {
+        dbErrors.push({
+          line: r.line,
+          field: null,
+          code: 'DUPLICATE_IN_FILE',
+          message: 'This item already appears in the file under another barcode',
+        });
+        continue;
+      }
+      if (item) seenItems.add(item.id);
       if (!item)
         dbErrors.push({
           line: r.line,

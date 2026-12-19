@@ -1,5 +1,6 @@
 import { BARCODE_PATTERN, escapeLike, inScope, searchTerms } from '@inventory/shared';
 import { sql } from 'kysely';
+import { Decimal } from 'decimal.js';
 import { withTenant } from '../../db';
 import { AppError } from '../../errors';
 import { loadVisible } from './service';
@@ -13,8 +14,10 @@ export interface BarcodeLookup {
     name: string;
     sku: string | null;
     baseUnit: string;
-    units: { id: string; name: string; factor: string }[];
+    units: { id: string; name: string; factor: string; barcode: string | null }[];
   } | null;
+  // وحدة التعبئة التي طابق باركودها المسح، مختارة سلفاً بمعاملها. The pack unit whose barcode matched, preselected with its factor.
+  matchedUnit: { id: string; name: string; factor: string; barcode: string } | null;
   /** عدّات المستخدم نفسه لهذا الصنف في المهمة (دون المُبطَلة) بوحدة الأساس. The caller's own active counts of this item in the task, in base units. */
   mine: { entries: number; baseQuantity: string };
   /** الصنف عليه إعادة عدّ لمراجع آخر فلا يعدّه هذا المستخدم. The item is under recount by another reviewer, so this user cannot count it. */
@@ -51,6 +54,12 @@ export const lookupBarcode = (
               .where('barcode', '=', barcode)
               .where('deleted_at', 'is', null),
           ),
+          // باركود وحدة تعبئة يحلّ لصنفه. A pack-unit barcode resolves to its item.
+          eb(
+            'id',
+            'in',
+            eb.selectFrom('item_units').select('item_id').where('barcode', '=', barcode),
+          ),
         ]),
       )
       .where('deleted_at', 'is', null)
@@ -64,15 +73,17 @@ export const lookupBarcode = (
         mine: { entries: 0, baseQuantity: '0' },
         restricted: false,
         outOfScope: false,
+        matchedUnit: null,
       };
 
     const units = await trx
       .selectFrom('item_units')
-      .select(['id', 'name', 'factor'])
+      .select(['id', 'name', 'factor', 'barcode'])
       .where('item_id', '=', item.id)
       .orderBy('factor')
       .orderBy('id')
-      .execute();
+      .execute()
+      .then((rows) => rows.map((u) => ({ ...u, factor: new Decimal(u.factor).toString() })));
     const mine = await trx
       .selectFrom('audit_records as r')
       .where('r.task_id', '=', taskId)
@@ -116,6 +127,10 @@ export const lookupBarcode = (
         { categories: task.scope_categories, suppliers: task.scope_suppliers },
         { category: item.category, supplier: item.supplier },
       ),
+      matchedUnit: (() => {
+        const m = units.find((u) => u.barcode === barcode);
+        return m ? { id: m.id, name: m.name, factor: m.factor, barcode } : null;
+      })(),
     };
   });
 
@@ -150,8 +165,29 @@ export const searchItemsForCount = (
       .select(['id', 'barcode', 'sku', 'name', 'base_unit'])
       .where('deleted_at', 'is', null)
       .where('active', '=', true);
-    for (const w of words)
-      q = q.where(sql<boolean>`search_text LIKE ${`%${escapeLike(w)}%`} ESCAPE '\\'`);
+    for (const w of words) {
+      const like = `%${escapeLike(w)}%`;
+      q = q.where((eb) =>
+        eb.or([
+          sql<boolean>`search_text LIKE ${like} ESCAPE '\\'`,
+          eb.exists(
+            eb
+              .selectFrom('item_barcodes')
+              .select('id')
+              .whereRef('item_barcodes.item_id', '=', 'items.id')
+              .where('item_barcodes.deleted_at', 'is', null)
+              .where(sql<boolean>`lower(item_barcodes.barcode) LIKE ${like} ESCAPE '\\'`),
+          ),
+          eb.exists(
+            eb
+              .selectFrom('item_units')
+              .select('id')
+              .whereRef('item_units.item_id', '=', 'items.id')
+              .where(sql<boolean>`lower(item_units.barcode) LIKE ${like} ESCAPE '\\'`),
+          ),
+        ]),
+      );
+    }
     const rows = await q.orderBy('name').orderBy('id').limit(SEARCH_LIMIT).execute();
     return rows.map((r) => ({
       id: r.id,
