@@ -20,6 +20,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePermission } from '../../auth/AuthProvider';
 import { Icon } from '../../components/icons';
+import { InstallAppButton } from '../../components/InstallAppButton';
 import type { IconName } from '../../components/icons';
 
 // تقدم القراءة محفوظ على الجهاز لكل دور. Reading progress is kept on-device per role.
@@ -80,6 +81,7 @@ export const GuidePage = () => {
         </Title>
         <Text c="dimmed">{t('guide.subtitle')}</Text>
       </Stack>
+      <InstallAppButton persistent />
       <SegmentedControl
         fullWidth
         size="md"
