@@ -23,11 +23,11 @@ export const ItemsImportPage = () => {
   const [templateLoading, setTemplateLoading] = useState(false);
   const [templateError, setTemplateError] = useState<string | null>(null);
   // قالب Excel يبنيه الخادم؛ CSV من النص المشترك محلياً. The Excel template is built by the server; CSV comes from the shared text locally.
-  const downloadCycleXlsx = async (): Promise<void> => {
+  const downloadXlsx = async (path: string): Promise<void> => {
     setTemplateLoading(true);
     setTemplateError(null);
     try {
-      const r = await api.downloadFile('/items/import/cycle-template?format=xlsx');
+      const r = await api.downloadFile(path);
       saveBlob(r.data, r.filename);
     } catch (e) {
       setTemplateError(errorKey(e, { FORBIDDEN: 'common.forbidden' }));
@@ -63,9 +63,16 @@ export const ItemsImportPage = () => {
           <Button
             variant="default"
             loading={templateLoading}
-            onClick={() => void downloadCycleXlsx()}
+            onClick={() => void downloadXlsx('/items/import/cycle-template?format=xlsx')}
           >
             {t('import.cycleTemplateXlsx')}
+          </Button>
+          <Button
+            variant="default"
+            loading={templateLoading}
+            onClick={() => void downloadXlsx('/items/import/template?format=xlsx')}
+          >
+            {t('import.itemsTemplateXlsx')}
           </Button>
         </Group>
         {templateError && <Alert color="red">{t(templateError)}</Alert>}

@@ -306,6 +306,7 @@
       "REQUIRED": "A required field is empty",
       "INVALID_VALUE": "Invalid value",
       "DUPLICATE_IN_FILE": "Duplicate within the file",
+      "BARCODE_TAKEN": "The barcode belongs to another item or pack unit",
       "SKU_TAKEN": "The code belongs to another item",
       "BASE_UNIT_CONFLICT": "The unit clashes with the item's extra units",
       "ITEM_NOT_FOUND": "No item has this barcode (import the items first)"
@@ -364,6 +365,7 @@
     "cycleTemplateHint": "The full cycle-file template (items, their balances and pack units), to import from the task balances page:",
     "cycleTemplateCsv": "Cycle template (CSV)",
     "cycleTemplateXlsx": "Cycle template (Excel)",
+    "itemsTemplateXlsx": "Items template (Excel)",
     "hideAbsent": "Hide items absent from this file",
     "hideAbsentHint": "Only previously imported items hide; manually added items never hide, and present items reappear.",
     "diffTitle": "Import difference summary"

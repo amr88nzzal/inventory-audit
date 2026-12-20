@@ -23,6 +23,7 @@ import { parseInput } from '../../validation';
 import type { RequirePermission } from '../rbac';
 import { tableFromUpload } from '../import-file';
 import { writeXlsx } from '../../xlsx';
+import { itemsTemplateXlsx } from '../../items-template';
 import { importItems } from './import';
 import {
   addItemBarcode,
@@ -93,8 +94,16 @@ export const createItemRouter = (deps: ItemDeps, requirePermission: RequirePermi
     res.send(await exportItemsCsv(deps, actorOf(req)));
   });
 
-  // قالب الاستيراد (قبل /items/:id). The import template (before /items/:id).
-  router.get('/items/import/template', requirePermission('inventory.item.import'), (_req, res) => {
+  // قالب الاستيراد (قبل /items/:id): CSV أو Excel بنفس الأعمدة العربية والأمثلة.
+  // The import template (before /items/:id): CSV or Excel, same Arabic columns and examples.
+  router.get('/items/import/template', requirePermission('inventory.item.import'), (req, res) => {
+    if (req.query['format'] === 'xlsx') {
+      res
+        .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        .setHeader('Content-Disposition', 'attachment; filename="items-template.xlsx"');
+      res.send(itemsTemplateXlsx());
+      return;
+    }
     res
       .type('text/csv; charset=utf-8')
       .setHeader('Content-Disposition', 'attachment; filename="items-template.csv"');

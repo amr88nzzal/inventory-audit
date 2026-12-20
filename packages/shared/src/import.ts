@@ -396,10 +396,119 @@ export const parseItemsRows = (table: { line: number; cells: string[] }[]): Pars
   return { rows, errors, ignoredColumns, totalRows: body.length };
 };
 
-// قالب جاهز للتنزيل: BOM كي يفتحه Excel بالعربية صحيحاً. A downloadable template; BOM so Excel opens Arabic correctly.
+// نموذج استيراد الأصناف: أعمدة عربية كما يقبلها المستورد، وصفوف مثال تغطي الحالات
+// (أساسي فقط، بديلان، وحدتا تعبئة بباركوديهما، صفر بلا تعبئة). الأسماء تبدأ بـ«مثال:»
+// كي تُحذف أو تُستبدل قبل الاستيراد الحقيقي، وإن استُوردت كما هي أنشأت أصناف مثال واضحة.
+// Items import template: Arabic columns as the importer accepts them, example rows covering
+// the cases (primary only, two alternatives, two pack units with barcodes, zero/no pack).
+// Names start with «مثال:» so they are deleted/replaced before a real import; importing as-is
+// only creates clearly-labelled example items.
+export const ITEMS_IMPORT_TEMPLATE_HEADERS: readonly string[] = [
+  'الباركود',
+  'الاسم',
+  'رمز الصنف',
+  'السعر',
+  'الفئة',
+  'المورد',
+  'الوحدة الأساسية',
+  'نسبة التفاوت',
+  'رقم الحساب',
+  'الباركودات البديلة',
+  'وحدة التعبئة',
+  'معامل التعبئة',
+  'باركود التعبئة',
+  'وحدة التعبئة 2',
+  'معامل التعبئة 2',
+  'باركود التعبئة 2',
+];
+
+export const ITEMS_IMPORT_TEMPLATE_ROWS: readonly (readonly string[])[] = [
+  // 1) باركود أساسي فقط. Primary barcode only.
+  [
+    '6281000000011',
+    'مثال: عصير برتقال 1 لتر',
+    'EX-001',
+    '1.25',
+    'مشروبات',
+    'مورد المثال',
+    'قطعة',
+    '2',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+  ],
+  // 2) باركودان بديلان مفصولان بـ | في خلية واحدة، ومسح أيٍّ منهما ×1. Two alternatives separated by |, each scans as ×1.
+  [
+    '6281000000103',
+    'مثال: حليب كامل الدسم 1 لتر',
+    'EX-002',
+    '0.95',
+    'مبردات',
+    'شركة الألبان',
+    'قطعة',
+    '',
+    'ACC-COLD',
+    '6281000000110|6281000000127',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+  ],
+  // 3) وحدتا تعبئة بباركوديهما: كرتونة ×12 وصندوق ×24. Two pack units with barcodes: carton ×12 and box ×24.
+  [
+    '6281000000202',
+    'مثال: مياه معدنية 330 مل',
+    'EX-003',
+    '0.30',
+    'مشروبات',
+    'مورد المثال',
+    'قارورة',
+    '1',
+    '',
+    '',
+    'كرتونة',
+    '12',
+    '6281000000219',
+    'صندوق',
+    '24',
+    '6281000000226',
+  ],
+  // 4) سعر وتفاوت صفر وبلا وحدات تعبئة. Zero price/tolerance and no pack units.
+  [
+    '6281000000301',
+    'مثال: صنف بلا تعبئة',
+    'EX-004',
+    '0',
+    'مواد غذائية',
+    '',
+    'قطعة',
+    '0',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+  ],
+];
+
+// قالب CSV جاهز للتنزيل: BOM وفاصل ; كي يفتحه Excel العربي صحيحاً.
+// A downloadable CSV template: BOM and ; separator so Arabic Excel opens it correctly.
 export const ITEMS_IMPORT_TEMPLATE =
-  '﻿barcode,name,sku,price,category,supplier,unit,tolerance_pct,account_no,barcodes,pack_unit,pack_factor,pack_barcode,pack_unit2,pack_factor2,pack_barcode2\r\n' +
-  '6281000000011,"مثال: عصير برتقال 1 لتر",SKU-001,1.25,مشروبات,مورد المثال,قطعة,2,,6281000000028|6281000000035,صندوق,24,6281000000042,,,\r\n';
+  '﻿' +
+  [ITEMS_IMPORT_TEMPLATE_HEADERS, ...ITEMS_IMPORT_TEMPLATE_ROWS]
+    .map((row) => row.join(';'))
+    .join('\r\n') +
+  '\r\n';
 
 // عنوان العمود القياسي لكل حقل (ما يفهمه الخادم)، مع إلزاميته؛ يستعمله تعيين الأعمدة في الواجهة.
 // The canonical header for each field (what the server understands) and whether it is required; used by the column mapping in the UI.

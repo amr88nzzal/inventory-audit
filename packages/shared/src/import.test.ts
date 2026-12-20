@@ -80,10 +80,19 @@ describe('parseItemsCsv', () => {
     expect(r.rows[0]).toEqual({ line: 2, barcode: '1', name: 'A' });
   });
 
-  it('القالب نفسه يُقرأ بلا أخطاء', () => {
+  it('القالب نفسه يُقرأ بلا أخطاء وبأمثلته الأربعة', () => {
     const r = parseItemsCsv(ITEMS_IMPORT_TEMPLATE);
     expect(r.errors).toEqual([]);
-    expect(r.rows).toHaveLength(1);
+    expect(r.rows).toHaveLength(4);
+    // أساسي فقط، ثم بديلان، ثم تعبئتان، ثم صفر بلا تعبئة.
+    expect(r.rows[0]?.altBarcodes).toBeUndefined();
+    expect(r.rows[0]?.packUnits).toBeUndefined();
+    expect(r.rows[2]?.packUnits).toEqual([
+      { name: 'كرتونة', factor: '12', barcode: '6281000000219' },
+      { name: 'صندوق', factor: '24', barcode: '6281000000226' },
+    ]);
+    expect(r.rows[3]?.price).toBe('0');
+    expect(r.rows[3]?.packUnits).toBeUndefined();
   });
 });
 
@@ -111,10 +120,22 @@ describe('parseItemsCsv: alternative barcodes', () => {
     const c = parseItemsCsv('barcode,name,barcodes\n111,A,300\n112,B,300');
     expect(c.errors).toMatchObject([{ line: 3, field: 'barcodes' }]);
   });
+  it('an alternative may not collide with a pack barcode in the same file (either order)', () => {
+    const a = parseItemsCsv(
+      'barcode,name,barcodes,pack_unit,pack_factor,pack_barcode\n' +
+        '111,A,900,,,\n222,B,,صندوق,24,900',
+    );
+    expect(a.errors).toMatchObject([{ line: 3, field: 'packBarcode', code: 'DUPLICATE_IN_FILE' }]);
+    const b = parseItemsCsv(
+      'barcode,name,barcodes,pack_unit,pack_factor,pack_barcode\n' +
+        '222,B,,صندوق,24,900\n111,A,900,,,',
+    );
+    expect(b.errors).toMatchObject([{ line: 3, field: 'barcodes', code: 'DUPLICATE_IN_FILE' }]);
+  });
   it('the template still imports cleanly and shows the column', () => {
     const r = parseItemsCsv(ITEMS_IMPORT_TEMPLATE);
     expect(r.errors).toEqual([]);
-    expect(r.rows[0]?.altBarcodes).toEqual(['6281000000028', '6281000000035']);
+    expect(r.rows[1]?.altBarcodes).toEqual(['6281000000110', '6281000000127']);
   });
 });
 
