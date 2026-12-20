@@ -437,6 +437,57 @@ describe('pending capture, context and injection', () => {
     expect(row.itemId).toBe(itemPack2);
   });
 
+  it('a later factor change cannot move pre-link readings; new scans use the new factor', async () => {
+    const itemRes = await as(adminA.token).post('/items', {
+      barcode: 'P5-PACK3',
+      name: 'صنف تجميد المعامل',
+    });
+    expect(itemRes.status, JSON.stringify(itemRes.body)).toBe(201);
+    const itemId = itemRes.body.data.id as string;
+    const tk = await mkTask({});
+    // مجهول بكمية 2 قبل الربط، ثم يُربط كصندوق ×24 فيُحسب 48.
+    // An unknown counted 2 before linking, then linked as a box ×24: counted 48.
+    await scan(tk.id, ev('P5-BOX-3', { quantity: '2', locationId: loc1 }));
+    const pendings = await pendingOf('P5-BOX-3');
+    expect(pendings).toHaveLength(1);
+    const link = await as(adminA.token).post(`/pending-items/${pendings[0]?.['id']}/link`, {
+      version: pendings[0]?.['version'],
+      itemId,
+      asPackUnit: { name: 'صندوق', factor: '24' },
+    });
+    expect(link.status, JSON.stringify(link.body)).toBe(200);
+    expect(await countedOf(tk.id, itemId)).toBe('48');
+    // تغيير المعامل بعد الربط إلى 12: قراءة ما قبل الربط تبقى 48 في النتائج والعرض والتقرير.
+    // Editing the factor to 12 after linking: the pre-link reading stays 48 in results,
+    // the scans list and the readings report alike.
+    const cur = (await as(adminA.token).get(`/items/${itemId}`)).body.data as {
+      version: number;
+      units: { id: string; name: string; factor: string; barcode: string | null }[];
+    };
+    const edit = await as(adminA.token).patch(`/items/${itemId}`, {
+      version: cur.version,
+      units: cur.units.map((u) => ({ id: u.id, name: u.name, factor: '12', barcode: u.barcode })),
+    });
+    expect(edit.status, JSON.stringify(edit.body)).toBe(200);
+    expect(await countedOf(tk.id, itemId)).toBe('48');
+    const scans = await as(adminA.token).get(`/tasks/${tk.id}/scans`);
+    const row = scans.body.data.find((r: { barcode: string }) => r.barcode === 'P5-BOX-3');
+    expect(Number(row.baseQuantity)).toBe(48);
+    const dl = await request(app)
+      .get(`/api/v1/tasks/${tk.id}/reports/readings`)
+      .set('Authorization', `Bearer ${adminA.token}`)
+      .responseType('blob');
+    expect(dl.status).toBe(200);
+    const reportRow = readXlsx(dl.body as Buffer).find((r) => r.cells[0] === 'P5-BOX-3');
+    expect(reportRow).toBeDefined();
+    expect(Number(reportRow?.cells[7])).toBe(48);
+    // مسح جديد بعد التغيير يُحسب بالمعامل الجديد ×12: 48 + 12 = 60.
+    // A new scan after the edit counts by the new factor ×12: 48 + 12 = 60.
+    const again = await scan(tk.id, ev('P5-BOX-3', { quantity: '1', locationId: loc1 }));
+    expect(again.body.data[0]).toMatchObject({ status: 'created', unknownItem: false });
+    expect(await countedOf(tk.id, itemId)).toBe('60');
+  });
+
   it('manual context is validated: unassigned task is 404, foreign location is 422', async () => {
     const tk = await mkTask({ assigneeIds: [] }, false);
     const notAssigned = await as(emp.token).post('/pending-items', {

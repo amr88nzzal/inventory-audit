@@ -358,6 +358,12 @@ export interface ItemUnitsTable {
   factor: string;
   /** باركود التعبئة الاختياري؛ مسحه يختار هذه الوحدة. Optional pack barcode; scanning it selects this unit. */
   barcode: string | null;
+  /**
+   * المعامل المجمَّد لحظة إرفاق الباركود (يفرضه مشغّل): به تُحسب قراءات ما قبل الربط
+   * فلا يحرّكها تغيير المعامل لاحقاً. The factor frozen when the barcode was attached
+   * (trigger-enforced): pre-link readings count by it, so a later factor edit cannot move them.
+   */
+  barcode_factor: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: DefaultedTimestamp;
   created_by: string | null;
 }
