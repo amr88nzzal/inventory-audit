@@ -1,5 +1,7 @@
 import { createApp } from './app';
 import { loadConfig } from './config';
+import { writeDemoImportFiles } from './demo-files';
+import { assertDemoSeedAllowed } from './demo-guard';
 import { seedDemoWorkflow } from './demo-workflow';
 import { createDb, provisionAppLogin, runMigrations } from './db';
 import { resetDemo, seedDemo } from './modules/demo';
@@ -41,8 +43,14 @@ const main = async (): Promise<number> => {
   }
   // أوامر الشركة التجريبية لا تحتاج كلمة مرور (كلمتها معروفة ومنشورة في الدليل).
   // Demo commands need no password (the demo password is public, in the guide).
+  if (command === 'demo-import-files') {
+    const files = await writeDemoImportFiles(username ?? 'docs/demo-data');
+    console.log(`Demo import files: ${files.csv}, ${files.xlsx}`);
+    return 0;
+  }
   if (command === 'seed-demo' || command === 'reset-demo') {
     const config = loadConfig();
+    assertDemoSeedAllowed(config.nodeEnv);
     const db = createDb(config.databaseUrl, { max: 2 });
     try {
       const deps = { db, logN: config.passwordHashLogN };

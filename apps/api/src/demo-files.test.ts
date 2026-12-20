@@ -1,0 +1,41 @@
+import { CYCLE_IMPORT_HEADERS, parseItemsCsv } from '@inventory/shared';
+import { describe, expect, it } from 'vitest';
+import { DEMO_IMPORT_ROWS, demoImportCsv, demoImportXlsx } from './demo-files';
+import { assertDemoSeedAllowed } from './demo-guard';
+import { readXlsx } from './xlsx';
+
+describe('demo import files and seed guard', () => {
+  it('CSV has the 13 cycle columns and parses pack units and a true zero', () => {
+    const csv = demoImportCsv();
+    expect(
+      csv
+        .replace(/^\uFEFF/, '')
+        .split('\r\n')[0]!
+        .split(';'),
+    ).toEqual([...CYCLE_IMPORT_HEADERS]);
+    const parsed = parseItemsCsv(csv);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.rows).toHaveLength(DEMO_IMPORT_ROWS.length);
+    expect(parsed.rows[0]).toMatchObject({
+      theoreticalBalance: '89',
+      packUnits: [
+        { name: 'علبة', factor: '12', barcode: '9910000000128' },
+        { name: 'كرتونة', factor: '24', barcode: '9910000000241' },
+      ],
+    });
+    expect(parsed.rows[2]?.theoreticalBalance).toBe('0');
+  });
+
+  it('Excel has the same 13 columns and rows', () => {
+    const rows = readXlsx(demoImportXlsx());
+    expect(rows[0]?.cells).toEqual([...CYCLE_IMPORT_HEADERS]);
+    expect(rows).toHaveLength(DEMO_IMPORT_ROWS.length + 1);
+    expect(rows[1]?.cells[4]).toBe('89');
+  });
+
+  it('production demo seed requires explicit confirmation', () => {
+    expect(() => assertDemoSeedAllowed('production', {})).toThrow(/ALLOW_DEMO_SEED=demo/);
+    expect(() => assertDemoSeedAllowed('production', { ALLOW_DEMO_SEED: 'demo' })).not.toThrow();
+    expect(() => assertDemoSeedAllowed('development', {})).not.toThrow();
+  });
+});

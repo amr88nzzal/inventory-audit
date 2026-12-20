@@ -31,8 +31,12 @@ export interface DemoItem {
   price: string;
   category: string;
   supplier: string;
+  sku?: string;
+  accountNo?: string;
   baseUnit?: string;
-  units?: readonly { name: string; factor: string }[];
+  /** صنف جاء من استيراد سابق ثم غاب عن ملف لاحق فأُخفي تلقائياً. Imported then auto-hidden when absent later. */
+  importHidden?: boolean;
+  units?: readonly { name: string; factor: string; barcode?: string }[];
 }
 
 // طبقة المرحلة 2ب: أصناف وهمية بباركودات تجريبية (ليست لمنتجات حقيقية).
@@ -43,18 +47,22 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'عصير برتقال 1 لتر',
     price: '1.250',
     category: 'مشروبات',
+    accountNo: 'ACC-DRINK',
     supplier: 'مصنع الواحة',
-    units: [{ name: 'كرتونة', factor: '12' }],
+    units: [{ name: 'كرتونة', factor: '12', barcode: '9910000000012' }],
   },
   {
     barcode: '9900000000028',
     name: 'مياه معدنية 500 مل',
     price: '0.250',
     category: 'مشروبات',
+    accountNo: 'ACC-DRINK',
     supplier: 'مصنع الواحة',
+    sku: 'DEMO-WATER-500',
     units: [
-      { name: 'كرتونة', factor: '24' },
-      { name: 'باليت', factor: '960' },
+      { name: 'علبة', factor: '12', barcode: '9910000000128' },
+      { name: 'كرتونة', factor: '24', barcode: '9910000000241' },
+      { name: 'باليت', factor: '960', barcode: '9910000009605' },
     ],
   },
   {
@@ -62,6 +70,7 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'أرز بسمتي 5 كغ',
     price: '7.900',
     category: 'مواد غذائية',
+    accountNo: 'ACC-FOOD',
     supplier: 'شركة الحبوب',
     units: [{ name: 'كرتونة', factor: '4' }],
   },
@@ -70,6 +79,7 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'سكر ناعم 1 كغ',
     price: '0.850',
     category: 'مواد غذائية',
+    accountNo: 'ACC-FOOD',
     supplier: 'شركة الحبوب',
     units: [{ name: 'كرتونة', factor: '10' }],
   },
@@ -78,6 +88,7 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'زيت ذرة 1.8 لتر',
     price: '4.500',
     category: 'مواد غذائية',
+    accountNo: 'ACC-FOOD',
     supplier: 'شركة النخيل',
     units: [{ name: 'كرتونة', factor: '6' }],
   },
@@ -86,6 +97,7 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'منظف أرضيات 2 لتر',
     price: '2.750',
     category: 'منظفات',
+    accountNo: 'ACC-CLEAN',
     supplier: 'شركة الصفاء',
     units: [{ name: 'كرتونة', factor: '8' }],
   },
@@ -94,6 +106,7 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'مناديل ورقية',
     price: '0.600',
     category: 'منظفات',
+    accountNo: 'ACC-CLEAN',
     supplier: 'شركة الصفاء',
     units: [{ name: 'صندوق', factor: '40' }],
   },
@@ -102,6 +115,7 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'مفك براغي صغير',
     price: '1.900',
     category: 'أدوات',
+    accountNo: 'ACC-TOOLS',
     supplier: 'مؤسسة الأدوات',
   },
   {
@@ -109,6 +123,7 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'مطرقة 500 غرام',
     price: '5.250',
     category: 'أدوات',
+    accountNo: 'ACC-TOOLS',
     supplier: 'مؤسسة الأدوات',
   },
   {
@@ -116,10 +131,11 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'بطارية AA (حبة)',
     price: '0.400',
     category: 'أدوات',
+    accountNo: 'ACC-TOOLS',
     supplier: 'مؤسسة الأدوات',
     units: [
-      { name: 'علبة', factor: '4' },
-      { name: 'كرتونة', factor: '48' },
+      { name: 'علبة', factor: '4', barcode: '9910000000043' },
+      { name: 'كرتونة', factor: '48', barcode: '9910000000487' },
     ],
   },
   {
@@ -127,6 +143,7 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'جبنة مثلثات (علبة)',
     price: '1.100',
     category: 'مبردات',
+    accountNo: 'ACC-COLD',
     supplier: 'شركة الألبان',
     units: [{ name: 'كرتونة', factor: '12' }],
   },
@@ -135,8 +152,40 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
     name: 'لبن 1 لتر',
     price: '0.950',
     category: 'مبردات',
+    accountNo: 'ACC-COLD',
     supplier: 'شركة الألبان',
     units: [{ name: 'كرتونة', factor: '12' }],
+  },
+  {
+    // النظام يشترط باركوداً أساسياً، فهذا صنف بملصق تالف/غير مقروء يُبحث عنه يدوياً برمز المادة.
+    // The system requires a primary barcode, so this is the damaged/unreadable-label item found by manual SKU search.
+    barcode: 'DEMO-NOLABEL-001',
+    sku: 'DEMO-NOLABEL',
+    name: 'صنف بملصق تالف (بحث يدوي)',
+    price: '3.500',
+    category: 'أدوات',
+    accountNo: 'ACC-TOOLS',
+    supplier: 'مؤسسة الأدوات',
+  },
+  {
+    barcode: '9900000000134',
+    sku: 'DEMO-HIDDEN-IMPORT',
+    name: 'صنف مخفي من الاستيراد',
+    price: '2.000',
+    category: 'مشروبات',
+    accountNo: 'ACC-DRINK',
+    supplier: 'مصنع الواحة',
+    importHidden: true,
+    units: [{ name: 'كرتونة', factor: '6', barcode: '9910000000067' }],
+  },
+  {
+    barcode: '9900000000141',
+    sku: 'DEMO-TRUE-ZERO',
+    name: 'صنف رصيده صفر حقيقي',
+    price: '1.000',
+    category: 'مواد غذائية',
+    accountNo: 'ACC-FOOD',
+    supplier: 'شركة الحبوب',
   },
 ];
 
@@ -262,11 +311,14 @@ export const DEMO_WORKFLOW = {
   alias: '5000000000017',
   // باركود مجهول يُعدّ ولا يُسجَّل أبداً (يظهر في «غير المعرّفة»). An unknown barcode that is counted and never registered (shows in "unknown").
   unknownCounted: '8800000000019',
+  scopedUnknown: '8800000000026',
+  packExample: { pack24: '9910000000241', pack12: '9910000000128', base: '9900000000028' },
   titles: {
     running: 'جرد قيد التنفيذ (تجريبي)',
     closed: 'جرد مغلق (تجريبي)',
     cancelled: 'جرد ملغى (تجريبي)',
     blind: 'جرد أعمى لفرع عمّان (تجريبي)',
     branchDraft: 'مسودة جرد فرع عمّان (تجريبي)',
+    scopedPack: 'جرد نطاق وتعبئة وتالف (تجريبي)',
   },
 } as const;

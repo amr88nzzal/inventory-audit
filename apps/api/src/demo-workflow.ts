@@ -91,7 +91,7 @@ export const seedDemoWorkflow = async (baseUrl: string): Promise<WorkflowSummary
   const a2 = await session('demo.auditor2');
   const a3 = await session('demo.auditor3');
 
-  const items = (await must(admin.token, 'GET', '/items?pageSize=100')) as {
+  const items = (await must(admin.token, 'GET', '/items?pageSize=100&includeHidden=true')) as {
     id: string;
     barcode: string;
   }[];
@@ -350,7 +350,51 @@ export const seedDemoWorkflow = async (baseUrl: string): Promise<WorkflowSummary
     ]);
   }
 
-  // 5) مسودة بموعد بدء لاحق. A draft with a later start time.
+  // 5) نطاق وتعبئة وتالف وصفر حقيقي ومخفي من الاستيراد ومجهول بسياقه.
+  // Scope, pack units, damaged, a true zero, an import-hidden item and a contextual unknown.
+  const scoped = await createTask(T.scopedPack, {
+    warehouseId: wh('MAIN'),
+    assigneeIds: [a1.id],
+    tolerancePct: '0',
+    scopeLocationIds: [loc(main, 'A-01')],
+    scopeItemIds: [idOf(1), idOf(13), idOf(14)],
+    notes: 'مثال التعبئة: 2×24 + 3×12 + 5 = 89، والتالف خارج المعدود',
+  });
+  if (scoped) {
+    await balances(scoped, [
+      [1, '89'],
+      [13, '7'],
+      [14, '0'],
+    ]);
+    await start(scoped);
+    const damagePhoto = await photo(a1.token, 'damage_photo');
+    await scan(a1.token, scoped, [
+      count(DEMO_WORKFLOW.packExample.pack24, '2', 35, loc(main, 'A-01')),
+      count(DEMO_WORKFLOW.packExample.pack12, '3', 34, loc(main, 'A-01')),
+      count(DEMO_WORKFLOW.packExample.base, '5', 33, loc(main, 'A-01')),
+      count(it(13), '7', 32, loc(main, 'A-01')),
+      {
+        id: randomUUID(),
+        kind: 'damaged',
+        barcode: DEMO_WORKFLOW.packExample.pack12,
+        quantity: '1',
+        photoFileId: damagePhoto,
+        scannedAt: ago(31),
+        locationId: loc(main, 'A-01'),
+      },
+      count(DEMO_WORKFLOW.scopedUnknown, '4', 30, loc(main, 'A-01')),
+    ]);
+    // محاولتان خارج النطاق تثبتان الرفض ولا تُحفظان قراءتين.
+    // Two out-of-scope attempts prove rejection and are not stored as readings.
+    const rejected = (await scan(a1.token, scoped, [
+      count(it(0), '1', 29, loc(main, 'A-01')),
+      count(it(1), '1', 28, loc(main, 'B-01')),
+    ])) as { status: string; code?: string }[];
+    if (rejected[0]?.code !== 'ITEM_OUT_OF_SCOPE' || rejected[1]?.code !== 'LOCATION_OUT_OF_SCOPE')
+      throw new Error(`demo scope rejection mismatch: ${JSON.stringify(rejected)}`);
+  }
+
+  // 6) مسودة بموعد بدء لاحق. A draft with a later start time.
   await createTask(T.branchDraft, {
     warehouseId: wh('BR1'),
     assigneeIds: [a2.id],

@@ -141,7 +141,23 @@ describe('items layer', () => {
       .get('/api/v1/items/by-barcode/9900000000028')
       .set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(200);
-    expect(res.body.data.units.map((u: { name: string }) => u.name)).toEqual(['كرتونة', 'باليت']);
+    expect(
+      res.body.data.units.map((u: { name: string; factor: string; barcode: string }) => [
+        u.name,
+        u.factor,
+        u.barcode,
+      ]),
+    ).toEqual([
+      ['علبة', '12', '9910000000128'],
+      ['كرتونة', '24', '9910000000241'],
+      ['باليت', '960', '9910000009605'],
+    ]);
+    expect(res.body.data).toMatchObject({ sku: 'DEMO-WATER-500', accountNo: 'ACC-DRINK' });
+    const hidden = await request(app)
+      .get('/api/v1/items?q=DEMO-HIDDEN-IMPORT&includeHidden=true')
+      .set('Authorization', `Bearer ${token}`);
+    expect(hidden.body.data).toHaveLength(1);
+    expect(hidden.body.data[0]).toMatchObject({ importHidden: true, source: 'import' });
     // لا يكتب الموظف. The auditor cannot write.
     const write = await request(app)
       .post('/api/v1/items')
