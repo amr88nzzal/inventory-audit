@@ -14,6 +14,7 @@ import { withPlatform, withTenant } from '../../db';
 import { createTestDb, seedCompany, seedLoginUser } from '../../testing/test-db';
 import type { TestDb } from '../../testing/test-db';
 import { testConfig } from '../../testing/test-config';
+import { hashPassword } from '../auth';
 import { resetDemo, seedDemo } from './index';
 
 let t: TestDb;
@@ -76,6 +77,54 @@ describe('seedDemo', () => {
       trx.selectFrom('roles').select('name').where('deleted_at', 'is', null).execute(),
     );
     expect(roles).toHaveLength(DEMO_ROLES.length + 1); // + admin
+  });
+
+  it('re-seeding syncs existing demo passwords to the documented one (older seed / changed)', async () => {
+    const r = await seedDemo(deps());
+    // شركة قائمة بكلمات مختلفة عن الموثقة، ومدير مقفل من محاولات فاشلة: هذا ما حدث على
+    // إنتاج Amr ففشل دخول سير العمل بـ401 بعد بذر ناجح ظاهريًا.
+    // An existing company with non-documented passwords and a locked-out admin: exactly
+    // what failed the workflow sign-in with 401 on Amr's production after a "successful" seed.
+    const otherHash = await hashPassword('an-older-demo-password-7', 10);
+    await withTenant(t.db, { companyId: r.companyId }, async ({ trx }) => {
+      await trx
+        .updateTable('users')
+        .set({
+          password_hash: otherHash,
+          failed_login_count: 5,
+          locked_until: new Date(Date.now() + 60_000),
+        })
+        .where('username', '=', 'demo.admin')
+        .execute();
+      await trx
+        .updateTable('users')
+        .set({ password_hash: otherHash })
+        .where('username', 'in', ['demo.auditor1', 'demo.newhire'])
+        .execute();
+      await trx
+        .updateTable('users')
+        .set({ must_change_password: false })
+        .where('username', '=', 'demo.newhire')
+        .execute();
+    });
+    expect((await login('demo.admin')).status).not.toBe(200);
+
+    const again = await seedDemo(deps());
+    expect(again.companyId).toBe(r.companyId);
+    expect(await countUsers(r.companyId)).toBe(DEMO_ACCOUNTS.length);
+    for (const a of DEMO_ACCOUNTS) {
+      const res = await login(a.username);
+      expect(res.status, a.username).toBe(200);
+    }
+    // الكلمة القديمة لم تعد تعمل، وعلم الكلمة المؤقتة عاد للموظفة الجديدة.
+    // The old password no longer works, and newhire's temporary-password flag is restored.
+    expect((await login('demo.admin', DEMO_COMPANY_CODE, 'an-older-demo-password-7')).status).toBe(
+      401,
+    );
+    const newhire = await login('demo.newhire');
+    expect(newhire.body.data.user.mustChangePassword).toBe(true);
+    // الشركة الحقيقية الموازية لم تُمسّ. The parallel real company is untouched.
+    expect((await login('realuser', 'real-co', 'correct-horse-battery-9')).status).toBe(200);
   });
 
   it('gives each account the intended access (admin all, supervisor read-only, auditor none)', async () => {

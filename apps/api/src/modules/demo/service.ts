@@ -13,7 +13,7 @@ import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { newId, withPlatform, withTenant } from '../../db';
 import type { Database } from '../../db';
-import { hashPassword } from '../auth';
+import { hashPassword, verifyPassword } from '../auth';
 import { ensureAdminRole, ensureRole, ensureUserRole } from '../rbac';
 
 export interface DemoDeps {
@@ -298,15 +298,29 @@ const seedTask = async (
 
 export const seedDemo = async (deps: DemoDeps): Promise<DemoResult> => {
   const company = await ensureDemoCompany(deps.db);
-  // التجزئة خارج المعاملة (ثقيلة) وتُحسب مرة لكل حساب جديد فقط.
-  // Hashing happens outside the transaction (it is slow) and only for accounts that need creating.
-  const existingNames = await withTenant(deps.db, { companyId: company.id }, ({ trx }) =>
-    trx.selectFrom('users').select('username').where('deleted_at', 'is', null).execute(),
+  // التجزئة والتحقق خارج المعاملة (ثقيلان). حسابات demo معلنة بكلمة موثقة واحدة، فإعادة
+  // البذر تزامن كلمة أي حساب قائم لا تطابق الموثقة (شركة بُذرت بكلمة أقدم أو غُيّرت كلمتها)،
+  // وإلا فشل دخول سير العمل بـ401 رغم نجاح البذر ظاهريًا. لا يمسّ هذا إلا حسابات الشركة
+  // التجريبية المعروفة بأسمائها.
+  // Hashing and verification happen outside the transaction (both are slow). The demo
+  // accounts are published with one documented password, so re-seeding syncs any existing
+  // account whose password differs (seeded under an older password, or changed since);
+  // otherwise the workflow sign-in fails with 401 despite an apparently successful seed.
+  // Only the known accounts of the demo company are touched.
+  const existingUsers = await withTenant(deps.db, { companyId: company.id }, ({ trx }) =>
+    trx
+      .selectFrom('users')
+      .select(['username', 'password_hash'])
+      .where('deleted_at', 'is', null)
+      .execute(),
   );
-  const have = new Set(existingNames.map((r) => r.username.toLowerCase()));
+  const existingHash = new Map(
+    existingUsers.map((r) => [r.username.toLowerCase(), r.password_hash]),
+  );
   const hashes = new Map<string, string>();
   for (const a of DEMO_ACCOUNTS) {
-    if (!have.has(a.username.toLowerCase())) {
+    const stored = existingHash.get(a.username.toLowerCase());
+    if (!stored || !(await verifyPassword(DEMO_PASSWORD, stored))) {
       hashes.set(a.username, await hashPassword(DEMO_PASSWORD, deps.logN));
     }
   }
@@ -347,6 +361,23 @@ export const seedDemo = async (deps: DemoDeps): Promise<DemoResult> => {
             updated_by: null,
             deleted_at: null,
           })
+          .execute();
+      } else if (hashes.has(a.username)) {
+        // مزامنة كلمة الحساب التجريبي القائم إلى الموثقة، مع فك أي قفل من محاولات فاشلة
+        // وإعادة علم «تغيير الكلمة» كما في المواصفة (newhire مؤقتة دائمًا بعد البذر).
+        // Sync an existing demo account to the documented password, clearing any lockout
+        // from failed attempts and restoring the must-change flag as specified.
+        await trx
+          .updateTable('users')
+          .set({
+            password_hash: hashes.get(a.username)!,
+            must_change_password: a.mustChangePassword === true,
+            password_changed_at: null,
+            failed_login_count: 0,
+            locked_until: null,
+            active: true,
+          })
+          .where('id', '=', userId)
           .execute();
       }
       userIds.set(a.username, userId);
