@@ -26,7 +26,7 @@ describe('demo import files and seed guard', () => {
       ],
     });
     expect(parsed.rows[2]?.theoreticalBalance).toBe('0');
-    expect(parsed.rows[2]?.packUnits).toEqual([]);
+    expect(parsed.rows[2]?.packUnits).toBeUndefined();
   });
 
   it('Excel has the same 13 columns and rows', () => {
