@@ -82,8 +82,8 @@ export const GUIDE_STEPS: Record<GuideRole, readonly GuideStep[]> = {
       'units',
       { ar: 'الوحدات وباركودات الصنف', en: 'Units and item barcodes' },
       {
-        ar: 'من شاشة «الوحدات» أنشئ قوالب على مستوى الشركة (كرتونة ×12، صندوق ×24، طبلية ×960) وطبّقها على الأصناف؛ معامل وحدة الصنف يبقى قابلاً للتعديل لكل صنف. باركود الصندوق يُسجَّل من بطاقة الصنف في قسم «باركودات الصنف» الذي يجمع الأساسي وبدائله (×1) وباركود كل وحدة تعبئة بوحدته ومعامله، أو عند تطبيق القالب. مسح باركود الصندوق يضيف معامله من الوحدة الأساسية تلقائياً.',
-        en: 'On the Units screen create company templates (carton ×12, box ×24, pallet ×960) and apply them to items; each item unit factor stays editable per item. Register the box barcode from the item card under "Item barcodes", which groups the primary and alternatives (×1) with every pack unit barcode, unit and factor, or while applying a template. Scanning the box barcode adds its factor in base units automatically.',
+        ar: 'من شاشة «الوحدات» أنشئ قوالب على مستوى الشركة (كرتونة ×12، صندوق ×24، طبلية ×960) وطبّقها على الأصناف؛ وفي بطاقة الصنف ونافذة تعديله خانة الوحدة قائمة منسدلة بوحدات الشركة تعرض الاسم والمعامل، و«وحدة جديدة…» تنشئ وحدة من نفس المكان. معامل وحدة الصنف يبقى قابلاً للتعديل لكل صنف. باركود الصندوق يُسجَّل من بطاقة الصنف في قسم «باركودات الصنف» الذي يجمع الأساسي وبدائله (×1) وباركود كل وحدة تعبئة بوحدته ومعامله، أو عند تطبيق القالب. مسح باركود الصندوق يضيف معامله من الوحدة الأساسية تلقائياً.',
+        en: 'On the Units screen create company templates (carton ×12, box ×24, pallet ×960) and apply them to items; in the item card and its edit dialog the unit field is a dropdown of the company units showing name and factor, and "New unit…" creates one in place. Each item unit factor stays editable per item. Register the box barcode from the item card under "Item barcodes", which groups the primary and alternatives (×1) with every pack unit barcode, unit and factor, or while applying a template. Scanning the box barcode adds its factor in base units automatically.',
       },
       { to: '/units', action: { ar: 'افتح الوحدات', en: 'Open units' } },
     ),
