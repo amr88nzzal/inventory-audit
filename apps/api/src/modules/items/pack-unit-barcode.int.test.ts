@@ -198,6 +198,57 @@ describe('pack barcode resolution', () => {
   });
 });
 
+describe('several pack units of one item', () => {
+  it('2 cartons x24 + 3 packs x12 + 5 pieces = 89 in base units', async () => {
+    const wh = (await as(adminA.token).post('/warehouses', { code: 'MULTI', name: 'Multi' })).body
+      .data.id as string;
+    const item = (
+      await as(adminA.token).post('/items', {
+        barcode: 'MULTI-1',
+        name: 'مياه',
+        baseUnit: 'حبة',
+        units: [
+          { name: 'علبة', factor: '12', barcode: 'MULTI-1-PACK12' },
+          { name: 'كرتون', factor: '24', barcode: 'MULTI-1-BOX24' },
+          { name: 'طبلية', factor: '480', barcode: 'MULTI-1-PALLET' },
+        ],
+      })
+    ).body.data as Item;
+    expect(item.units).toHaveLength(3);
+    const tk = (
+      await as(adminA.token).post('/tasks', {
+        title: 'متعدد التعبئة',
+        warehouseId: wh,
+        assigneeIds: [empA.id],
+      })
+    ).body.data as { id: string; version: number };
+    await as(adminA.token).post(`/tasks/${tk.id}/start`, { version: tk.version });
+    const scan = (events: object[]) => as(empA.token).post(`/tasks/${tk.id}/scans`, { events });
+    // بلا unitId في كل مسح: الباركود وحده يختار الوحدة والمعامل خادمياً.
+    for (const [barcode, qty] of [
+      ['MULTI-1-BOX24', '2'],
+      ['MULTI-1-PACK12', '3'],
+      ['MULTI-1', '5'],
+    ] as const) {
+      const res = await scan([ev(barcode, qty)]);
+      expect(res.body.data[0].status).toBe('created');
+    }
+    const lookup = await as(empA.token).get(`/tasks/${tk.id}/lookup/MULTI-1`);
+    expect(Number(lookup.body.data.mine.baseQuantity)).toBe(89);
+    // التصدير يحمل الوحدات الثلاث والاستيراد لشركة جديدة يعيدها كلها.
+    const exp = await as(adminA.token).get('/items/export');
+    expect(exp.text).toContain('pack_unit3,pack_factor3,pack_barcode3');
+    expect(exp.text).toContain('MULTI-1-PALLET');
+    const applied = await csvPost(adminC.token, '/items/import?mode=apply', exp.text);
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+    const pallet = await as(adminC.token).get('/items/by-barcode/MULTI-1-PALLET');
+    expect((pallet.body.data as Item).matchedUnit).toMatchObject({
+      name: 'طبلية',
+      factor: '480',
+    });
+  });
+});
+
 describe('one barcode namespace per company', () => {
   it('rejects collisions across item, alias and pack unit, naming the owner', async () => {
     const asPrimary = await as(adminA.token).post('/items', { barcode: '6290001-BOX', name: 'x' });

@@ -428,6 +428,13 @@ describe('pending capture, context and injection', () => {
     });
     expect(link.status, JSON.stringify(link.body)).toBe(200);
     expect(await countedOf(tk.id, itemPack2)).toBe('48');
+    // قائمة القراءات تعرض الوحدة والأساسي بالمعامل لا الخام، كالنتائج تماماً.
+    const scans = await as(adminA.token).get(`/tasks/${tk.id}/scans`);
+    const row = scans.body.data.find((r: { barcode: string }) => r.barcode === 'P5-BOX-2');
+    expect(row.unitName).toBe('كرتون');
+    expect(Number(row.quantity)).toBe(2);
+    expect(Number(row.baseQuantity)).toBe(48);
+    expect(row.itemId).toBe(itemPack2);
   });
 
   it('manual context is validated: unassigned task is 404, foreign location is 422', async () => {

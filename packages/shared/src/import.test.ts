@@ -147,6 +147,40 @@ describe('parseItemsCsv: pack units', () => {
     );
     expect(r.errors).toMatchObject([{ line: 3, field: 'barcode', code: 'DUPLICATE_IN_FILE' }]);
   });
+  it('three pack units round-trip: export widens past two columns, import reads them back', () => {
+    // حبة/علبة ×12/كرتون ×24/طبلية ×480: ما فوق وحدتين كان يُسقَط صامتاً من التصدير.
+    const packUnits = [
+      { name: 'علبة', factor: '12', barcode: '111-PACK12' },
+      { name: 'كرتون', factor: '24', barcode: '111-BOX24' },
+      { name: 'طبلية', factor: '480', barcode: '111-PALLET' },
+    ];
+    const csv = itemsToCsv([
+      {
+        barcode: '111',
+        name: 'A',
+        sku: null,
+        price: null,
+        category: null,
+        supplier: null,
+        baseUnit: 'حبة',
+        tolerancePct: null,
+        accountNo: null,
+        altBarcodes: [],
+        packUnits,
+      },
+    ]);
+    expect(csv).toContain('pack_unit3,pack_factor3,pack_barcode3');
+    const r = parseItemsCsv(csv);
+    expect(r.errors).toEqual([]);
+    expect(r.rows[0]?.packUnits).toEqual(packUnits);
+    // والرؤوس العربية المرقّمة مقبولة أيضاً. Numbered Arabic headers are accepted too.
+    const ar = parseItemsCsv(
+      'الباركود,الاسم,وحدة التعبئة,معامل التعبئة,باركود التعبئة,وحدة التعبئة 2,معامل التعبئة 2,باركود التعبئة 2,وحدة التعبئة 3,معامل التعبئة 3,باركود التعبئة 3\n' +
+        '111,A,علبة,12,111-PACK12,كرتون,24,111-BOX24,طبلية,480,111-PALLET',
+    );
+    expect(ar.errors).toEqual([]);
+    expect(ar.rows[0]?.packUnits).toEqual(packUnits);
+  });
   it('export round-trips through import with pack barcodes intact', () => {
     const csv = itemsToCsv([
       {

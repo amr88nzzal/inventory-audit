@@ -72,6 +72,56 @@ const resolvedItem = (alias: string) =>
 // The effective base quantity: an unknown record whose barcode later became a pack-unit
 // barcode stored its raw quantity as base (the factor was unknown at scan time), so it
 // is multiplied by the unit factor now; anything else keeps its frozen scan-time base.
+export interface ResolvedPackUnit {
+  itemId: string;
+  itemName: string;
+  sku: string | null;
+  baseUnit: string;
+  unitName: string;
+  factor: string;
+}
+
+// باركودات مجهولة صارت لاحقاً باركودات وحدة تعبئة: الصنف والوحدة والمعامل الحاليون،
+// لتعرض قائمة القراءات وتقريرها ما تحسبه النتائج فعلاً لا الكمية الخام.
+// Unknown barcodes that later became pack-unit barcodes: the current item, unit and factor,
+// so the scans list and readings report show what the results actually count, not the raw quantity.
+export const resolvedPackUnits = async (
+  trx: Trx,
+  barcodes: readonly string[],
+): Promise<Map<string, ResolvedPackUnit>> => {
+  const out = new Map<string, ResolvedPackUnit>();
+  const codes = [...new Set(barcodes)];
+  for (let i = 0; i < codes.length; i += 1000) {
+    const rows = await trx
+      .selectFrom('item_units as u')
+      .innerJoin('items as i', 'i.id', 'u.item_id')
+      .select([
+        'u.barcode as barcode',
+        'u.name as unit_name',
+        'u.factor as factor',
+        'i.id as item_id',
+        'i.name as item_name',
+        'i.sku as sku',
+        'i.base_unit as base_unit',
+      ])
+      .where('u.barcode', 'in', codes.slice(i, i + 1000))
+      .where('i.deleted_at', 'is', null)
+      .where('i.active', '=', true)
+      .execute();
+    for (const r of rows)
+      if (r.barcode)
+        out.set(r.barcode, {
+          itemId: r.item_id,
+          itemName: r.item_name,
+          sku: r.sku,
+          baseUnit: r.base_unit,
+          unitName: r.unit_name,
+          factor: r.factor,
+        });
+  }
+  return out;
+};
+
 const resolvedBaseQuantity = (alias: string) =>
   sql<string>`case when ${sql.raw(alias)}.item_id is null and ${sql.raw(alias)}.unit_id is null
     then coalesce((
