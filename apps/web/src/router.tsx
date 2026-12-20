@@ -40,6 +40,7 @@ import { TasksPage } from './features/tasks/TasksPage';
 import { parseTaskSearch } from './features/tasks/types';
 import { GuidePage } from './features/guide/GuidePage';
 import { UnitsPage } from './features/units/UnitsPage';
+import { PosSyncPage } from './features/pos-sync/PosSyncPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 
@@ -232,6 +233,11 @@ const itemDetail = createRoute({
 });
 
 const units = createRoute({ getParentRoute: () => authed, path: '/units', component: UnitsPage });
+const posSync = createRoute({
+  getParentRoute: () => authed,
+  path: '/pos-sync',
+  component: PosSyncPage,
+});
 const tasks = createRoute({
   getParentRoute: () => authed,
   path: '/tasks',
@@ -342,6 +348,7 @@ export const routeTree = root.addChildren([
     itemsImport,
     itemDetail,
     units,
+    posSync,
     pendingItems,
     auditLog,
     tasks,

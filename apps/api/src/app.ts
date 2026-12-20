@@ -6,6 +6,8 @@ import { createPendingItemsModule } from './modules/pending-items';
 import { createUsersModule } from './modules/users';
 import { createVarianceModule } from './modules/variance';
 import { createWarehousesModule } from './modules/warehouses';
+import { createPosSyncModule } from './modules/pos-sync';
+import type { PosFetch } from './modules/pos-sync';
 import { randomUUID } from 'node:crypto';
 import express, { Router } from 'express';
 import type { ErrorRequestHandler, Express, RequestHandler } from 'express';
@@ -40,6 +42,8 @@ export interface AppDeps {
   protectedRouters?: Router[] | ((modules: { rbac: RbacModule }) => Router[]);
   /** مدة ذاكرة الصلاحيات المؤقتة (اختبارات). Permission cache TTL (tests). */
   permissionCacheTtlMs?: number;
+  /** جلب نقطة البيع (اختبارات). POS fetch (tests). */
+  posFetch?: PosFetch;
 }
 
 // معرّف طلب لكل استدعاء لتتبّع الأخطاء في السجلات والردود.
@@ -184,6 +188,14 @@ export const createApp = (deps: AppDeps): Express => {
       db: deps.db,
       permissions: rbac.permissions,
       requirePermission: rbac.requirePermission,
+    }).router,
+  );
+  api.use(
+    createPosSyncModule({
+      db: deps.db,
+      config: deps.config,
+      requirePermission: rbac.requirePermission,
+      ...(deps.posFetch ? { fetchFn: deps.posFetch } : {}),
     }).router,
   );
   const business =

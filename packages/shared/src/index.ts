@@ -255,3 +255,26 @@ export type { CsvEncoding, CsvTable, MappingTarget } from './csv-mapping';
 export { encodeCode128 } from './code128';
 export { GUIDE_FAQ, GUIDE_STEPS, filterGuideFaq, filterGuideSteps, guideMatches } from './guide';
 export type { GuideFaq, GuideRole, GuideStep, GuideText } from './guide';
+export {
+  posBalanceSchema,
+  posCategorySchema,
+  posConnectionInputSchema,
+  posItemSchema,
+  posPingSchema,
+  posSupplierSchema,
+  posUnitSchema,
+  posWarehouseSchema,
+} from './pos-sync';
+export type {
+  PosBalance,
+  PosCategory,
+  PosConnectionInput,
+  PosConnectionView,
+  PosItem,
+  PosPing,
+  PosSupplier,
+  PosSyncCounts,
+  PosSyncRunView,
+  PosUnit,
+  PosWarehouse,
+} from './pos-sync';

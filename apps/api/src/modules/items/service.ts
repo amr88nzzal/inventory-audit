@@ -44,7 +44,7 @@ export interface ItemView {
   baseUnit: string;
   tolerancePct: string | null;
   active: boolean;
-  source: 'manual' | 'import';
+  source: 'manual' | 'import' | 'pos';
   importHidden: boolean;
   version: number;
   units: {

@@ -60,7 +60,7 @@ interface Existing {
   account_no: string | null;
   base_unit: string;
   tolerance_pct: string | null;
-  source: 'manual' | 'import';
+  source: 'manual' | 'import' | 'pos';
   import_hidden: boolean;
 }
 
