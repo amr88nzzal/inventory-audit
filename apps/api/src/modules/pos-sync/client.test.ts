@@ -61,6 +61,15 @@ describe('PosClient', () => {
     await expect(down.ping()).rejects.toMatchObject({ code: 'POS_UNREACHABLE' });
   });
 
+  it('maps rate limiting to its own Arabic error', async () => {
+    const client = new PosClient({
+      baseUrl: 'https://pos.example.com',
+      apiKey: 'k-12345678',
+      fetchFn: (async () => json({ error: { code: 'RATE_LIMITED' } }, 429)) as typeof fetch,
+    });
+    await expect(client.ping()).rejects.toMatchObject({ code: 'POS_RATE_LIMITED' });
+  });
+
   it('rejects a response that breaks the contract', async () => {
     const client = new PosClient({
       baseUrl: 'https://pos.example.com',
