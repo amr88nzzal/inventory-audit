@@ -36,6 +36,7 @@ describe('demo import files and seed guard', () => {
     expect(rows[1]?.cells[4]).toBe('89');
     expect(rows[1]?.cells[9]).toBe('9910000000128');
     expect(rows[1]?.cells[12]).toBe('9910000000241');
+    expect(rows[3]?.cells[4]).toBe('0');
   });
 
   it('production demo seed requires explicit confirmation', () => {
