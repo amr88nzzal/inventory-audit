@@ -345,7 +345,7 @@ export interface ItemsTable extends AuditColumns {
   base_unit: Generated<string>;
   tolerance_pct: string | null;
   active: Generated<boolean>;
-  source: Generated<'manual' | 'import'>;
+  source: Generated<'manual' | 'import' | 'pos'>;
   import_hidden: Generated<boolean>;
   last_imported_at: Date | null;
 }
@@ -377,6 +377,50 @@ export interface UnitTemplatesTable extends AuditColumns {
   /** numeric يعود نصاً. numeric comes back as a string. */
   default_factor: string;
   description: string | null;
+}
+
+export interface PosConnectionsTable {
+  company_id: string;
+  base_url: string;
+  api_key_enc: string;
+  api_key_hint: string;
+  enabled: Generated<boolean>;
+  tenant_name: string | null;
+  last_test_at: Date | null;
+  last_test_ok: boolean | null;
+  last_sync_at: Date | null;
+  last_status: string | null;
+  version: Generated<number>;
+  created_at: DefaultedTimestamp;
+  updated_at: DefaultedTimestamp;
+  created_by: string | null;
+  updated_by: string | null;
+}
+
+export interface PosEntityLinksTable {
+  id: string;
+  company_id: string;
+  entity_type: 'warehouse' | 'unit' | 'category' | 'supplier' | 'item';
+  external_id: string;
+  external_code: string | null;
+  local_id: string | null;
+  local_name: string | null;
+  content_hash: string;
+  last_synced_at: DefaultedTimestamp;
+  created_at: DefaultedTimestamp;
+  updated_at: DefaultedTimestamp;
+}
+
+export interface PosSyncRunsTable {
+  id: string;
+  company_id: string;
+  kind: 'test' | 'preview' | 'apply' | 'balances';
+  status: 'ok' | 'failed';
+  counts: ColumnType<unknown, string | null, string | null>;
+  error: string | null;
+  started_at: DefaultedTimestamp;
+  finished_at: Date | null;
+  created_by: string | null;
 }
 
 export interface PlatformAdminsTable {
@@ -429,6 +473,9 @@ export interface Database {
   task_scope_items: TaskScopeItemsTable;
   item_barcodes: ItemBarcodesTable;
   unit_templates: UnitTemplatesTable;
+  pos_connections: PosConnectionsTable;
+  pos_entity_links: PosEntityLinksTable;
+  pos_sync_runs: PosSyncRunsTable;
   platform_admins: PlatformAdminsTable;
 }
 

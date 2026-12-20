@@ -6,6 +6,8 @@ import type { Database } from '../../db';
 import type { PermissionService, RequirePermission } from '../rbac';
 import { createTaskRouter } from './routes';
 
+export { bindSnapshot } from './balances';
+
 export const createTasksModule = (deps: {
   db: Kysely<Database>;
   permissions: PermissionService;

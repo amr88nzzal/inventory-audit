@@ -43,6 +43,8 @@ export const PERMISSIONS = [
   'inventory.pending_item.create',
   'inventory.pending_item.read',
   'inventory.pending_item.review',
+  'inventory.pos.configure',
+  'inventory.pos.sync',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

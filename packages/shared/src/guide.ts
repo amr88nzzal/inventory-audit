@@ -88,6 +88,23 @@ export const GUIDE_STEPS: Record<GuideRole, readonly GuideStep[]> = {
       { to: '/units', action: { ar: 'افتح الوحدات', en: 'Open units' } },
     ),
     step(
+      'm-pos-sync',
+      'import',
+      { ar: 'ربط نقطة البيع (Orcastra)', en: 'Point of sale link (Orcastra)' },
+      {
+        ar: 'من «نقطة البيع» احفظ رابط نقطة البيع ومفتاح API بصلاحية قراءة فقط؛ يُحفظ المفتاح مشفراً ولا يظهر بعد الحفظ. اختبر الاتصال، ثم «معاينة الفروقات» تعرض الجديد والمعدّل والمتعارض بالباركود قبل أي كتابة، و«تطبيق المزامنة» يستورد المستودعات والوحدات والفئات والموردين والأصناف بباركوداتها الأساسية والبديلة ووحدات تعبئتها. إعادة المزامنة تحدّث المرتبط بمعرّفه الخارجي ولا تضاعف ولا تحذف بيانات محلية، والمتعارض يُتخطى ويُبلَّغ وحده. أرصدة مستودع تُجلب كلقطة لمهمة مسودة من نفس الشاشة ثم تُراجع قبل بدء العدّ.',
+        en: 'Under Point of sale, save the POS address and a read-only API key; the key is stored encrypted and never shown after saving. Test the connection, then Preview differences shows new, updated and barcode-conflicting rows before any write, and Apply sync imports warehouses, units, categories, suppliers and items with their primary and alternative barcodes and pack units. Re-syncing updates linked records by external id, never duplicates and never deletes local data; a conflict is skipped and reported alone. Warehouse balances are fetched as a snapshot for a draft task from the same screen and reviewed before counting starts.',
+      },
+      {
+        to: '/pos-sync',
+        action: { ar: 'افتح نقطة البيع', en: 'Open point of sale' },
+        tip: {
+          ar: 'المزامنة باتجاه واحد قراءة فقط؛ الجرد لا يكتب في نقطة البيع أبداً.',
+          en: 'Sync is one-way and read-only; the count never writes to the POS.',
+        },
+      },
+    ),
+    step(
       'm-create-task',
       'tasks',
       { ar: 'إنشاء مهمة الجرد ونطاقها', en: 'Create the count task and its scope' },
@@ -316,6 +333,17 @@ export const GUIDE_FAQ: readonly GuideFaq[] = [
     answer: {
       ar: 'لا، هذا باركود وحدة تعبئة بمعامل 24 وشارة «صندوق ×24» تؤكده. صندوقان و3 قطع يساوي 51. باركود الصندوق يُسجَّل من بطاقة الصنف في «باركودات الصنف» أو بتطبيق قالب من شاشة «الوحدات». إن أردت قطعة واحدة امسح باركود القطعة لا الصندوق.',
       en: 'No, that is a pack-unit barcode with factor 24, confirmed by the "box ×24" badge. Two boxes and 3 singles equal 51. The box barcode is registered from the item card under "Item barcodes" or by applying a template on the Units screen. For a single unit scan the single barcode, not the box.',
+    },
+  },
+  {
+    id: 'faq-pos',
+    question: {
+      ar: 'زامنت من نقطة البيع فظهر تعارض باركود، ماذا أفعل؟',
+      en: 'I synced from the POS and a barcode conflict appeared, what do I do?',
+    },
+    answer: {
+      ar: 'التعارض يعني أن باركود الصنف القادم مستعمل لصنف محلي آخر غير مربوط به، فتُخطي ذلك الصنف وحده واكتملت بقية المزامنة. صحّح الباركود في نقطة البيع أو في الصنف المحلي ثم أعد المزامنة؛ إعادة المزامنة آمنة ولا تضاعف شيئاً.',
+      en: 'A conflict means the incoming item barcode is used by a different local item that is not linked to it, so that item alone was skipped and the rest of the sync completed. Fix the barcode in the POS or on the local item and sync again; re-syncing is safe and duplicates nothing.',
     },
   },
   {

@@ -30,6 +30,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: '/tasks', icon: 'tasks', labelKey: 'nav.tasks', permission: 'inventory.task.read' },
   { to: '/units', icon: 'units', labelKey: 'nav.units', permission: 'inventory.item.read' },
   {
+    to: '/pos-sync',
+    icon: 'import',
+    labelKey: 'nav.posSync',
+    permission: 'inventory.pos.sync',
+  },
+  {
     to: '/variance-settings',
     icon: 'variance',
     labelKey: 'nav.varianceSettings',

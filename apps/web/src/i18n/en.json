@@ -88,7 +88,8 @@
     "roles": "Roles",
     "audit": "Audit log",
     "varianceSettings": "Variance approval",
-    "guide": "Guide"
+    "guide": "Guide",
+    "posSync": "Point of sale"
   },
   "entity": {
     "code": "Code",
@@ -886,7 +887,8 @@
       "file": "Photos & files",
       "pending_item": "Unknown items",
       "audit": "Audit log",
-      "variance": "Variance approval"
+      "variance": "Variance approval",
+      "pos": "POS link"
     },
     "action": {
       "read": "View",
@@ -907,7 +909,8 @@
       "upload": "Upload",
       "review": "Review",
       "approve_variance": "Approve large variances",
-      "configure": "Configure"
+      "configure": "Configure",
+      "sync": "Sync"
     },
     "desc": {
       "identity": {
@@ -967,6 +970,10 @@
         },
         "variance": {
           "configure": "Manages variance reasons and the variance-value threshold that requires approval."
+        },
+        "pos": {
+          "configure": "Save the POS address and API key and test the connection.",
+          "sync": "Preview and apply the POS catalog sync and fetch draft-task balances."
         }
       }
     }
@@ -1122,5 +1129,57 @@
     "androidHint": "From the browser menu ⋮ choose “Install app” or “Add to Home screen”, then confirm.",
     "iosHint": "From the Share button in Safari choose “Add to Home Screen”, then confirm.",
     "dismiss": "Not now"
+  },
+  "posSync": {
+    "title": "Point of sale link",
+    "subtitle": "Import warehouses, units, categories, suppliers, items and balances from the POS (Orcastra), one-way and read-only.",
+    "settings": "Connection settings",
+    "baseUrl": "POS address",
+    "baseUrlHint": "Example: https://pos.amrodev.com — HTTPS only (HTTP allowed locally for testing).",
+    "apiKey": "API key",
+    "apiKeyHint": "Stored encrypted and never shown after saving. Leave empty to keep the saved key.",
+    "apiKeySaved": "A saved key ending in {{hint}}",
+    "enabled": "Enable the link",
+    "save": "Save settings",
+    "saved": "POS settings saved",
+    "test": "Test connection",
+    "testOk": "Connected — {{name}}",
+    "notConfigured": "Not set up yet: save the address and key first.",
+    "lastSync": "Last sync",
+    "lastTest": "Last test",
+    "never": "Never",
+    "tenant": "Store",
+    "sync": "Sync",
+    "preview": "Preview differences",
+    "apply": "Apply sync",
+    "applyConfirm": "The catalog will update from the POS: create and update only, never deleting local data. Barcode conflicts are skipped and reported.",
+    "warehouses": "Warehouses",
+    "units": "Units",
+    "categories": "Categories",
+    "suppliers": "Suppliers",
+    "items": "Items",
+    "created": "New",
+    "updated": "Updated",
+    "unchanged": "Unchanged",
+    "deactivated": "Deactivated",
+    "conflicts": "Barcode conflicts",
+    "skipped": "Skipped",
+    "noConflicts": "No conflicts.",
+    "balances": "Count-task balances",
+    "balancesHint": "Fetch the task warehouse balances from the POS as a snapshot for a draft task, then review before counting.",
+    "task": "Draft task",
+    "fetchBalances": "Fetch and bind balances",
+    "balancesDone": "Bound {{bound}} balances, skipped {{skipped}} unlinked. Snapshot as of {{asOf}}.",
+    "runs": "Sync log",
+    "kind": "Kind",
+    "status": "Status",
+    "time": "Time",
+    "error": "Error",
+    "ok": "OK",
+    "failed": "Failed",
+    "kind_test": "Test",
+    "kind_preview": "Preview",
+    "kind_apply": "Apply",
+    "kind_balances": "Balances"
   }
 }
