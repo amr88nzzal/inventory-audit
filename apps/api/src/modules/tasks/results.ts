@@ -67,11 +67,13 @@ const resolvedItem = (alias: string) =>
   ))`;
 
 // الكمية الأساسية الفعلية: سجل مجهول بباركود صار لاحقاً باركود وحدة تعبئة كان
-// أساسيُّه كميتَه الخام (المعامل لم يكن معروفاً وقت المسح)، فيُضرب بمعامل الوحدة
-// الآن؛ غيره أساسيُّه المجمَّد وقت المسح كما هو.
+// أساسيُّه كميتَه الخام (المعامل لم يكن معروفاً وقت المسح)، فيُضرب بالمعامل المجمَّد
+// لحظة الربط (barcode_factor) لا بمعامل الوحدة الحالي، فلا يغيّره تعديل معامل لاحق؛
+// غيره أساسيُّه المجمَّد وقت المسح كما هو.
 // The effective base quantity: an unknown record whose barcode later became a pack-unit
 // barcode stored its raw quantity as base (the factor was unknown at scan time), so it
-// is multiplied by the unit factor now; anything else keeps its frozen scan-time base.
+// is multiplied by the factor frozen at link time (barcode_factor), not the unit's current
+// factor, so a later factor edit cannot move it; anything else keeps its frozen scan-time base.
 export interface ResolvedPackUnit {
   itemId: string;
   itemName: string;
@@ -81,10 +83,11 @@ export interface ResolvedPackUnit {
   factor: string;
 }
 
-// باركودات مجهولة صارت لاحقاً باركودات وحدة تعبئة: الصنف والوحدة والمعامل الحاليون،
-// لتعرض قائمة القراءات وتقريرها ما تحسبه النتائج فعلاً لا الكمية الخام.
-// Unknown barcodes that later became pack-unit barcodes: the current item, unit and factor,
-// so the scans list and readings report show what the results actually count, not the raw quantity.
+// باركودات مجهولة صارت لاحقاً باركودات وحدة تعبئة: الصنف والوحدة الحاليان والمعامل
+// المجمَّد لحظة الربط، لتعرض قائمة القراءات وتقريرها ما تحسبه النتائج فعلاً لا الكمية الخام.
+// Unknown barcodes that later became pack-unit barcodes: the current item and unit and the
+// factor frozen at link time, so the scans list and readings report show what the results
+// actually count, not the raw quantity.
 export const resolvedPackUnits = async (
   trx: Trx,
   barcodes: readonly string[],
@@ -98,7 +101,8 @@ export const resolvedPackUnits = async (
       .select([
         'u.barcode as barcode',
         'u.name as unit_name',
-        'u.factor as factor',
+        // المعامل المجمَّد لحظة الربط، كالحساب تماماً. The link-time frozen factor, exactly as counted.
+        sql<string>`coalesce(u.barcode_factor, u.factor)`.as('factor'),
         'i.id as item_id',
         'i.name as item_name',
         'i.sku as sku',
@@ -125,7 +129,7 @@ export const resolvedPackUnits = async (
 const resolvedBaseQuantity = (alias: string) =>
   sql<string>`case when ${sql.raw(alias)}.item_id is null and ${sql.raw(alias)}.unit_id is null
     then coalesce((
-      select ${sql.raw(alias)}.quantity * u.factor from item_units u
+      select ${sql.raw(alias)}.quantity * coalesce(u.barcode_factor, u.factor) from item_units u
       join items i on i.id = u.item_id and i.deleted_at is null and i.active
       where u.barcode = ${sql.raw(alias)}.barcode
     ), ${sql.raw(alias)}.base_quantity)
