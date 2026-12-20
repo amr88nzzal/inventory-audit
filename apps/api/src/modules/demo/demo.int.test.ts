@@ -7,10 +7,11 @@ import {
   DEMO_COMPANY_CODE,
   DEMO_PASSWORD,
   DEMO_ROLES,
+  DEMO_UNIT_TEMPLATES,
 } from '@inventory/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../app';
-import { withPlatform, withTenant } from '../../db';
+import { newId, withPlatform, withTenant } from '../../db';
 import { createTestDb, seedCompany, seedLoginUser } from '../../testing/test-db';
 import type { TestDb } from '../../testing/test-db';
 import { testConfig } from '../../testing/test-config';
@@ -213,6 +214,101 @@ describe('items layer', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ barcode: 'X1', name: 'x' });
     expect(write.status).toBe(403);
+  });
+});
+
+describe('unit templates layer', () => {
+  const liveTemplates = (companyId: string) =>
+    withTenant(t.db, { companyId }, ({ trx }) =>
+      trx
+        .selectFrom('unit_templates')
+        .select(['id', 'name', 'default_factor'])
+        .where('deleted_at', 'is', null)
+        .execute(),
+    );
+  const seededUnits = (companyId: string) =>
+    withTenant(t.db, { companyId }, ({ trx }) =>
+      trx
+        .selectFrom('item_units as u')
+        .innerJoin('items as i', 'i.id', 'u.item_id')
+        .select([
+          'i.barcode as item_barcode',
+          'u.name as name',
+          'u.factor as factor',
+          'u.template_id as template_id',
+        ])
+        .where('i.deleted_at', 'is', null)
+        .execute(),
+    );
+
+  it('seeds one template per seeded unit name and links every seeded unit, keeping per-item factors', async () => {
+    const r = await seedDemo(deps());
+    await seedDemo(deps()); // إعادة البذر لا تضاعف. Re-seeding does not duplicate.
+    const templates = await liveTemplates(r.companyId);
+    expect(
+      templates
+        .map((x) => [x.name, Number(x.default_factor)])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual(
+      DEMO_UNIT_TEMPLATES.map((x) => [x.name, Number(x.defaultFactor)]).sort((a, b) =>
+        String(a[0]).localeCompare(String(b[0])),
+      ),
+    );
+    const byName = new Map(templates.map((x) => [x.name, x.id]));
+    const units = await seededUnits(r.companyId);
+    expect(units).toHaveLength(DEMO_ITEMS.reduce((n, i) => n + (i.units?.length ?? 0), 0));
+    for (const u of units)
+      expect(u.template_id, `${u.item_barcode}/${u.name}`).toBe(byName.get(u.name));
+    // كرتونة زيت الذرة ×6 تبقى ×6 وهي مرتبطة بقالب كرتونة الافتراضي ×12.
+    // The corn-oil carton stays ×6 while linked to the carton template defaulting to ×12.
+    const oil = units.find((u) => u.item_barcode === '9900000000059' && u.name === 'كرتونة');
+    expect(Number(oil!.factor)).toBe(6);
+    expect(oil!.template_id).toBe(byName.get('كرتونة'));
+    // الشركة الحقيقية الموازية بلا قوالب. The parallel real company has no templates.
+    expect(await liveTemplates(real)).toEqual([]);
+  });
+
+  it('re-seeding an existing company links unlinked units and adopts a user-made same-name template', async () => {
+    const r = await seedDemo(deps());
+    // حالة شركة بُذرت قبل وجود القوالب: وحدات قائمة بلا ربط، وقالب «كرتونة» أنشأه
+    // المستخدم بمعامل افتراضي مختلف، وبقية القوالب محذوفة ناعماً.
+    // A company seeded before templates existed: existing unlinked units, a user-made
+    // carton template with a different default, and the other templates soft-deleted.
+    const userTemplateId = await withTenant(t.db, { companyId: r.companyId }, async ({ trx }) => {
+      await trx.updateTable('item_units').set({ template_id: null }).execute();
+      await trx
+        .updateTable('unit_templates')
+        .set({ deleted_at: new Date() })
+        .where('deleted_at', 'is', null)
+        .execute();
+      const row = await trx
+        .insertInto('unit_templates')
+        .values({
+          id: newId(),
+          company_id: r.companyId,
+          name: 'كرتونة',
+          default_factor: '99',
+          description: null,
+          created_by: null,
+          updated_by: null,
+          deleted_at: null,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      return row.id;
+    });
+
+    await seedDemo(deps());
+    await seedDemo(deps());
+    const templates = await liveTemplates(r.companyId);
+    expect(templates).toHaveLength(DEMO_UNIT_TEMPLATES.length);
+    const carton = templates.filter((x) => x.name === 'كرتونة');
+    expect(carton).toHaveLength(1); // لا مضاعفة لقالب المستخدم. No duplicate of the user's.
+    expect(carton[0]!.id).toBe(userTemplateId);
+    expect(Number(carton[0]!.default_factor)).toBe(99); // معامله لم يُكتب فوقه. Not overwritten.
+    const byName = new Map(templates.map((x) => [x.name, x.id]));
+    for (const u of await seededUnits(r.companyId))
+      expect(u.template_id, `${u.item_barcode}/${u.name}`).toBe(byName.get(u.name));
   });
 });
 
