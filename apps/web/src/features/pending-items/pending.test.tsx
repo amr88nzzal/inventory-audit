@@ -117,6 +117,29 @@ describe('list', () => {
     expect(await screen.findByText('لا مواد في هذه الحالة')).toBeInTheDocument();
   });
 
+  it('back closes the review and returns to the list instead of leaving the page', async () => {
+    session(REVIEWER);
+    const dialog = await openRow();
+    expect(dialog).toBeInTheDocument();
+    expect(window.history.state).toMatchObject({ pendingReview: 'p1' });
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '6290001' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'المواد غير المعرّفة' })).toBeInTheDocument();
+  });
+
+  it('does not repeat the barcode as the name and keeps the full status badge', async () => {
+    const long = 'https://bit.ly/47niyTW?r=qr';
+    session(REVIEWER, {
+      [LIST]: () => ({ body: { data: [pending({ barcode: long, name: long })], meta: meta() } }),
+    });
+    await renderApp('/pending-items');
+    expect(await screen.findAllByText(long)).toHaveLength(1);
+    expect(
+      screen.getByText('بانتظار القرار', { selector: '.mantine-Badge-label' }),
+    ).toBeInTheDocument();
+  });
+
   it('has no accessibility violations', async () => {
     session(REVIEWER);
     const { container } = await renderApp('/pending-items');
