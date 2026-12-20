@@ -1,7 +1,9 @@
 import { createApp } from './app';
 import { loadConfig } from './config';
+import { writeDemoImportFiles } from './demo-files';
+import { assertDemoSeedAllowed } from './demo-guard';
 import { seedDemoWorkflow } from './demo-workflow';
-import { createDb, provisionAppLogin, runMigrations } from './db';
+import { createDb, provisionAppLogin, runMigrations, withPlatform } from './db';
 import { resetDemo, seedDemo } from './modules/demo';
 import { createPlatformAdmin, resetPlatformAdmin } from './modules/platform';
 
@@ -41,10 +43,26 @@ const main = async (): Promise<number> => {
   }
   // أوامر الشركة التجريبية لا تحتاج كلمة مرور (كلمتها معروفة ومنشورة في الدليل).
   // Demo commands need no password (the demo password is public, in the guide).
+  if (command === 'demo-import-files') {
+    const files = await writeDemoImportFiles(username ?? 'docs/demo-data');
+    console.log(`Demo import files: ${files.csv}, ${files.xlsx}`);
+    return 0;
+  }
   if (command === 'seed-demo' || command === 'reset-demo') {
     const config = loadConfig();
     const db = createDb(config.databaseUrl, { max: 2 });
     try {
+      // حارس الإنتاج يحتاج معرفة وجود شركة حقيقية: دور المنصة يقرأ الشركات كلها.
+      // The production guard needs to know whether a real company exists: the platform role reads all companies.
+      const realCompany = await withPlatform(db, (trx) =>
+        trx
+          .selectFrom('companies')
+          .select('id')
+          .where('is_demo', '=', false)
+          .where('deleted_at', 'is', null)
+          .executeTakeFirst(),
+      );
+      assertDemoSeedAllowed(config.nodeEnv, process.env, Boolean(realCompany));
       const deps = { db, logN: config.passwordHashLogN };
       const r = command === 'seed-demo' ? await seedDemo(deps) : await resetDemo(deps);
       console.log(

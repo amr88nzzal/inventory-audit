@@ -72,9 +72,9 @@ afterAll(async () => {
 });
 
 describe('demo workflow data', () => {
-  it('creates the five tasks and five pending items', () => {
+  it('creates the six tasks and five registered pending items', () => {
     expect(first.tasks.sort()).toEqual(
-      [T.running, T.closed, T.cancelled, T.blind, T.branchDraft].sort(),
+      [T.running, T.closed, T.cancelled, T.blind, T.branchDraft, T.scopedPack].sort(),
     );
     expect(first.pending).toHaveLength(5);
   });
@@ -83,7 +83,7 @@ describe('demo workflow data', () => {
     const second = await seedDemoWorkflow(base);
     expect(second.tasks).toEqual([]);
     expect(second.pending).toEqual([]);
-    expect(second.skipped.length).toBe(10);
+    expect(second.skipped.length).toBe(11);
     const tasks = (await api<TaskRow[]>('/tasks?pageSize=100')).data;
     expect(tasks.filter((x) => x.title === T.running)).toHaveLength(1);
   });
@@ -177,6 +177,41 @@ describe('demo workflow data', () => {
     expect(first0.barcodes.map((b) => b.barcode).sort()).toEqual(
       [DEMO_WORKFLOW.alias, P.link.barcode].sort(),
     );
+  });
+
+  it('scoped pack task proves 2x24+3x12+5=89, damaged apart, hidden counted and true zero', async () => {
+    const task = await taskOf(T.scopedPack);
+    const res = await api<
+      { barcode: string; counted: string; theoretical: string; damaged: string; status: string }[]
+    >(`/tasks/${task.id}/results?pageSize=100`);
+    const row = (barcode: string) => res.data.find((r) => r.barcode === barcode)!;
+    expect(row(DEMO_ITEMS[1]!.barcode)).toMatchObject({
+      counted: '89',
+      theoretical: '89',
+      damaged: '12',
+      status: 'match',
+    });
+    expect(row(DEMO_ITEMS[13]!.barcode)).toMatchObject({ counted: '7', theoretical: '7' });
+    expect(row(DEMO_ITEMS[14]!.barcode)).toMatchObject({
+      counted: '0',
+      theoretical: '0',
+      status: 'match',
+    });
+    const pending = (
+      await api<
+        {
+          barcode: string;
+          quantity: string | null;
+          taskTitle: string | null;
+          locationCode: string | null;
+        }[]
+      >('/pending-items?pageSize=100')
+    ).data.find((x) => x.barcode === DEMO_WORKFLOW.scopedUnknown)!;
+    expect(pending).toMatchObject({
+      quantity: '4',
+      taskTitle: T.scopedPack,
+      locationCode: 'A-01',
+    });
   });
 
   it('the new-hire account must change its temporary password', async () => {

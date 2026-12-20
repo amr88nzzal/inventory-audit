@@ -113,46 +113,80 @@ const seedItems = async (trx: Trx, companyId: string): Promise<void> => {
   for (const i of DEMO_ITEMS) {
     const found = await trx
       .selectFrom('items')
-      .select('id')
+      .select(['id', 'sku', 'account_no', 'source', 'import_hidden'])
       .where('barcode', '=', i.barcode)
       .where('deleted_at', 'is', null)
       .executeTakeFirst();
-    if (found) continue;
-    const id = newId();
-    await trx
-      .insertInto('items')
-      .values({
-        id,
-        company_id: companyId,
-        barcode: i.barcode,
-        sku: null,
-        name: i.name,
-        search_text: normalizeSearch(`${i.barcode} ${i.name} ${i.category} ${i.supplier}`),
-        price: i.price,
-        supplier: i.supplier,
-        category: i.category,
-        account_no: null,
-        base_unit: i.baseUnit ?? 'قطعة',
-        tolerance_pct: null,
-        created_by: null,
-        updated_by: null,
-        deleted_at: null,
-      })
-      .execute();
-    if (i.units?.length) {
+    const id = found?.id ?? newId();
+    if (!found) {
       await trx
-        .insertInto('item_units')
-        .values(
-          i.units.map((u) => ({
+        .insertInto('items')
+        .values({
+          id,
+          company_id: companyId,
+          barcode: i.barcode,
+          sku: i.sku ?? null,
+          name: i.name,
+          search_text: normalizeSearch(
+            `${i.barcode} ${i.sku ?? ''} ${i.name} ${i.category} ${i.supplier} ${i.accountNo ?? ''}`,
+          ),
+          price: i.price,
+          supplier: i.supplier,
+          category: i.category,
+          account_no: i.accountNo ?? null,
+          base_unit: i.baseUnit ?? 'قطعة',
+          tolerance_pct: null,
+          source: i.importHidden ? 'import' : 'manual',
+          import_hidden: i.importHidden ?? false,
+          last_imported_at: i.importHidden ? new Date() : null,
+          created_by: null,
+          updated_by: null,
+          deleted_at: null,
+        })
+        .execute();
+    } else {
+      // إكمال طبقة تجريبية جديدة على شركة قائمة دون دهس تعديلات المستخدم: الحقول الفارغة فقط،
+      // عدا علامة الإخفاء التجريبية المقصودة لهذا الصنف بعينه.
+      // Complete a newer demo layer on an existing company without overwriting user edits: blank
+      // fields only, except this item's deliberate demo import-hidden flag.
+      const patch: Record<string, unknown> = {};
+      if (!found.sku && i.sku) patch['sku'] = i.sku;
+      if (!found.account_no && i.accountNo) patch['account_no'] = i.accountNo;
+      if (i.importHidden && (!found.import_hidden || found.source !== 'import')) {
+        patch['source'] = 'import';
+        patch['import_hidden'] = true;
+        patch['last_imported_at'] = new Date();
+      }
+      if (Object.keys(patch).length > 0)
+        await trx.updateTable('items').set(patch).where('id', '=', id).execute();
+    }
+    for (const u of i.units ?? []) {
+      const unit = await trx
+        .selectFrom('item_units')
+        .select(['id', 'barcode'])
+        .where('item_id', '=', id)
+        .where(sql<boolean>`lower(name) = ${u.name.toLowerCase()}`)
+        .executeTakeFirst();
+      if (!unit) {
+        await trx
+          .insertInto('item_units')
+          .values({
             id: newId(),
             company_id: companyId,
             item_id: id,
             name: u.name,
             factor: u.factor,
+            barcode: u.barcode ?? null,
             created_by: null,
-          })),
-        )
-        .execute();
+          })
+          .execute();
+      } else if (!unit.barcode && u.barcode) {
+        await trx
+          .updateTable('item_units')
+          .set({ barcode: u.barcode })
+          .where('id', '=', unit.id)
+          .execute();
+      }
     }
   }
 };

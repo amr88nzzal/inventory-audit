@@ -9,7 +9,10 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "build": "tsup",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "seed:demo": "tsx src/cli.ts seed-demo",
+    "reset:demo": "tsx src/cli.ts reset-demo",
+    "demo:import-files": "tsx src/cli.ts demo-import-files"
   },
   "dependencies": {
     "decimal.js": "^10.6.0",
