@@ -39,6 +39,7 @@ import { TaskDetailPage } from './features/tasks/TaskDetailPage';
 import { TasksPage } from './features/tasks/TasksPage';
 import { parseTaskSearch } from './features/tasks/types';
 import { GuidePage } from './features/guide/GuidePage';
+import { UnitsPage } from './features/units/UnitsPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 
@@ -230,6 +231,7 @@ const itemDetail = createRoute({
   },
 });
 
+const units = createRoute({ getParentRoute: () => authed, path: '/units', component: UnitsPage });
 const tasks = createRoute({
   getParentRoute: () => authed,
   path: '/tasks',
@@ -339,6 +341,7 @@ export const routeTree = root.addChildren([
     items,
     itemsImport,
     itemDetail,
+    units,
     pendingItems,
     auditLog,
     tasks,

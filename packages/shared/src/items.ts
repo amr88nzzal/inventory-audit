@@ -95,6 +95,40 @@ const unitsSchema = z
   );
 
 export const addItemBarcodeSchema = z.object({ barcode: barcodeSchema }).strict();
+
+// قالب وحدة على مستوى الشركة (كرتونة ×12، صندوق ×24، طبلية ×960): يُطبَّق على صنف
+// فينشئ وحدة تعبئة بمعامل قابل للتعديل لكل صنف، فالقالب مرجع لا قيد.
+// A company-level unit template (carton ×12, box ×24, pallet ×960): applying it to an
+// item creates a pack unit whose factor stays editable per item; the template is a reference, not a constraint.
+export const createUnitTemplateSchema = z
+  .object({
+    name: shortText,
+    defaultFactor: factorSchema,
+    description: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export const updateUnitTemplateSchema = z
+  .object({
+    version: z.number().int().positive(),
+    name: shortText.optional(),
+    defaultFactor: factorSchema.optional(),
+    description: z.string().trim().max(500).nullable().optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).some((k) => k !== 'version'), { message: 'Nothing to update' });
+// تطبيق قالب على صنف: المعامل والباركود اختياريان (الافتراضي من القالب، والباركود يُسجَّل لاحقاً من بطاقة الصنف).
+// Apply a template to an item: factor and barcode are optional (factor defaults to the template's;
+// the barcode can be registered later from the item card).
+export const applyUnitTemplateSchema = z
+  .object({
+    itemId: z.uuid(),
+    factor: factorSchema.optional(),
+    barcode: barcodeSchema.nullable().optional(),
+  })
+  .strict();
+export type CreateUnitTemplateInput = z.infer<typeof createUnitTemplateSchema>;
+export type UpdateUnitTemplateInput = z.infer<typeof updateUnitTemplateSchema>;
+export type ApplyUnitTemplateInput = z.infer<typeof applyUnitTemplateSchema>;
 export type AddItemBarcodeInput = z.infer<typeof addItemBarcodeSchema>;
 
 export const createItemSchema = z

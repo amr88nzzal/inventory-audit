@@ -31,11 +31,11 @@ const session = (permissions: string[], extra: Record<string, Handler> = {}) =>
   });
 const RW = ['inventory.item.read', 'inventory.item.update'];
 const card = async () => {
-  const heading = await screen.findByRole('heading', { name: 'باركودات بديلة' });
+  const heading = await screen.findByRole('heading', { name: 'باركودات الصنف' });
   return heading.closest('.mantine-Card-root') as HTMLElement;
 };
 
-describe('item alternative barcodes', () => {
+describe('item barcodes card', () => {
   it('lists the aliases; a reader sees no add or remove controls', async () => {
     session(['inventory.item.read'], {
       'GET /items/i1': () => ok(item([{ id: 'b1', barcode: '999' }])),
@@ -119,6 +119,26 @@ describe('item alternative barcodes', () => {
     await u.click(within(dialog).getByRole('button', { name: 'حذف' }));
     await waitFor(() => expect(within(c).queryByText('999')).not.toBeInTheDocument());
     expect(within(c).getByText('لا باركودات بديلة')).toBeInTheDocument();
+  });
+
+  it('groups primary, alias and pack barcodes with unit and factor', async () => {
+    const withUnits = {
+      ...item([{ id: 'b1', barcode: '999' }]),
+      units: [
+        { id: 'u1', name: 'صندوق', factor: '24', barcode: '111-BOX', templateId: null },
+        { id: 'u2', name: 'كرتونة', factor: '12', barcode: null, templateId: null },
+      ],
+    };
+    session(RW, { 'GET /items/i1': () => ok(withUnits) });
+    await renderApp('/items/i1');
+    const c = await card();
+    expect(within(c).getByText('111')).toBeInTheDocument();
+    expect(within(c).getByText('أساسي')).toBeInTheDocument();
+    expect(within(c).getByText('999')).toBeInTheDocument();
+    expect(within(c).getByText('111-BOX')).toBeInTheDocument();
+    expect(within(c).getByText(/صندوق = 24 قطعة/)).toBeInTheDocument();
+    expect(within(c).getByText('بلا باركود بعد')).toBeInTheDocument();
+    expect(within(c).getByText(/كرتونة = 12 قطعة/)).toBeInTheDocument();
   });
 
   it('has no accessibility violations', async () => {

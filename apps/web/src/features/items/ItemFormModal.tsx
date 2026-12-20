@@ -1,5 +1,19 @@
 import { createItemSchema, updateItemSchema } from '@inventory/shared';
-import { Button, Group, Modal, ScrollArea, Stack, Switch, Text, TextInput } from '@mantine/core';
+import {
+  Button,
+  Card,
+  Group,
+  Modal,
+  ScrollArea,
+  Select,
+  Stack,
+  Switch,
+  Text,
+  TextInput,
+} from '@mantine/core';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../api/client';
+import type { UnitTemplate } from '../units/types';
 import { useEffect, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -121,6 +135,12 @@ export const ItemFormModal = ({
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ defaultValues: empty });
   const units = useFieldArray({ control, name: 'units' });
+  const templateQuery = useQuery({
+    queryKey: ['unit-templates'],
+    queryFn: async () => (await api.get<UnitTemplate[]>('/unit-templates')).data,
+    enabled: opened,
+  });
+  const templates = templateQuery.data ?? [];
   useEffect(() => {
     if (opened) {
       reset(item ? fromItem(item) : empty);
@@ -199,44 +219,76 @@ export const ItemFormModal = ({
               {t('items.unitsHint')}
             </Text>
             {units.fields.map((f, i) => (
-              <Group key={f.id} align="flex-start" wrap="nowrap">
-                <TextInput
-                  aria-label={t('items.unitName', { n: i + 1 })}
-                  placeholder={t('items.unitNamePh')}
-                  {...register(`units.${i}.name`)}
-                  error={errors.units?.[i]?.name ? t('items.fieldInvalid') : undefined}
-                />
-                <TextInput
-                  aria-label={t('items.unitFactor', { n: i + 1 })}
-                  placeholder={t('items.unitFactorPh')}
-                  {...register(`units.${i}.factor`)}
-                  error={errors.units?.[i]?.factor ? t('items.factorInvalid') : undefined}
-                />
-                <TextInput
-                  aria-label={t('items.unitBarcode', { n: i + 1 })}
-                  placeholder={t('items.unitBarcodePh')}
-                  dir="ltr"
-                  {...register(`units.${i}.barcode`)}
-                  error={errors.units?.[i]?.barcode ? t('items.fieldInvalid') : undefined}
-                />
-                <Button
-                  variant="light"
-                  color="red"
-                  onClick={() => units.remove(i)}
-                  aria-label={t('items.removeUnit', { n: i + 1 })}
-                >
-                  {t('common.delete')}
-                </Button>
-              </Group>
+              // صف الوحدة مكدّس: الاسم والمعامل في سطر، وباركود التعبئة بعرض كامل تحته
+              // فلا يُقصّ على الهاتف كما حدث. The unit row stacks: name and factor on one
+              // line, the pack barcode full-width below so it never clips on a phone.
+              <Card key={f.id} withBorder padding="sm">
+                <Stack gap="xs">
+                  <Group grow align="flex-start">
+                    <TextInput
+                      label={t('items.unitNameLabel')}
+                      aria-label={t('items.unitName', { n: i + 1 })}
+                      placeholder={t('items.unitNamePh')}
+                      {...register(`units.${i}.name`)}
+                      error={errors.units?.[i]?.name ? t('items.fieldInvalid') : undefined}
+                    />
+                    <TextInput
+                      label={t('items.unitFactorLabel')}
+                      aria-label={t('items.unitFactor', { n: i + 1 })}
+                      placeholder={t('items.unitFactorPh')}
+                      inputMode="decimal"
+                      {...register(`units.${i}.factor`)}
+                      error={errors.units?.[i]?.factor ? t('items.factorInvalid') : undefined}
+                    />
+                  </Group>
+                  <Group align="flex-end" wrap="nowrap">
+                    <TextInput
+                      label={t('items.unitBarcodeLabel')}
+                      aria-label={t('items.unitBarcode', { n: i + 1 })}
+                      placeholder={t('items.unitBarcodePh')}
+                      dir="ltr"
+                      style={{ flex: 1, minWidth: 0 }}
+                      {...register(`units.${i}.barcode`)}
+                      error={errors.units?.[i]?.barcode ? t('items.fieldInvalid') : undefined}
+                    />
+                    <Button
+                      variant="light"
+                      color="red"
+                      onClick={() => units.remove(i)}
+                      aria-label={t('items.removeUnit', { n: i + 1 })}
+                    >
+                      {t('common.delete')}
+                    </Button>
+                  </Group>
+                </Stack>
+              </Card>
             ))}
-            <Button
-              variant="default"
-              w="fit-content"
-              onClick={() => units.append({ name: '', factor: '', barcode: '' })}
-              disabled={units.fields.length >= 10}
-            >
-              {t('items.addUnit')}
-            </Button>
+            <Group align="flex-end">
+              <Button
+                variant="default"
+                onClick={() => units.append({ name: '', factor: '', barcode: '' })}
+                disabled={units.fields.length >= 10}
+              >
+                {t('items.addUnit')}
+              </Button>
+              {templates.length > 0 && (
+                <Select
+                  label={t('items.barcodeKindTemplate')}
+                  placeholder={t('items.barcodeTemplatePh')}
+                  data={templates.map((u) => ({
+                    value: u.id,
+                    label: `${u.name} ×${u.defaultFactor}`,
+                  }))}
+                  value={null}
+                  disabled={units.fields.length >= 10}
+                  onChange={(v) => {
+                    const tpl = templates.find((u) => u.id === v);
+                    if (tpl)
+                      units.append({ name: tpl.name, factor: tpl.defaultFactor, barcode: '' });
+                  }}
+                />
+              )}
+            </Group>
           </Stack>
 
           {mode === 'edit' && (

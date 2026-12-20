@@ -92,6 +92,9 @@ export {
   itemListQuerySchema,
   itemUnitSchema,
   updateItemSchema,
+  applyUnitTemplateSchema,
+  createUnitTemplateSchema,
+  updateUnitTemplateSchema,
 } from './items';
 export type {
   AddItemBarcodeInput,
@@ -100,6 +103,9 @@ export type {
   ItemListQuery,
   ItemUnitInput,
   UpdateItemInput,
+  ApplyUnitTemplateInput,
+  CreateUnitTemplateInput,
+  UpdateUnitTemplateInput,
 } from './items';
 export { CsvError, csvSafeText, detectDelimiter, parseCsv, writeCsv } from './csv';
 export { RESULTS_CSV_HEADER, resultsToCsv } from './results-csv';

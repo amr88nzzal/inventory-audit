@@ -13,7 +13,13 @@ export interface Item {
   source: 'manual' | 'import';
   importHidden: boolean;
   version: number;
-  units: { id: string; name: string; factor: string; barcode: string | null }[];
+  units: {
+    id: string;
+    name: string;
+    factor: string;
+    barcode: string | null;
+    templateId?: string | null;
+  }[];
   barcodes: { id: string; barcode: string }[];
   createdAt: string;
 }

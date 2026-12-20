@@ -7,7 +7,6 @@ import {
   Group,
   Skeleton,
   Stack,
-  Table,
   Text,
   Title,
 } from '@mantine/core';
@@ -20,7 +19,7 @@ import { api, ApiError } from '../../api/client';
 import { errorKey } from '../../api/errors';
 import { usePermission } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ItemAliasesCard } from './ItemAliasesCard';
+import { ItemBarcodesCard } from './ItemBarcodesCard';
 import { ItemFormModal } from './ItemFormModal';
 import { parseItemSearch } from './types';
 import type { Item } from './types';
@@ -122,37 +121,7 @@ export const ItemDetailPage = ({ id }: { id: string }) => {
           ))}
         </dl>
       </Card>
-      <Card withBorder>
-        <Stack>
-          <Title order={2} size="h4">
-            {t('items.units')}
-          </Title>
-          {i.units.length === 0 ? (
-            <Text c="dimmed">{t('items.noUnits')}</Text>
-          ) : (
-            <Table>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{t('items.unitNameCol')}</Table.Th>
-                  <Table.Th>{t('items.unitFactorCol', { base: i.baseUnit })}</Table.Th>
-                  <Table.Th>{t('items.unitBarcodeCol')}</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {i.units.map((u) => (
-                  <Table.Tr key={u.id}>
-                    <Table.Td>{u.name}</Table.Td>
-                    <Table.Td>{u.factor}</Table.Td>
-                    <Table.Td dir="ltr">{u.barcode ?? '—'}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          )}
-        </Stack>
-      </Card>
-
-      <ItemAliasesCard item={i} />
+      <ItemBarcodesCard item={i} />
 
       <ItemFormModal
         opened={editing}

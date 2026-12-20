@@ -180,8 +180,7 @@ describe('item detail', () => {
     detail();
     const { container } = await renderApp('/items/i1');
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('حليب كامل الدسم');
-    expect(screen.getByText('كرتون')).toBeInTheDocument();
-    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.getByText(/كرتون = 12/)).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -194,7 +193,7 @@ describe('item detail', () => {
   it('read-only users see no write buttons', async () => {
     session(['inventory.item.read'], { 'GET /items/i1': () => ok(I1) });
     await renderApp('/items/i1');
-    await screen.findByText('كرتون');
+    await screen.findByText(/كرتون = 12/);
     expect(screen.queryByRole('button', { name: 'تعديل' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'حذف' })).not.toBeInTheDocument();
   });
@@ -263,7 +262,7 @@ describe('item detail', () => {
     });
     await renderApp('/items/i1');
     const u = userEvent.setup();
-    await screen.findByText('كرتون');
+    await screen.findByText(/كرتون = 12/);
     await u.click(screen.getByRole('button', { name: 'حذف' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('6290001');

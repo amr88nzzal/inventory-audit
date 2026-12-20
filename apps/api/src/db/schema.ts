@@ -364,8 +364,19 @@ export interface ItemUnitsTable {
    * (trigger-enforced): pre-link readings count by it, so a later factor edit cannot move them.
    */
   barcode_factor: ColumnType<string | null, string | null | undefined, string | null>;
+  /** قالب الوحدة الذي أُنشئت منه إن وُجد. The unit template it was created from, when any. */
+  template_id: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: DefaultedTimestamp;
   created_by: string | null;
+}
+
+export interface UnitTemplatesTable extends AuditColumns {
+  id: string;
+  company_id: string;
+  name: string;
+  /** numeric يعود نصاً. numeric comes back as a string. */
+  default_factor: string;
+  description: string | null;
 }
 
 export interface PlatformAdminsTable {
@@ -417,6 +428,7 @@ export interface Database {
   task_scope_locations: TaskScopeLocationsTable;
   task_scope_items: TaskScopeItemsTable;
   item_barcodes: ItemBarcodesTable;
+  unit_templates: UnitTemplatesTable;
   platform_admins: PlatformAdminsTable;
 }
 
