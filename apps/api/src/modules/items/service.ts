@@ -7,11 +7,14 @@ import {
   searchTerms,
 } from '@inventory/shared';
 import type {
+  ApplyUnitTemplateInput,
   BulkDeleteItemsInput,
   CreateItemInput,
+  CreateUnitTemplateInput,
   ItemListQuery,
   PageMeta,
   UpdateItemInput,
+  UpdateUnitTemplateInput,
 } from '@inventory/shared';
 import Decimal from 'decimal.js';
 import { sql } from 'kysely';
@@ -44,7 +47,13 @@ export interface ItemView {
   source: 'manual' | 'import';
   importHidden: boolean;
   version: number;
-  units: { id: string; name: string; factor: string; barcode: string | null }[];
+  units: {
+    id: string;
+    name: string;
+    factor: string;
+    barcode: string | null;
+    templateId: string | null;
+  }[];
   // الوحدة التي طابق باركودها البحث (by-barcode فقط). The unit whose barcode matched (by-barcode only).
   matchedUnit?: { id: string; name: string; factor: string; barcode: string } | null;
   // باركودات بديلة. Alternative barcodes.
@@ -75,7 +84,7 @@ const toViews = async (trx: Trx, rows: ItemRow[]): Promise<ItemView[]> => {
   if (rows.length === 0) return [];
   const units = await trx
     .selectFrom('item_units')
-    .select(['id', 'item_id', 'name', 'factor', 'barcode'])
+    .select(['id', 'item_id', 'name', 'factor', 'barcode', 'template_id'])
     .where(
       'item_id',
       'in',
@@ -111,7 +120,13 @@ const toViews = async (trx: Trx, rows: ItemRow[]): Promise<ItemView[]> => {
     version: r.version,
     units: units
       .filter((u) => u.item_id === r.id)
-      .map((u) => ({ id: u.id, name: u.name, factor: dec(u.factor)!, barcode: u.barcode })),
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        factor: dec(u.factor)!,
+        barcode: u.barcode,
+        templateId: u.template_id,
+      })),
     barcodes: aliases
       .filter((a) => a.item_id === r.id)
       .map((a) => ({ id: a.id, barcode: a.barcode })),
@@ -278,7 +293,7 @@ export const addPackUnitInTrx = async (
   trx: Trx,
   actor: Actor,
   itemId: string,
-  unit: { name: string; factor: string; barcode: string },
+  unit: { name: string; factor: string; barcode?: string | null; templateId?: string | null },
 ): Promise<{ id: string }> => {
   const item = await trx
     .selectFrom('items')
@@ -296,7 +311,7 @@ export const addPackUnitInTrx = async (
     .where(sql<boolean>`lower(name) = ${unit.name.toLowerCase()}`)
     .executeTakeFirst();
   if (clash) throw new AppError('VALIDATION_ERROR', 400, 'Duplicate unit names');
-  await assertBarcodeFree(trx, unit.barcode);
+  if (unit.barcode) await assertBarcodeFree(trx, unit.barcode);
   const id = newId();
   try {
     await trx
@@ -307,7 +322,8 @@ export const addPackUnitInTrx = async (
         item_id: itemId,
         name: unit.name,
         factor: unit.factor,
-        barcode: unit.barcode,
+        barcode: unit.barcode ?? null,
+        template_id: unit.templateId ?? null,
         created_by: actor.userId,
       })
       .execute();
@@ -804,4 +820,244 @@ export const exportItemsCsv = (deps: ItemDeps, actor: Actor): Promise<string> =>
         packUnits: v.units.map((u) => ({ name: u.name, factor: u.factor, barcode: u.barcode })),
       })),
     );
+  });
+
+// ── قوالب الوحدات على مستوى الشركة ──────────────────────────────────────────
+// Company-level unit templates: a reference list (carton ×12, box ×24…) applied to
+// items; the item unit created from a template keeps its own editable factor.
+
+export interface UnitTemplateView {
+  id: string;
+  name: string;
+  defaultFactor: string;
+  description: string | null;
+  /** أصناف حيّة تستعمل القالب فعلاً. Live items actually using the template. */
+  itemCount: number;
+  version: number;
+  createdAt: string;
+}
+
+const templateNotFound = (): AppError => new AppError('NOT_FOUND', 404, 'Unit template not found');
+
+const templateViews = async (
+  trx: Trx,
+  rows: {
+    id: string;
+    name: string;
+    default_factor: string;
+    description: string | null;
+    version: number;
+    created_at: Date;
+  }[],
+): Promise<UnitTemplateView[]> => {
+  if (rows.length === 0) return [];
+  const usage = await trx
+    .selectFrom('item_units as u')
+    .innerJoin('items as i', 'i.id', 'u.item_id')
+    .select(['u.template_id as template_id', sql<string>`count(distinct u.item_id)`.as('n')])
+    .where(
+      'u.template_id',
+      'in',
+      rows.map((r) => r.id),
+    )
+    .where('i.deleted_at', 'is', null)
+    .groupBy('u.template_id')
+    .execute();
+  const counts = new Map(usage.map((u) => [u.template_id, Number(u.n)]));
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    defaultFactor: dec(r.default_factor)!,
+    description: r.description,
+    itemCount: counts.get(r.id) ?? 0,
+    version: r.version,
+    createdAt: new Date(r.created_at).toISOString(),
+  }));
+};
+
+const loadTemplate = async (trx: Trx, id: string) => {
+  const row = await trx
+    .selectFrom('unit_templates')
+    .selectAll()
+    .where('id', '=', id)
+    .where('deleted_at', 'is', null)
+    .executeTakeFirst();
+  if (!row) throw templateNotFound();
+  return row;
+};
+
+export const listUnitTemplates = (deps: ItemDeps, actor: Actor): Promise<UnitTemplateView[]> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const rows = await trx
+      .selectFrom('unit_templates')
+      .selectAll()
+      .where('deleted_at', 'is', null)
+      .orderBy('default_factor')
+      .orderBy('name')
+      .execute();
+    return templateViews(trx, rows);
+  });
+
+export const createUnitTemplate = (
+  deps: ItemDeps,
+  actor: Actor,
+  input: CreateUnitTemplateInput,
+): Promise<UnitTemplateView> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const id = newId();
+    try {
+      await trx
+        .insertInto('unit_templates')
+        .values({
+          id,
+          company_id: actor.companyId,
+          name: input.name,
+          default_factor: input.defaultFactor,
+          description: input.description?.trim() ? input.description.trim() : null,
+          created_by: actor.userId,
+          updated_by: actor.userId,
+          deleted_at: null,
+        })
+        .execute();
+    } catch (err) {
+      if (isUnique(err)?.constraint === 'unit_templates_company_name_uq')
+        throw new AppError(
+          'VALIDATION_ERROR',
+          400,
+          'A unit template with this name already exists',
+        );
+      throw err;
+    }
+    return (await templateViews(trx, [await loadTemplate(trx, id)]))[0]!;
+  });
+
+export const updateUnitTemplate = (
+  deps: ItemDeps,
+  actor: Actor,
+  id: string,
+  input: UpdateUnitTemplateInput,
+): Promise<UnitTemplateView> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const current = await loadTemplate(trx, id);
+    try {
+      const updated = await trx
+        .updateTable('unit_templates')
+        .set((eb) => ({
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.defaultFactor !== undefined ? { default_factor: input.defaultFactor } : {}),
+          ...(input.description !== undefined
+            ? { description: input.description?.trim() ? input.description.trim() : null }
+            : {}),
+          version: eb('version', '+', 1),
+          updated_at: new Date(),
+          updated_by: actor.userId,
+        }))
+        .where('id', '=', id)
+        .where('version', '=', input.version)
+        .returning('id')
+        .executeTakeFirst();
+      if (!updated)
+        throw new AppError(
+          'VERSION_CONFLICT',
+          409,
+          'The unit template was changed by someone else',
+          {
+            currentVersion: current.version,
+          },
+        );
+    } catch (err) {
+      if (isUnique(err)?.constraint === 'unit_templates_company_name_uq')
+        throw new AppError(
+          'VALIDATION_ERROR',
+          400,
+          'A unit template with this name already exists',
+        );
+      throw err;
+    }
+    return (await templateViews(trx, [await loadTemplate(trx, id)]))[0]!;
+  });
+
+// حذف ناعم للقالب فقط: وحدات الأصناف القائمة تبقى بمعاملاتها وباركوداتها وقراءاتها.
+// Soft-delete the template only: existing item units keep their factors, barcodes and readings.
+export const deleteUnitTemplate = (deps: ItemDeps, actor: Actor, id: string): Promise<void> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const done = await trx
+      .updateTable('unit_templates')
+      .set({ deleted_at: new Date(), updated_at: new Date(), updated_by: actor.userId })
+      .where('id', '=', id)
+      .where('deleted_at', 'is', null)
+      .returning('id')
+      .executeTakeFirst();
+    if (!done) throw templateNotFound();
+  });
+
+// تطبيق قالب على صنف: ينشئ وحدة تعبئة باسمه ومعامله (أو المعامل المُدخل) وباركود اختياري،
+// أو يحدّث وحدة قائمة بنفس الاسم ويربطها بالقالب. مسح باركودها بعدها يختار الوحدة خادمياً.
+// Apply a template to an item: create a pack unit with its name and factor (or the entered
+// factor) and an optional barcode, or update a same-named existing unit and link it to the
+// template. Scanning its barcode afterwards selects the unit server-side.
+export const applyUnitTemplate = (
+  deps: ItemDeps,
+  actor: Actor,
+  templateId: string,
+  input: ApplyUnitTemplateInput,
+): Promise<ItemView> =>
+  withTenant(deps.db, actor, async ({ trx }) => {
+    const template = await loadTemplate(trx, templateId);
+    const item = await trx
+      .selectFrom('items')
+      .select(['id', 'base_unit'])
+      .where('id', '=', input.itemId)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    if (!item) throw notFound();
+    if (template.name.toLowerCase() === item.base_unit.toLowerCase())
+      throw new AppError('VALIDATION_ERROR', 400, 'A unit cannot repeat the base unit name');
+    const factor = input.factor ?? dec(template.default_factor)!;
+    const existing = await trx
+      .selectFrom('item_units')
+      .selectAll()
+      .where('item_id', '=', input.itemId)
+      .where(sql<boolean>`lower(name) = ${template.name.toLowerCase()}`)
+      .executeTakeFirst();
+    if (existing) {
+      if (input.barcode && input.barcode !== existing.barcode)
+        await assertBarcodeFree(trx, input.barcode, { unitId: existing.id });
+      if (!new Decimal(existing.factor).eq(new Decimal(factor)))
+        await recordAudit(trx, actor, {
+          action: 'item.unit_factor_change',
+          entityType: 'item',
+          entityId: input.itemId,
+          details: {
+            unitId: existing.id,
+            unitName: template.name,
+            from: dec(existing.factor),
+            to: factor,
+          },
+        });
+      await trx
+        .updateTable('item_units')
+        .set({
+          factor,
+          template_id: templateId,
+          ...(input.barcode !== undefined ? { barcode: input.barcode } : {}),
+        })
+        .where('id', '=', existing.id)
+        .execute();
+    } else {
+      const count = await trx
+        .selectFrom('item_units')
+        .select(sql<string>`count(*)`.as('n'))
+        .where('item_id', '=', input.itemId)
+        .executeTakeFirstOrThrow();
+      if (Number(count.n) >= 10)
+        throw new AppError('VALIDATION_ERROR', 400, 'An item can have at most 10 pack units');
+      await addPackUnitInTrx(trx, actor, input.itemId, {
+        name: template.name,
+        factor,
+        barcode: input.barcode ?? null,
+        templateId,
+      });
+    }
+    return (await toViews(trx, await loadRows(trx, [input.itemId])))[0]!;
   });

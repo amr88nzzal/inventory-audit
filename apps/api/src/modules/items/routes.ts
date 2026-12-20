@@ -7,6 +7,9 @@ import {
   ITEMS_IMPORT_TEMPLATE,
   parseItemsRows,
   addItemBarcodeSchema,
+  applyUnitTemplateSchema,
+  createUnitTemplateSchema,
+  updateUnitTemplateSchema,
   bulkDeleteItemsSchema,
   createItemSchema,
   itemListQuerySchema,
@@ -23,6 +26,11 @@ import { writeXlsx } from '../../xlsx';
 import { importItems } from './import';
 import {
   addItemBarcode,
+  applyUnitTemplate,
+  createUnitTemplate,
+  deleteUnitTemplate,
+  listUnitTemplates,
+  updateUnitTemplate,
   bulkDeleteItems,
   createItem,
   deleteItem,
@@ -214,6 +222,47 @@ export const createItemRouter = (deps: ItemDeps, requirePermission: RequirePermi
       if (!barcodeId.success) throw new AppError('NOT_FOUND', 404, 'Item not found');
       res.json({
         data: await removeItemBarcode(deps, actorOf(req), idParam(req), barcodeId.data),
+        meta: {},
+      });
+    },
+  );
+
+  // قوالب الوحدات على مستوى الشركة (شاشة الوحدات). Company-level unit templates (the Units screen).
+  router.get('/unit-templates', requirePermission('inventory.item.read'), async (req, res) => {
+    res.json({ data: await listUnitTemplates(deps, actorOf(req)), meta: {} });
+  });
+  router.post('/unit-templates', requirePermission('inventory.item.update'), async (req, res) => {
+    const input = parseInput(createUnitTemplateSchema, req.body);
+    res.status(201).json({ data: await createUnitTemplate(deps, actorOf(req), input), meta: {} });
+  });
+  router.patch(
+    '/unit-templates/:id',
+    requirePermission('inventory.item.update'),
+    async (req, res) => {
+      const input = parseInput(updateUnitTemplateSchema, req.body);
+      res.json({
+        data: await updateUnitTemplate(deps, actorOf(req), idParam(req), input),
+        meta: {},
+      });
+    },
+  );
+  router.delete(
+    '/unit-templates/:id',
+    requirePermission('inventory.item.update'),
+    async (req, res) => {
+      await deleteUnitTemplate(deps, actorOf(req), idParam(req));
+      res.json({ data: { deleted: true }, meta: {} });
+    },
+  );
+  // تطبيق قالب على صنف ينشئ وحدة تعبئة بمعامل قابل للتعديل وباركود اختياري.
+  // Applying a template to an item creates a pack unit with an editable factor and optional barcode.
+  router.post(
+    '/unit-templates/:id/apply',
+    requirePermission('inventory.item.update'),
+    async (req, res) => {
+      const input = parseInput(applyUnitTemplateSchema, req.body);
+      res.json({
+        data: await applyUnitTemplate(deps, actorOf(req), idParam(req), input),
         meta: {},
       });
     },

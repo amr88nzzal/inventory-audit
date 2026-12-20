@@ -224,6 +224,8 @@ export const createApiClient = (deps: {
       request<T>('POST', path, { binary: { content, type } }),
     post: <T>(path: string, body: unknown, headers?: Record<string, string>) =>
       request<T>('POST', path, { body, ...(headers ? { headers } : {}) }),
+    patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, { body }),
+    del: <T>(path: string) => request<T>('DELETE', path),
   };
 };
 export type ApiClient = ReturnType<typeof createApiClient>;

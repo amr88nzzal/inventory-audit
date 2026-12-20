@@ -76,6 +76,12 @@ const paths: Record<string, ReactNode> = {
       <path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />
     </>
   ),
+  units: (
+    <>
+      <path d="m12 3 9 5-9 5-9-5z" />
+      <path d="m3 13 9 5 9-5" />
+    </>
+  ),
   label: (
     <>
       <path d="M3 12V4h8l9 9-8 8z" />

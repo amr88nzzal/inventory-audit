@@ -78,6 +78,16 @@ export const GUIDE_STEPS: Record<GuideRole, readonly GuideStep[]> = {
       },
     ),
     step(
+      'm-units',
+      'units',
+      { ar: 'الوحدات وباركودات الصنف', en: 'Units and item barcodes' },
+      {
+        ar: 'من شاشة «الوحدات» أنشئ قوالب على مستوى الشركة (كرتونة ×12، صندوق ×24، طبلية ×960) وطبّقها على الأصناف؛ معامل وحدة الصنف يبقى قابلاً للتعديل لكل صنف. باركود الصندوق يُسجَّل من بطاقة الصنف في قسم «باركودات الصنف» الذي يجمع الأساسي وبدائله (×1) وباركود كل وحدة تعبئة بوحدته ومعامله، أو عند تطبيق القالب. مسح باركود الصندوق يضيف معامله من الوحدة الأساسية تلقائياً.',
+        en: 'On the Units screen create company templates (carton ×12, box ×24, pallet ×960) and apply them to items; each item unit factor stays editable per item. Register the box barcode from the item card under "Item barcodes", which groups the primary and alternatives (×1) with every pack unit barcode, unit and factor, or while applying a template. Scanning the box barcode adds its factor in base units automatically.',
+      },
+      { to: '/units', action: { ar: 'افتح الوحدات', en: 'Open units' } },
+    ),
+    step(
       'm-create-task',
       'tasks',
       { ar: 'إنشاء مهمة الجرد ونطاقها', en: 'Create the count task and its scope' },
@@ -304,8 +314,8 @@ export const GUIDE_FAQ: readonly GuideFaq[] = [
       en: 'I scanned a box and it added 24, is that wrong?',
     },
     answer: {
-      ar: 'لا، هذا باركود وحدة تعبئة بمعامل 24 وشارة «صندوق ×24» تؤكده. صندوقان و3 قطع يساوي 51. إن أردت قطعة واحدة امسح باركود القطعة لا الصندوق.',
-      en: 'No, that is a pack-unit barcode with factor 24, confirmed by the "box ×24" badge. Two boxes and 3 singles equal 51. For a single unit scan the single barcode, not the box.',
+      ar: 'لا، هذا باركود وحدة تعبئة بمعامل 24 وشارة «صندوق ×24» تؤكده. صندوقان و3 قطع يساوي 51. باركود الصندوق يُسجَّل من بطاقة الصنف في «باركودات الصنف» أو بتطبيق قالب من شاشة «الوحدات». إن أردت قطعة واحدة امسح باركود القطعة لا الصندوق.',
+      en: 'No, that is a pack-unit barcode with factor 24, confirmed by the "box ×24" badge. Two boxes and 3 singles equal 51. The box barcode is registered from the item card under "Item barcodes" or by applying a template on the Units screen. For a single unit scan the single barcode, not the box.',
     },
   },
   {
