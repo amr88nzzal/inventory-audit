@@ -7,6 +7,8 @@ import { readXlsx } from './xlsx';
 describe('demo import files and seed guard', () => {
   it('CSV has the 13 cycle columns and parses pack units and a true zero', () => {
     const csv = demoImportCsv();
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    expect(csv.endsWith('\r\n')).toBe(true);
     expect(
       csv
         .replace(/^\uFEFF/, '')
