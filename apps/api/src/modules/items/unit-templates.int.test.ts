@@ -320,5 +320,12 @@ describe('unit templates', () => {
     });
     expect(legacy.status, JSON.stringify(legacy.body)).toBe(200);
     expect((legacy.body.data as Item).units[0]?.templateId).toBeNull();
+    // فكّ الربط لا يمسّ الوحدة نفسها: الاسم والمعامل والباركود تبقى كما هي.
+    // Unlinking does not touch the unit itself: name, factor and barcode stay.
+    expect((legacy.body.data as Item).units).toContainEqual(
+      expect.objectContaining({ name: 'صندوق', factor: '20', barcode: '6291002-BOX' }),
+    );
+    const byBarcode = await as(adminA.token).get('/items/by-barcode/6291002-BOX');
+    expect(byBarcode.status).toBe(200);
   });
 });
