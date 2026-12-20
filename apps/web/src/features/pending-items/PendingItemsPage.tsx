@@ -15,7 +15,7 @@ import {
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
 import { errorKey } from '../../api/errors';
@@ -35,7 +35,35 @@ export const PendingItemsPage = ({
 }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState<PendingItem | null>(null);
+  const pushedRef = useRef(false);
   const isPhone = useMediaQuery('(max-width: 62em)');
+
+  // فتح المراجعة يضيف إدخالًا في سجل التصفح بنفس الرابط، فيغلق زر الرجوع
+  // النافذة ويعود للقائمة بمرشحها وموضع تمريرها بدل تجاوزها لصفحة سابقة.
+  // Opening the review pushes a same-URL history entry, so Back closes the
+  // modal and returns to the list (filter + scroll intact) instead of
+  // skipping past it to the previous page.
+  const openReview = (r: PendingItem) => {
+    setOpen(r);
+    window.history.pushState({ pendingReview: r.id }, '', window.location.href);
+    pushedRef.current = true;
+  };
+  const closeReview = () => {
+    if (pushedRef.current) {
+      pushedRef.current = false;
+      window.history.back();
+    } else {
+      setOpen(null);
+    }
+  };
+  useEffect(() => {
+    const onPop = () => {
+      pushedRef.current = false;
+      setOpen(null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   const list = useQuery({
     queryKey: ['pending-items', search],
@@ -60,18 +88,19 @@ export const PendingItemsPage = ({
     ].filter(Boolean) as string[];
 
   const statusBadge = (r: PendingItem) => (
-    <Badge color={STATUS_COLOR[r.status]} variant="light" size="lg">
+    <Badge color={STATUS_COLOR[r.status]} variant="light" size={isPhone ? 'sm' : 'lg'}>
       {t(`pending.status.${r.status}`)}
     </Badge>
   );
 
   return (
-    <Stack>
-      <Title order={1} size="h2">
+    <Stack gap={isPhone ? 'sm' : 'md'}>
+      <Title order={1} size={isPhone ? 'h3' : 'h2'}>
         {t('pending.title')}
       </Title>
       <Select
         label={t('entity.status')}
+        size={isPhone ? 'sm' : 'md'}
         w={240}
         maw="100%"
         allowDeselect={false}
@@ -91,39 +120,58 @@ export const PendingItemsPage = ({
         list.data && (
           <>
             {isPhone ? (
-              <Stack gap="sm">
+              <Stack gap="xs">
                 {list.data.rows.map((r) => (
-                  <Card key={r.id} withBorder radius="lg" padding="md">
-                    <Stack gap="xs">
-                      <Group justify="space-between" align="flex-start" wrap="nowrap">
+                  <Card key={r.id} withBorder radius="md" padding="xs">
+                    <Stack gap={4}>
+                      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
                         <UnstyledButton
                           c="teal.8"
                           fw={700}
+                          fz="sm"
+                          lh={1.25}
                           dir="ltr"
-                          onClick={() => setOpen(r)}
-                          style={{ wordBreak: 'break-all', textAlign: 'start', minHeight: 44 }}
+                          onClick={() => openReview(r)}
+                          style={{
+                            wordBreak: 'break-all',
+                            textAlign: 'start',
+                            flex: 1,
+                            minWidth: 0,
+                          }}
                         >
                           {r.barcode}
                         </UnstyledButton>
-                        {statusBadge(r)}
+                        <span style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                          {statusBadge(r)}
+                        </span>
                       </Group>
-                      {r.name && <Text fw={600}>{r.name}</Text>}
-                      {contextOf(r).map((line) => (
-                        <Text key={line} size="sm" c="dimmed" style={{ wordBreak: 'break-word' }}>
-                          {line}
+                      <Text size="xs" c="dimmed" lineClamp={2} style={{ wordBreak: 'break-word' }}>
+                        {r.name && r.name !== r.barcode && (
+                          <Text component="span" size="xs" fw={600} c="var(--mantine-color-text)">
+                            {r.name}
+                            {contextOf(r).length > 0 ? ' · ' : ''}
+                          </Text>
+                        )}
+                        {contextOf(r).join(' · ')}
+                      </Text>
+                      <Group justify="space-between" wrap="nowrap" gap="xs">
+                        <Text size="xs" style={{ minWidth: 0 }}>
+                          {t('pending.by')}: <span>{r.createdByName}</span>
+                          {' · '}
+                          <span dir="ltr">
+                            {t('pending.price')}: {r.price ?? '—'}
+                          </span>
                         </Text>
-                      ))}
-                      <Group justify="space-between">
-                        <Text size="sm">
-                          {t('pending.by')}: {r.createdByName}
-                        </Text>
-                        <Text size="sm" dir="ltr">
-                          {t('pending.price')}: {r.price ?? '—'}
-                        </Text>
+                        <Button
+                          size="sm"
+                          h={36}
+                          px="md"
+                          style={{ flexShrink: 0 }}
+                          onClick={() => openReview(r)}
+                        >
+                          {t('pending.review')}
+                        </Button>
                       </Group>
-                      <Button size="md" fullWidth onClick={() => setOpen(r)}>
-                        {t('pending.review')}
-                      </Button>
                     </Stack>
                   </Card>
                 ))}
@@ -145,11 +193,13 @@ export const PendingItemsPage = ({
                     {list.data.rows.map((r) => (
                       <Table.Tr key={r.id}>
                         <Table.Td dir="ltr" style={{ wordBreak: 'break-all' }}>
-                          <UnstyledButton c="teal.8" td="underline" onClick={() => setOpen(r)}>
+                          <UnstyledButton c="teal.8" td="underline" onClick={() => openReview(r)}>
                             {r.barcode}
                           </UnstyledButton>
                         </Table.Td>
-                        <Table.Td style={{ wordBreak: 'break-word' }}>{r.name}</Table.Td>
+                        <Table.Td style={{ wordBreak: 'break-word' }}>
+                          {r.name !== r.barcode ? r.name : '—'}
+                        </Table.Td>
                         <Table.Td dir="ltr">{r.price ?? '—'}</Table.Td>
                         <Table.Td style={{ wordBreak: 'break-word' }}>
                           {contextOf(r).join(' · ') || '—'}
@@ -175,7 +225,7 @@ export const PendingItemsPage = ({
           </>
         )
       )}
-      {open && <PendingReviewModal item={open} onClose={() => setOpen(null)} />}
+      {open && <PendingReviewModal item={open} onClose={closeReview} />}
     </Stack>
   );
 };
