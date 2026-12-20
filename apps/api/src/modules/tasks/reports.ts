@@ -5,7 +5,7 @@ import { withTenant } from '../../db';
 import { writeXlsx } from '../../xlsx';
 import { writePdfReport } from '../../pdf';
 import type { XlsxSheet } from '../../xlsx';
-import { assertExportableBalances, frozenReport, liveReport } from './results';
+import { assertExportableBalances, frozenReport, liveReport, resolvedPackUnits } from './results';
 import type { Report } from './results';
 import { loadVisible } from './service';
 import { loadTaskScope } from './task-scope';
@@ -201,6 +201,8 @@ const readingsSheet = async (trx: Trx, taskId: string): Promise<XlsxSheet> => {
     .select((eb) => [
       'r.kind',
       'r.barcode',
+      'r.item_id',
+      'r.unit_id',
       'i.sku as sku',
       'i.name as item_name',
       'i.base_unit as base_unit',
@@ -238,16 +240,29 @@ const readingsSheet = async (trx: Trx, taskId: string): Promise<XlsxSheet> => {
       'تاريخ ووقت القراءة',
     ],
   ];
+  const packByBarcode = await resolvedPackUnits(
+    trx,
+    rows.filter((r) => !r.item_id && !r.unit_id && r.barcode).map((r) => r.barcode as string),
+  );
   for (const r of rows) {
+    // مجهول صار باركود تعبئة: الوحدة والأساسي بالمعامل كما تحسب النتائج، لا الخام.
+    // An unknown that became a pack barcode: unit and base by the factor, as results count it.
+    const pack = !r.item_id && !r.unit_id && r.barcode ? packByBarcode.get(r.barcode) : undefined;
     out.push([
       r.barcode ?? '',
-      r.sku ?? '',
-      r.item_name ?? '',
+      r.sku ?? pack?.sku ?? '',
+      r.item_name ?? pack?.itemName ?? '',
       r.user_name,
       r.location_name ?? r.location_code ?? '',
-      r.unit_name ?? r.base_unit ?? '',
+      r.unit_name ?? pack?.unitName ?? r.base_unit ?? pack?.baseUnit ?? '',
       r.quantity === null ? null : num(r.quantity),
-      r.base_quantity === null ? null : num(r.base_quantity),
+      r.base_quantity === null
+        ? null
+        : num(
+            pack && r.quantity !== null
+              ? new Decimal(r.quantity).times(pack.factor).toFixed()
+              : r.base_quantity,
+          ),
       r.voided ? 'ملغاة' : r.kind === 'damaged' ? 'تالف' : 'سليم',
       r.note ?? '',
       new Date(r.scanned_at).toISOString().slice(0, 19).replace('T', ' '),

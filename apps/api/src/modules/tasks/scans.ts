@@ -9,6 +9,8 @@ import {
 import type { PageMeta, ScanBatch, ScanEvent, ScanListQuery } from '@inventory/shared';
 import { newId, withTenant } from '../../db';
 import { AppError } from '../../errors';
+import Decimal from 'decimal.js';
+import { resolvedPackUnits } from './results';
 import { loadVisible } from './service';
 import { loadTaskScope } from './task-scope';
 import type { LoadedTaskScope } from './task-scope';
@@ -413,6 +415,7 @@ export const listScans = (
         'u.display_name as user_name',
         'r.barcode',
         'r.item_id',
+        'r.unit_id',
         'i.name as item_name',
         'r.quantity',
         'un.name as unit_name',
@@ -434,24 +437,36 @@ export const listScans = (
       .limit(query.pageSize)
       .offset(offsetOf(query.page, query.pageSize))
       .execute();
-    const data: ScanView[] = rows.map((r) => ({
-      id: r.id,
-      kind: r.kind,
-      userId: r.user_id,
-      userName: r.user_name,
-      barcode: r.barcode,
-      itemId: r.item_id,
-      itemName: r.item_name,
-      quantity: r.quantity,
-      unitName: r.unit_name,
-      baseQuantity: r.base_quantity,
-      locationCode: r.location_code,
-      voidsId: r.voids_id,
-      voided: Boolean(r.voided),
-      photoFileId: r.photo_file_id,
-      note: r.note,
-      scannedAt: new Date(r.scanned_at).toISOString(),
-      receivedAt: new Date(r.received_at).toISOString(),
-    }));
+    const packByBarcode = await resolvedPackUnits(
+      trx,
+      rows.filter((r) => !r.item_id && !r.unit_id && r.barcode).map((r) => r.barcode as string),
+    );
+    const data: ScanView[] = rows.map((r) => {
+      // مجهول صار باركود تعبئة: اعرض الصنف والوحدة والأساسي بالمعامل كما تحسب النتائج.
+      // An unknown that became a pack barcode: show item, unit and base by the factor, as results count it.
+      const pack = !r.item_id && !r.unit_id && r.barcode ? packByBarcode.get(r.barcode) : undefined;
+      return {
+        id: r.id,
+        kind: r.kind,
+        userId: r.user_id,
+        userName: r.user_name,
+        barcode: r.barcode,
+        itemId: r.item_id ?? pack?.itemId ?? null,
+        itemName: r.item_name ?? pack?.itemName ?? null,
+        quantity: r.quantity,
+        unitName: r.unit_name ?? pack?.unitName ?? null,
+        baseQuantity:
+          pack && r.quantity !== null
+            ? new Decimal(r.quantity).times(pack.factor).toFixed()
+            : r.base_quantity,
+        locationCode: r.location_code,
+        voidsId: r.voids_id,
+        voided: Boolean(r.voided),
+        photoFileId: r.photo_file_id,
+        note: r.note,
+        scannedAt: new Date(r.scanned_at).toISOString(),
+        receivedAt: new Date(r.received_at).toISOString(),
+      };
+    });
     return { data, meta: pageMeta(query.page, query.pageSize, total) };
   });

@@ -26,19 +26,33 @@ export type ImportField =
   | 'baseUnit'
   | 'tolerancePct'
   | 'barcodes'
-  // وحدتا تعبئة بأعمدة القديم المجرَّبة. Two pack units in the proven legacy columns.
+  // وحدات تعبئة بأعمدة القديم المجرَّبة ثم مرقّمة حتى 10 (حد الوحدات للمادة).
+  // Pack units in the proven legacy columns, then numbered up to 10 (the per-item unit cap).
   | 'packUnit'
   | 'packFactor'
   | 'packBarcode'
-  | 'packUnit2'
-  | 'packFactor2'
-  | 'packBarcode2'
+  | `packUnit${2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}`
+  | `packFactor${2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}`
+  | `packBarcode${2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}`
   // الرصيد النظري في ملف الدورة: يُحمل مع الصف ولا يُلزم. Theoretical balance in the cycle file: carried on the row, never required.
   | 'theoreticalBalance';
 
 // أسماء الأعمدة المقبولة (بعد التطبيع: حروف صغيرة، بلا فراغات أو _ أو -، وأشكال الألف واحدة).
 // Accepted column names (normalised: lowercase, no spaces/_/-, one alef form).
-const ALIASES: Record<ImportField, string[]> = {
+export const PACK_UNIT_SLOTS = 10;
+const packAliases = (kind: 'unit' | 'factor' | 'barcode'): Partial<Record<ImportField, string[]>> =>
+  Object.fromEntries(
+    Array.from({ length: PACK_UNIT_SLOTS - 2 }, (_, i) => i + 3).map((n) => [
+      kind === 'unit' ? `packUnit${n}` : kind === 'factor' ? `packFactor${n}` : `packBarcode${n}`,
+      kind === 'unit'
+        ? [`packunit${n}`, `وحدةالتعبئة${n}`, `وحدةتعبئة${n}`]
+        : kind === 'factor'
+          ? [`packfactor${n}`, `packqty${n}`, `معاملالتعبئة${n}`, `كميةالتعبئة${n}`]
+          : [`packbarcode${n}`, `باركودالتعبئة${n}`, `باركودتعبئة${n}`],
+    ]),
+  ) as Partial<Record<ImportField, string[]>>;
+
+const ALIASES = {
   barcode: ['barcode', 'الباركود', 'باركود'],
   name: ['name', 'itemname', 'الاسم', 'اسمالصنف', 'اسم'],
   sku: ['sku', 'code', 'itemcode', 'الرمز', 'رمزالصنف', 'رقمالصنف', 'رمز المادة'],
@@ -71,8 +85,11 @@ const ALIASES: Record<ImportField, string[]> = {
   packUnit2: ['packunit2', 'وحدةالتعبئة2', 'وحدةتعبئة2'],
   packFactor2: ['packfactor2', 'packqty2', 'معاملالتعبئة2', 'كميةالتعبئة2'],
   packBarcode2: ['packbarcode2', 'باركودالتعبئة2', 'باركودتعبئة2'],
+  ...packAliases('unit'),
+  ...packAliases('factor'),
+  ...packAliases('barcode'),
   theoreticalBalance: ['theoreticalbalance', 'الرصيدالنظري', 'رصيدنظري'],
-};
+} as Record<ImportField, string[]>;
 
 const headerKey = (h: string): string => normalizeSearch(h).replace(/[\s_\-.]/g, '');
 const ALIAS_INDEX: ReadonlyMap<string, ImportField> = new Map(
@@ -94,7 +111,7 @@ export interface ImportRow {
   tolerancePct?: string;
   // باركودات بديلة صالحة بلا تكرار وبلا الباركود الأساسي. Valid alternative barcodes, deduplicated and without the primary one.
   altBarcodes?: string[];
-  // وحدتا تعبئة كحد أقصى من أعمدة الملف. At most two pack units from the file columns.
+  // حتى 10 وحدات تعبئة من أعمدة الملف. Up to 10 pack units from the file columns.
   packUnits?: { name: string; factor: string; barcode?: string }[];
   // رصيد نظري اختياري بالوحدة الأساسية؛ غيابه ليس صفراً. Optional theoretical balance in the base unit; absent is not zero.
   theoreticalBalance?: string;
@@ -145,6 +162,15 @@ const theoreticalBalanceSchema = z
     'Theoretical balance must be a non-negative number with at most 3 decimals',
   );
 
+const packSchemas = (): Partial<Record<ImportField, z.ZodType<string>>> =>
+  Object.fromEntries(
+    Array.from({ length: PACK_UNIT_SLOTS - 2 }, (_, i) => i + 3).flatMap((n) => [
+      [`packUnit${n}`, shortText],
+      [`packFactor${n}`, factorSchema],
+      [`packBarcode${n}`, barcodeSchema],
+    ]),
+  ) as Partial<Record<ImportField, z.ZodType<string>>>;
+
 const FIELD_SCHEMAS = {
   barcode: barcodeSchema,
   name: nameSchema,
@@ -162,14 +188,16 @@ const FIELD_SCHEMAS = {
   packUnit2: shortText,
   packFactor2: factorSchema,
   packBarcode2: barcodeSchema,
+  ...packSchemas(),
   theoreticalBalance: theoreticalBalanceSchema,
-} as const;
+} as Record<ImportField, z.ZodType<string>>;
 const NUMERIC: ReadonlySet<ImportField> = new Set<ImportField>([
   'price',
   'tolerancePct',
-  'packFactor',
-  'packFactor2',
   'theoreticalBalance',
+  ...Array.from({ length: PACK_UNIT_SLOTS }, (_, i) =>
+    i === 0 ? 'packFactor' : (`packFactor${i + 1}` as ImportField),
+  ),
 ]);
 const REQUIRED: readonly ImportField[] = ['barcode', 'name'];
 
@@ -283,13 +311,13 @@ export const parseItemsRows = (table: { line: number; cells: string[] }[]): Pars
         });
       else seenBarcode.set(a, r.line);
     }
-    // وحدتا التعبئة: أي خلية من الثلاثية تُلزم الاسم والمعامل معاً، والباركود اختياري.
+    // وحدات التعبئة: أي خلية من الثلاثية تُلزم الاسم والمعامل معاً، والباركود اختياري.
     // Pack units: any cell of the trio requires name and factor together; the barcode is optional.
     const packUnits: { name: string; factor: string; barcode?: string }[] = [];
-    const trios = [
-      ['packUnit', 'packFactor', 'packBarcode'],
-      ['packUnit2', 'packFactor2', 'packBarcode2'],
-    ] as const;
+    const trios = Array.from({ length: PACK_UNIT_SLOTS }, (_, i) => {
+      const n = i === 0 ? '' : String(i + 1);
+      return [`packUnit${n}`, `packFactor${n}`, `packBarcode${n}`] as const;
+    });
     for (const [nameF, factorF, barcodeF] of trios) {
       const name = out[nameF];
       const factor = out[factorF];
@@ -298,7 +326,7 @@ export const parseItemsRows = (table: { line: number; cells: string[] }[]): Pars
       if (!name || !factor) {
         // قيمة حاضرة لكن غير صالحة خطؤها مسجل أصلاً فلا نضاعفه بـ«مطلوب».
         // A present-but-invalid value already has its error; do not double it with "required".
-        const missing = !name ? nameF : factorF;
+        const missing = (!name ? nameF : factorF) as ImportField;
         if (!rowErrors.some((e) => e.field === missing))
           rowErrors.push({
             line: r.line,
@@ -311,14 +339,14 @@ export const parseItemsRows = (table: { line: number; cells: string[] }[]): Pars
       if (out['baseUnit'] && name.toLowerCase() === out['baseUnit'].toLowerCase())
         rowErrors.push({
           line: r.line,
-          field: nameF,
+          field: nameF as ImportField,
           code: 'BASE_UNIT_CONFLICT',
           message: 'A pack unit cannot repeat the base unit name',
         });
       if (packUnits.some((u) => u.name.toLowerCase() === name.toLowerCase()))
         rowErrors.push({
           line: r.line,
-          field: nameF,
+          field: nameF as ImportField,
           code: 'DUPLICATE_IN_FILE',
           message: `Pack unit ${name} is listed twice`,
         });
@@ -327,7 +355,7 @@ export const parseItemsRows = (table: { line: number; cells: string[] }[]): Pars
         if (first !== undefined)
           rowErrors.push({
             line: r.line,
-            field: barcodeF,
+            field: barcodeF as ImportField,
             code: 'DUPLICATE_IN_FILE',
             message: `Barcode ${barcode} already appears on line ${first}`,
           });
@@ -350,15 +378,12 @@ export const parseItemsRows = (table: { line: number; cells: string[] }[]): Pars
 
     // حقول أعمدة التعبئة جُمعت في packUnits فلا تبقى مفردة في الصف.
     // The pack column fields were gathered into packUnits, so they do not stay loose on the row.
-    for (const f of [
-      'packUnit',
-      'packFactor',
-      'packBarcode',
-      'packUnit2',
-      'packFactor2',
-      'packBarcode2',
-    ])
-      delete out[f];
+    for (let i = 0; i < PACK_UNIT_SLOTS; i++) {
+      const n = i === 0 ? '' : String(i + 1);
+      delete out[`packUnit${n}`];
+      delete out[`packFactor${n}`];
+      delete out[`packBarcode${n}`];
+    }
     if (rowErrors.length > 0) errors.push(...rowErrors);
     else
       rows.push({
@@ -440,38 +465,42 @@ export interface ExportItemRow {
   tolerancePct: string | null;
   accountNo: string | null;
   altBarcodes: string[];
-  // أول وحدتين بترتيب المعامل؛ ما فوقهما لا يُصدَّر بهذه الأعمدة (فجوة مرحلة Excel).
-  // The first two units by factor; more than two are not exported in these columns (Excel-phase gap).
+  // كل وحدات التعبئة تُصدَّر؛ الأعمدة تتسع بعددها (وحدتان كحد أدنى للتوافق).
+  // Every pack unit is exported; the columns widen to fit (two minimum, for compatibility).
   packUnits: { name: string; factor: string; barcode: string | null }[];
 }
 
-export const itemsToCsv = (rows: readonly ExportItemRow[]): string =>
-  writeCsv([
-    ITEMS_IMPORT_COLUMNS.map((c) => c.header),
-    ...rows.map((r) => {
-      const [u1, u2] = r.packUnits;
-      return [
-        csvSafeText(r.barcode),
-        csvSafeText(r.name),
-        csvSafeText(r.sku ?? ''),
-        r.price ?? '',
-        csvSafeText(r.category ?? ''),
-        csvSafeText(r.supplier ?? ''),
-        csvSafeText(r.baseUnit),
-        r.tolerancePct ?? '',
-        csvSafeText(r.accountNo ?? ''),
-        r.altBarcodes.map(csvSafeText).join('|'),
-        csvSafeText(u1?.name ?? ''),
-        u1?.factor ?? '',
-        csvSafeText(u1?.barcode ?? ''),
-        csvSafeText(u2?.name ?? ''),
-        u2?.factor ?? '',
-        csvSafeText(u2?.barcode ?? ''),
-        // عمود الرصيد النظري فارغ في التصدير الحالي كي يبقى الصف مستطيلاً. Theoretical-balance column stays blank in this export so rows stay rectangular.
-        '',
-      ];
-    }),
+export const itemsToCsv = (rows: readonly ExportItemRow[]): string => {
+  const slots = Math.max(2, ...rows.map((r) => r.packUnits.length));
+  const packHeaders = Array.from({ length: slots }, (_, i) => {
+    const n = i === 0 ? '' : String(i + 1);
+    return [`pack_unit${n}`, `pack_factor${n}`, `pack_barcode${n}`];
+  }).flat();
+  const baseHeaders = ITEMS_IMPORT_COLUMNS.map((c) => c.header).filter(
+    (h) => !h.startsWith('pack_') && h !== 'theoretical_balance',
+  );
+  return writeCsv([
+    [...baseHeaders, ...packHeaders, 'theoretical_balance'],
+    ...rows.map((r) => [
+      csvSafeText(r.barcode),
+      csvSafeText(r.name),
+      csvSafeText(r.sku ?? ''),
+      r.price ?? '',
+      csvSafeText(r.category ?? ''),
+      csvSafeText(r.supplier ?? ''),
+      csvSafeText(r.baseUnit),
+      r.tolerancePct ?? '',
+      csvSafeText(r.accountNo ?? ''),
+      r.altBarcodes.map(csvSafeText).join('|'),
+      ...Array.from({ length: slots }, (_, i) => {
+        const u = r.packUnits[i];
+        return [csvSafeText(u?.name ?? ''), u?.factor ?? '', csvSafeText(u?.barcode ?? '')];
+      }).flat(),
+      // عمود الرصيد النظري فارغ في التصدير الحالي كي يبقى الصف مستطيلاً. Theoretical-balance column stays blank in this export so rows stay rectangular.
+      '',
+    ]),
   ]);
+};
 
 // يخمّن حقل الاستيراد من عنوان عمود بالأسماء المقبولة نفسها؛ null إن لم يُعرف.
 // Guesses the import field from a column header using the same accepted names; null if unknown.
