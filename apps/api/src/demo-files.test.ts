@@ -40,12 +40,17 @@ describe('demo import files and seed guard', () => {
     expect(rows[3]?.cells[4]).toBe('0');
   });
 
-  it('production demo seed requires explicit confirmation', () => {
-    expect(() => assertDemoSeedAllowed('production', {})).toThrow(/ALLOW_DEMO_SEED=demo/);
-    expect(() => assertDemoSeedAllowed('production', { ALLOW_DEMO_SEED: 'demo' })).not.toThrow();
-    expect(() => assertDemoSeedAllowed('production', { ALLOW_DEMO_SEED: 'yes' })).toThrow(
+  it('production demo seed requires explicit confirmation only with a real company', () => {
+    // إنتاج بشركة حقيقية: تأكيد صريح إلزامي، وقيمة خاطئة لا تكفي.
+    expect(() => assertDemoSeedAllowed('production', {}, true)).toThrow(/ALLOW_DEMO_SEED=demo/);
+    expect(() =>
+      assertDemoSeedAllowed('production', { ALLOW_DEMO_SEED: 'demo' }, true),
+    ).not.toThrow();
+    expect(() => assertDemoSeedAllowed('production', { ALLOW_DEMO_SEED: 'yes' }, true)).toThrow(
       /ALLOW_DEMO_SEED=demo/,
     );
+    // قاعدة نظيفة بلا شركات حقيقية (CI): تمر دون تأكيد.
+    expect(() => assertDemoSeedAllowed('production', {}, false)).not.toThrow();
     expect(() => assertDemoSeedAllowed('development', {})).not.toThrow();
     expect(() => assertDemoSeedAllowed('test', {})).not.toThrow();
   });

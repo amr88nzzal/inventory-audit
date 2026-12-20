@@ -33,7 +33,7 @@ docker compose -f infra/docker-compose.yml --env-file .env up -d --build   # pos
 ### الشركة التجريبية (للعرض والتجارب)
 
 - الإنشاء أو إكمال الناقص: `docker compose exec api node dist/cli.js seed-demo` (آمن للإعادة؛ يُنفَّذ بعد كل نشر يضيف طبقة بيانات). يشمل بيانات سير العمل (6 مهام بحالاتها، ومسح وإبطال وإعادة عدّ وإغلاق، ونطاق وتعبئة ×12/×24 وتالف وصفر حقيقي ومخفي من الاستيراد، و5 مواد غير معرّفة بقراراتها ومجهول بسياق عدّه، وباركود بديل) عبر خادم مؤقت داخل العملية، فلا يحتاج خادماً يعمل لكنه يحتاج متغيرات البيئة نفسها (`DATABASE_URL`, `JWT_SECRET`…).
-- **حارس الإنتاج:** على `NODE_ENV=production` يرفض `seed-demo` و`reset-demo` العمل دون تأكيد صريح: `docker compose exec -e ALLOW_DEMO_SEED=demo api node dist/cli.js seed-demo`. الشركة معزولة دائماً بـ `is_demo` وRLS ولا يمسّ البذر شركة حقيقية.
+- **حارس الإنتاج:** على `NODE_ENV=production` مع وجود شركة حقيقية غير تجريبية في القاعدة يرفض `seed-demo` و`reset-demo` العمل دون تأكيد صريح: `docker compose exec -e ALLOW_DEMO_SEED=demo api node dist/cli.js seed-demo` (قاعدة نظيفة بلا شركات حقيقية، كقاعدة CI، تمر دون تأكيد). الشركة معزولة دائماً بـ `is_demo` وRLS ولا يمسّ البذر شركة حقيقية.
 - **قبل كل عرض لمستخدم محتمل:** `docker compose exec -e ALLOW_DEMO_SEED=demo api node dist/cli.js reset-demo` يعيدها نظيفة بحذف ناعم للنسخة القديمة وإعادة تسمية رمزها، لا حذف فعلي. لا يمسّ إلا الشركات المعلَّمة `is_demo`.
 - **ملفا الاستيراد التجريبيان:** CSV مودع في `docs/demo-data/demo-cycle-import.csv`، وExcel يُولَّد بـ `cd apps/api && npx tsx src/cli.ts demo-import-files ../../docs/demo-data`، وكلاهما بالأعمدة الـ13 نفسها.
 - الدخول: رمز `demo`، والحسابات وكلمتها في `docs/guide/articles/demo-company.md`. كلمتها معروفة عمداً فلا بيانات حقيقية فيها.
