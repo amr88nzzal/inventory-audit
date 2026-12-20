@@ -189,6 +189,26 @@ export const DEMO_ITEMS: readonly DemoItem[] = [
   },
 ];
 
+// قوالب وحدات الشركة التجريبية (شاشة «الوحدات»): قالب واحد لكل اسم وحدة مبذور، بمعامل
+// افتراضي قانوني، بينما يبقى معامل كل صنف كما هو في وحدته (كرتونة الزيت ×6 مرتبطة بقالب
+// كرتونة الافتراضي ×12). الأسماء هي أسماء وحدات الأصناف المبذورة أعلاه حرفياً، فيعمل
+// ربط القالب عند الاستيراد بها أيضاً.
+// Demo company unit templates (the Units screen): one template per seeded unit name with a
+// canonical default factor, while each item keeps its own factor (the oil carton ×6 links to
+// the carton template whose default is ×12). The names match the seeded item units above
+// exactly, so import-time template linking works with them too.
+export interface DemoUnitTemplate {
+  name: string;
+  defaultFactor: string;
+}
+
+export const DEMO_UNIT_TEMPLATES: readonly DemoUnitTemplate[] = [
+  { name: 'علبة', defaultFactor: '12' },
+  { name: 'كرتونة', defaultFactor: '12' },
+  { name: 'صندوق', defaultFactor: '40' },
+  { name: 'باليت', defaultFactor: '960' },
+];
+
 export const DEMO_WAREHOUSES: readonly DemoWarehouse[] = [
   {
     code: 'MAIN',

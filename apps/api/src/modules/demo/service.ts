@@ -6,6 +6,7 @@ import {
   DEMO_PASSWORD,
   DEMO_TASK,
   DEMO_ROLES,
+  DEMO_UNIT_TEMPLATES,
   DEMO_WAREHOUSES,
   normalizeSearch,
 } from '@inventory/shared';
@@ -107,9 +108,55 @@ const seedWarehouses = async (trx: Trx, companyId: string): Promise<Map<string, 
   return ids;
 };
 
+// طبقة قوالب الوحدات: قالب حيّ واحد لكل اسم مبذور. قالب أنشأه المستخدم بنفس الاسم يُعتمد
+// كما هو (لا مضاعفة ولا كتابة فوق معامله الافتراضي)، والقالب المحذوف ناعماً يُعاد إنشاؤه
+// كي لا تبقى شاشة «الوحدات» فارغة بعد إعادة البذر.
+// Unit-template layer: one live template per seeded name. A same-name template the user
+// created is adopted as-is (never duplicated, its default factor never overwritten), and a
+// soft-deleted one is recreated so the Units screen is not left empty after re-seeding.
+const seedUnitTemplates = async (trx: Trx, companyId: string): Promise<Map<string, string>> => {
+  const ids = new Map<string, string>();
+  for (const t of DEMO_UNIT_TEMPLATES) {
+    const found = await trx
+      .selectFrom('unit_templates')
+      .select('id')
+      .where(sql<boolean>`lower(name) = ${t.name.toLowerCase()}`)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    const id = found?.id ?? newId();
+    ids.set(t.name.toLowerCase(), id);
+    if (!found) {
+      await trx
+        .insertInto('unit_templates')
+        .values({
+          id,
+          company_id: companyId,
+          name: t.name,
+          default_factor: t.defaultFactor,
+          description: 'قالب وحدة تجريبي — المعامل الافتراضي يُعدَّل لكل صنف عند الحاجة',
+          created_by: null,
+          updated_by: null,
+          deleted_at: null,
+        })
+        .execute();
+    }
+  }
+  return ids;
+};
+
 // طبقة المرحلة 2ب: الأصناف بالباركود (آمنة للإعادة: الصنف الموجود يبقى كما عدّله المستخدم).
+// وحدات الأصناف المبذورة تُربط بقالب اسمها عبر template_id مع بقاء معامل كل صنف كما هو؛
+// والوحدة القائمة بلا ربط (شركة بُذرت قبل وجود القوالب) تُربط عند إعادة البذر، أما ربط
+// قائم بقالب حيّ فلا يُمسّ.
 // Phase 2b layer: items by barcode (repeat-safe: an existing item stays as the user edited it).
-const seedItems = async (trx: Trx, companyId: string): Promise<void> => {
+// Seeded item units link to their name's template via template_id while each item keeps its
+// own factor; an existing unlinked unit (a company seeded before templates existed) is linked
+// on re-seed, while a link to a live template is never touched.
+const seedItems = async (
+  trx: Trx,
+  companyId: string,
+  templateIds: Map<string, string>,
+): Promise<void> => {
   for (const i of DEMO_ITEMS) {
     const found = await trx
       .selectFrom('items')
@@ -161,9 +208,10 @@ const seedItems = async (trx: Trx, companyId: string): Promise<void> => {
         await trx.updateTable('items').set(patch).where('id', '=', id).execute();
     }
     for (const u of i.units ?? []) {
+      const templateId = templateIds.get(u.name.toLowerCase()) ?? null;
       const unit = await trx
         .selectFrom('item_units')
-        .select(['id', 'barcode'])
+        .select(['id', 'barcode', 'template_id'])
         .where('item_id', '=', id)
         .where(sql<boolean>`lower(name) = ${u.name.toLowerCase()}`)
         .executeTakeFirst();
@@ -177,15 +225,31 @@ const seedItems = async (trx: Trx, companyId: string): Promise<void> => {
             name: u.name,
             factor: u.factor,
             barcode: u.barcode ?? null,
+            template_id: templateId,
             created_by: null,
           })
           .execute();
-      } else if (!unit.barcode && u.barcode) {
-        await trx
-          .updateTable('item_units')
-          .set({ barcode: u.barcode })
-          .where('id', '=', unit.id)
-          .execute();
+      } else {
+        // إكمال الناقص فقط: باركود فارغ، وربط قالب غائب أو يشير لقالب محذوف ناعماً
+        // (أُعيد إنشاؤه أعلاه فصار الربط القديم يتيماً). المعامل لا يُمسّ أبداً.
+        // Fill only what is missing: a blank barcode, and a template link that is absent
+        // or points at a soft-deleted template (recreated above, leaving the old link
+        // orphaned). The factor is never touched.
+        const patch: Record<string, unknown> = {};
+        if (!unit.barcode && u.barcode) patch['barcode'] = u.barcode;
+        if (templateId && unit.template_id !== templateId) {
+          const linkedLive = unit.template_id
+            ? await trx
+                .selectFrom('unit_templates')
+                .select('id')
+                .where('id', '=', unit.template_id)
+                .where('deleted_at', 'is', null)
+                .executeTakeFirst()
+            : undefined;
+          if (!linkedLive) patch['template_id'] = templateId;
+        }
+        if (Object.keys(patch).length > 0)
+          await trx.updateTable('item_units').set(patch).where('id', '=', unit.id).execute();
       }
     }
   }
@@ -331,7 +395,8 @@ export const seedDemo = async (deps: DemoDeps): Promise<DemoResult> => {
     for (const r of DEMO_ROLES) roleIds.set(r.name, await ensureRole(trx, companyId, r, null));
 
     const warehouseIds = await seedWarehouses(trx, companyId);
-    await seedItems(trx, companyId);
+    const templateIds = await seedUnitTemplates(trx, companyId);
+    await seedItems(trx, companyId, templateIds);
 
     const userIds = new Map<string, string>();
     for (const a of DEMO_ACCOUNTS) {

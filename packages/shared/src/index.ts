@@ -46,10 +46,11 @@ export {
   DEMO_PASSWORD,
   DEMO_ROLES,
   DEMO_TASK,
+  DEMO_UNIT_TEMPLATES,
   DEMO_WAREHOUSES,
   DEMO_WORKFLOW,
 } from './demo';
-export type { DemoAccount, DemoItem, DemoRole, DemoWarehouse } from './demo';
+export type { DemoAccount, DemoItem, DemoRole, DemoUnitTemplate, DemoWarehouse } from './demo';
 export {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
