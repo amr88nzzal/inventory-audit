@@ -124,6 +124,8 @@ export {
   itemsToCsv,
   ITEMS_IMPORT_COLUMNS,
   ITEMS_IMPORT_TEMPLATE,
+  ITEMS_IMPORT_TEMPLATE_HEADERS,
+  ITEMS_IMPORT_TEMPLATE_ROWS,
   normalizeNumberText,
   parseItemsCsv,
   parseItemsRows,

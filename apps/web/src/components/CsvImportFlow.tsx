@@ -73,6 +73,7 @@ const ROW_CODES = [
   'INVALID_VALUE',
   'DUPLICATE_IN_FILE',
   'SKU_TAKEN',
+  'BARCODE_TAKEN',
   'BASE_UNIT_CONFLICT',
   'ITEM_NOT_FOUND',
 ];
@@ -443,7 +444,11 @@ export const CsvImportFlow = ({
                       {report.errors.map((e, i) => (
                         <Table.Tr key={`${e.line}-${e.field}-${i}`}>
                           <Table.Td>{e.line}</Table.Td>
-                          <Table.Td>{e.field ?? '—'}</Table.Td>
+                          <Table.Td>
+                            {e.field
+                              ? t(`import.adv.field.${e.field}`, { defaultValue: e.field })
+                              : '—'}
+                          </Table.Td>
                           <Table.Td>
                             {ROW_CODES.includes(e.code) ? t(`import.row.${e.code}`) : e.code}
                           </Table.Td>

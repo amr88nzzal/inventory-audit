@@ -1,6 +1,7 @@
 import { createApp } from './app';
 import { loadConfig } from './config';
 import { writeDemoImportFiles } from './demo-files';
+import { writeItemsTemplateFiles } from './items-template';
 import { assertDemoSeedAllowed } from './demo-guard';
 import { seedDemoWorkflow } from './demo-workflow';
 import { createDb, provisionAppLogin, runMigrations, withPlatform } from './db';
@@ -46,6 +47,13 @@ const main = async (): Promise<number> => {
   if (command === 'demo-import-files') {
     const files = await writeDemoImportFiles(username ?? 'docs/demo-data');
     console.log(`Demo import files: ${files.csv}, ${files.xlsx}`);
+    return 0;
+  }
+  // نموذج استيراد الأصناف CSV وExcel بنفس الأعمدة العربية والأمثلة.
+  // The items import template as CSV and Excel with the same Arabic columns and examples.
+  if (command === 'items-import-template') {
+    const files = await writeItemsTemplateFiles(username ?? 'docs');
+    console.log(`Items import template: ${files.csv}, ${files.xlsx}`);
     return 0;
   }
   if (command === 'seed-demo' || command === 'reset-demo') {

@@ -180,20 +180,38 @@ export const importItemsInTrx = async (
   // الوحدة الأساسية الجديدة ألا تطابق اسم وحدة إضافية للصنف. The new base unit must not equal one of the item's extra units.
   const unitsByItem = new Map<
     string,
-    { id: string; name: string; factor: string; barcode: string | null }[]
+    {
+      id: string;
+      name: string;
+      factor: string;
+      barcode: string | null;
+      templateId: string | null;
+    }[]
   >();
   const existingIds = [...existing.values()].map((e) => e.id);
   for (const part of chunks(existingIds)) {
     const us = await trx
       .selectFrom('item_units')
-      .select(['id', 'item_id', 'name', 'factor', 'barcode'])
+      .select(['id', 'item_id', 'name', 'factor', 'barcode', 'template_id'])
       .where('item_id', 'in', part)
       .execute();
     for (const u of us)
       unitsByItem.set(u.item_id, [
         ...(unitsByItem.get(u.item_id) ?? []),
-        { id: u.id, name: u.name, factor: u.factor, barcode: u.barcode },
+        { id: u.id, name: u.name, factor: u.factor, barcode: u.barcode, templateId: u.template_id },
       ]);
+  }
+
+  // قوالب وحدات الشركة الحيّة: وحدة تعبئة مستوردة يطابق اسمها قالباً تُربط به (المعامل من الملف).
+  // Live company unit templates: an imported pack unit whose name matches a template links to it (factor from the file).
+  const templateByName = new Map<string, string>();
+  {
+    const templates = await trx
+      .selectFrom('unit_templates')
+      .select(['id', 'name'])
+      .where('deleted_at', 'is', null)
+      .execute();
+    for (const t of templates) templateByName.set(t.name.toLowerCase(), t.id);
   }
 
   // فضاء باركود واحد: من يملك أي باركود في الملف كوحدة تعبئة لصنف حيّ؟
@@ -347,10 +365,13 @@ export const importItemsInTrx = async (
         const have = unitsByItem
           .get(cur?.id ?? '')
           ?.find((u) => u.name.toLowerCase() === pu.name.toLowerCase());
+        const templateId = templateByName.get(pu.name.toLowerCase());
         return (
           have !== undefined &&
           sameNum(pu.factor, have.factor) &&
-          (pu.barcode === undefined || pu.barcode === have.barcode)
+          (pu.barcode === undefined || pu.barcode === have.barcode) &&
+          // ربط قالب مطابق ناقص يُعدّ تغييراً فيُكتب. A missing matching-template link counts as a change.
+          (templateId === undefined || have.templateId === templateId)
         );
       });
     if (
@@ -529,6 +550,8 @@ export const importItemsInTrx = async (
       const have = unitsByItem.get(itemId) ?? [];
       for (const pu of w.row.packUnits ?? []) {
         const hit = have.find((u) => u.name.toLowerCase() === pu.name.toLowerCase());
+        // قالب مطابق بالاسم يُربط؛ بلا قالب يبقى الربط القائم كما هو. A name-matched template links; without one the existing link stays.
+        const templateId = templateByName.get(pu.name.toLowerCase());
         try {
           if (hit)
             await trx
@@ -538,6 +561,7 @@ export const importItemsInTrx = async (
                 factor: pu.factor,
                 // الخلية الفارغة تُبقي الباركود الحالي. A blank cell keeps the current barcode.
                 ...(pu.barcode !== undefined ? { barcode: pu.barcode } : {}),
+                ...(templateId !== undefined ? { template_id: templateId } : {}),
               })
               .where('id', '=', hit.id)
               .execute();
@@ -551,6 +575,7 @@ export const importItemsInTrx = async (
                 name: pu.name,
                 factor: pu.factor,
                 barcode: pu.barcode ?? null,
+                template_id: templateId ?? null,
                 created_by: actor.userId,
               })
               .execute();

@@ -374,3 +374,62 @@ describe('alternative barcodes', () => {
     expect(await aliasesOf(coA, 'AL-1')).toContain('AL-1a');
   });
 });
+
+describe('items import template and pack/alias handling', () => {
+  it('imports the served template itself: alt resolves x1, pack barcodes resolve by factor', async () => {
+    const tpl = await as(adminB).get('/items/import/template');
+    expect(tpl.status).toBe(200);
+    expect(tpl.text).toContain('الباركودات البديلة');
+    const applied = await csvPost(adminB, '?mode=apply', tpl.text);
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+    expect(applied.body.data).toMatchObject({ created: 4, aliasesAdded: 2, errorsTotal: 0 });
+    const alt = await as(adminB).get('/items/by-barcode/6281000000110');
+    expect(alt.status).toBe(200);
+    expect(alt.body.data.barcode).toBe('6281000000103');
+    expect(alt.body.data.matchedUnit ?? null).toBeNull();
+    const carton = await as(adminB).get('/items/by-barcode/6281000000219');
+    expect(carton.body.data.matchedUnit).toMatchObject({ name: 'كرتونة', factor: '12' });
+    const box = await as(adminB).get('/items/by-barcode/6281000000226');
+    expect(box.body.data.matchedUnit).toMatchObject({ name: 'صندوق', factor: '24' });
+    // إعادة الاستيراد مطابقة لا مضاعفة. Re-import is unchanged, never doubled.
+    const again = await csvPost(adminB, '?mode=apply', tpl.text);
+    expect(again.body.data).toMatchObject({ created: 0, unchanged: 4 });
+  });
+
+  it('serves the template as Excel with the same Arabic columns', async () => {
+    const res = await as(adminB).get('/items/import/template?format=xlsx');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/spreadsheetml/);
+    expect(res.headers['content-disposition']).toContain('items-template.xlsx');
+  });
+
+  it('links an imported pack unit to the company template of the same name', async () => {
+    const tpl = await as(adminB).post('/unit-templates', { name: 'طبلية', defaultFactor: '960' });
+    expect(tpl.status, JSON.stringify(tpl.body)).toBe(201);
+    const csv =
+      'barcode,name,pack_unit,pack_factor,pack_barcode\n' +
+      'TPL-1,مرتبط بقالب,طبلية,900,TPL-1-PALLET\n';
+    const applied = await csvPost(adminB, '?mode=apply', csv);
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+    const item = await as(adminB).get('/items/by-barcode/TPL-1-PALLET');
+    expect(item.body.data.units).toEqual([
+      expect.objectContaining({ name: 'طبلية', factor: '900', templateId: tpl.body.data.id }),
+    ]);
+    const list = await as(adminB).get('/unit-templates');
+    const row = (list.body.data as { id: string; itemCount: number }[]).find(
+      (x) => x.id === tpl.body.data.id,
+    );
+    expect(row?.itemCount).toBe(1);
+  });
+
+  it('updating an existing item keeps unmentioned units and alternatives', async () => {
+    const csv = 'barcode,name,price\n6281000000202,مثال: مياه معدنية 330 مل,0.35\n';
+    const applied = await csvPost(adminB, '?mode=apply', csv);
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+    const box = await as(adminB).get('/items/by-barcode/6281000000226');
+    expect(box.status).toBe(200);
+    expect(box.body.data.units).toHaveLength(2);
+    const alt = await as(adminB).get('/items/by-barcode/6281000000127');
+    expect(alt.status).toBe(200);
+  });
+});
