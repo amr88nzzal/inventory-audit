@@ -46,5 +46,6 @@ describe('demo import files and seed guard', () => {
       /ALLOW_DEMO_SEED=demo/,
     );
     expect(() => assertDemoSeedAllowed('development', {})).not.toThrow();
+    expect(() => assertDemoSeedAllowed('test', {})).not.toThrow();
   });
 });
