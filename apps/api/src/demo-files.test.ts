@@ -31,11 +31,16 @@ describe('demo import files and seed guard', () => {
     expect(rows[0]?.cells).toEqual([...CYCLE_IMPORT_HEADERS]);
     expect(rows).toHaveLength(DEMO_IMPORT_ROWS.length + 1);
     expect(rows[1]?.cells[4]).toBe('89');
+    expect(rows[1]?.cells[9]).toBe('9910000000128');
+    expect(rows[1]?.cells[12]).toBe('9910000000241');
   });
 
   it('production demo seed requires explicit confirmation', () => {
     expect(() => assertDemoSeedAllowed('production', {})).toThrow(/ALLOW_DEMO_SEED=demo/);
     expect(() => assertDemoSeedAllowed('production', { ALLOW_DEMO_SEED: 'demo' })).not.toThrow();
+    expect(() => assertDemoSeedAllowed('production', { ALLOW_DEMO_SEED: 'yes' })).toThrow(
+      /ALLOW_DEMO_SEED=demo/,
+    );
     expect(() => assertDemoSeedAllowed('development', {})).not.toThrow();
   });
 });
