@@ -5,15 +5,12 @@ import {
   Group,
   Modal,
   ScrollArea,
-  Select,
   Stack,
   Switch,
   Text,
   TextInput,
 } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../../api/client';
-import type { UnitTemplate } from '../units/types';
+import { UnitSelect } from '../units/UnitSelect';
 import { useEffect, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -31,7 +28,13 @@ interface FormValues {
   baseUnit: string;
   tolerancePct: string;
   active: boolean;
-  units: { id?: string; name: string; factor: string; barcode: string }[];
+  units: {
+    id?: string;
+    name: string;
+    factor: string;
+    barcode: string;
+    templateId: string | null;
+  }[];
 }
 export type ItemPayload = Record<string, unknown>;
 
@@ -73,6 +76,7 @@ const fromItem = (i: Item): FormValues => ({
     name: u.name,
     factor: u.factor,
     barcode: u.barcode ?? '',
+    templateId: u.templateId ?? null,
   })),
 });
 
@@ -88,6 +92,7 @@ const payloadOf = (v: FormValues, mode: 'create' | 'edit', version: number): Ite
       ...(u.id ? { id: u.id } : {}),
       name: u.name,
       factor: u.factor,
+      templateId: u.templateId,
       ...(u.barcode.trim() !== ''
         ? { barcode: u.barcode.trim() }
         : mode === 'edit'
@@ -135,12 +140,7 @@ export const ItemFormModal = ({
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ defaultValues: empty });
   const units = useFieldArray({ control, name: 'units' });
-  const templateQuery = useQuery({
-    queryKey: ['unit-templates'],
-    queryFn: async () => (await api.get<UnitTemplate[]>('/unit-templates')).data,
-    enabled: opened,
-  });
-  const templates = templateQuery.data ?? [];
+  const unitValues = watch('units');
   useEffect(() => {
     if (opened) {
       reset(item ? fromItem(item) : empty);
@@ -225,12 +225,18 @@ export const ItemFormModal = ({
               <Card key={f.id} withBorder padding="sm">
                 <Stack gap="xs">
                   <Group grow align="flex-start">
-                    <TextInput
+                    <UnitSelect
                       label={t('items.unitNameLabel')}
-                      aria-label={t('items.unitName', { n: i + 1 })}
-                      placeholder={t('items.unitNamePh')}
-                      {...register(`units.${i}.name`)}
+                      ariaLabel={t('items.unitName', { n: i + 1 })}
+                      name={unitValues?.[i]?.name ?? ''}
+                      templateId={unitValues?.[i]?.templateId ?? null}
                       error={errors.units?.[i]?.name ? t('items.fieldInvalid') : undefined}
+                      onChange={(choice) => {
+                        setValue(`units.${i}.name`, choice.name, { shouldValidate: true });
+                        setValue(`units.${i}.templateId`, choice.templateId);
+                        if (choice.factor)
+                          setValue(`units.${i}.factor`, choice.factor, { shouldValidate: true });
+                      }}
                     />
                     <TextInput
                       label={t('items.unitFactorLabel')}
@@ -266,28 +272,13 @@ export const ItemFormModal = ({
             <Group align="flex-end">
               <Button
                 variant="default"
-                onClick={() => units.append({ name: '', factor: '', barcode: '' })}
+                onClick={() =>
+                  units.append({ name: '', factor: '', barcode: '', templateId: null })
+                }
                 disabled={units.fields.length >= 10}
               >
                 {t('items.addUnit')}
               </Button>
-              {templates.length > 0 && (
-                <Select
-                  label={t('items.barcodeKindTemplate')}
-                  placeholder={t('items.barcodeTemplatePh')}
-                  data={templates.map((u) => ({
-                    value: u.id,
-                    label: `${u.name} ×${u.defaultFactor}`,
-                  }))}
-                  value={null}
-                  disabled={units.fields.length >= 10}
-                  onChange={(v) => {
-                    const tpl = templates.find((u) => u.id === v);
-                    if (tpl)
-                      units.append({ name: tpl.name, factor: tpl.defaultFactor, barcode: '' });
-                  }}
-                />
-              )}
             </Group>
           </Stack>
 

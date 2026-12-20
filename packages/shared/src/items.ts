@@ -62,14 +62,19 @@ export const factorSchema = z
   .refine((v) => Number(v) > 1, { message: 'Factor must be greater than 1' });
 
 // وحدة تعبئة: الاسم والمعامل وباركود اختياري (مسحه يختار الوحدة). المعرّف عند التعديل يثبّت هوية الوحدة،
-// وnull يمسح الباركود. A pack unit: name, factor and an optional barcode (scanning it selects the unit).
-// The id on update pins the unit's identity; null clears the barcode.
+// وnull يمسح الباركود. templateId يربطها بقالب وحدة الشركة المختار من القائمة المنسدلة
+// (null = وحدة حالية غير مرتبطة بقالب، وغيابه يبقي الربط القائم).
+// A pack unit: name, factor and an optional barcode (scanning it selects the unit).
+// The id on update pins the unit's identity; null clears the barcode. templateId links it
+// to the company unit template chosen from the dropdown (null = a current unit not linked
+// to a template; omitting it keeps the existing link).
 export const itemUnitSchema = z
   .object({
     id: z.uuid().optional(),
     name: shortText,
     factor: factorSchema,
     barcode: barcodeSchema.nullable().optional(),
+    templateId: z.uuid().nullable().optional(),
   })
   .strict();
 

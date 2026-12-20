@@ -198,7 +198,7 @@
     "barcodeAddTitle": "Add a barcode",
     "barcodeKind": "Barcode kind",
     "barcodeKindAlias": "Alternative for the base unit (×1)",
-    "barcodeKindPack": "New pack unit",
+    "barcodeKindPack": "Pack unit (from company units)",
     "barcodeKindTemplate": "From a unit template (Units screen)",
     "barcodeTemplate": "Unit template",
     "barcodeTemplatePh": "Choose a template",
@@ -209,7 +209,13 @@
     "unitRemove": "Delete unit {{name}}",
     "unitRemoveTitle": "Delete pack unit",
     "unitRemoveImpact": "The unit \"{{name}}\" and its barcode will be removed from the item. The server refuses deleting a unit that has count readings.",
-    "unitInUse": "This unit has count readings and cannot be deleted."
+    "unitInUse": "This unit has count readings and cannot be deleted.",
+    "unitSelectPh": "Choose a company unit",
+    "unitNewOption": "New unit…",
+    "unitCurrent": "{{name}} (current, no template)",
+    "unitNoTemplates": "No company units defined yet. Create the first one here and it will appear in the list for every item.",
+    "unitCreate": "Create the unit and select it",
+    "unitCreateHint": "Saved to the company units (Units screen) and selected for this item with an editable factor."
   },
   "units": {
     "title": "Units",

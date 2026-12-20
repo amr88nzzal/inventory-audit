@@ -373,6 +373,7 @@ type UnitInput = {
   name: string;
   factor: string;
   barcode?: string | null | undefined;
+  templateId?: string | null | undefined;
 };
 
 // كتابة الوحدات بهوية ثابتة: مطابقة بالمعرّف أو الاسم وتحديث في المكان، إدراج الجديد فقط،
@@ -384,6 +385,19 @@ const writeUnits = async (
   itemId: string,
   units: UnitInput[],
 ): Promise<void> => {
+  // قالب مختار من القائمة المنسدلة يجب أن يكون قالباً حياً في هذه الشركة (RLS يحصر الرؤية).
+  // A template chosen from the dropdown must be a live template of this company (RLS scopes visibility).
+  const wantedTemplates = [...new Set(units.map((u) => u.templateId).filter(Boolean))] as string[];
+  if (wantedTemplates.length > 0) {
+    const found = await trx
+      .selectFrom('unit_templates')
+      .select('id')
+      .where('id', 'in', wantedTemplates)
+      .where('deleted_at', 'is', null)
+      .execute();
+    if (found.length !== wantedTemplates.length)
+      throw new AppError('VALIDATION_ERROR', 400, 'Unit template not found');
+  }
   const existing = await trx
     .selectFrom('item_units')
     .selectAll()
@@ -462,7 +476,14 @@ const writeUnits = async (
           });
         await trx
           .updateTable('item_units')
-          .set({ name: u.name, factor: u.factor, barcode })
+          .set({
+            name: u.name,
+            factor: u.factor,
+            barcode,
+            // غياب templateId يبقي الربط القائم؛ null يفكّه صراحة (وحدة حالية بلا قالب).
+            // Omitting templateId keeps the existing link; null unlinks explicitly (a current unit with no template).
+            ...(u.templateId !== undefined ? { template_id: u.templateId } : {}),
+          })
           .where('id', '=', hit.id)
           .execute();
       } else {
@@ -475,6 +496,7 @@ const writeUnits = async (
             name: u.name,
             factor: u.factor,
             barcode,
+            template_id: u.templateId ?? null,
             created_by: actor.userId,
           })
           .execute();

@@ -34,11 +34,32 @@ const BASE = 'GET /items?page=1&pageSize=25&sort=name&dir=asc';
 const listBody = (rows: unknown[], total = rows.length, totalPages = 1) => ({
   body: { data: rows, meta: { page: 1, pageSize: 25, total, totalPages } },
 });
+const TEMPLATES = [
+  {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'كرتون',
+    defaultFactor: '12',
+    description: null,
+    itemCount: 1,
+    version: 1,
+    createdAt: '2026-01-01T00:00:00Z',
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222222',
+    name: 'علبة',
+    defaultFactor: '6',
+    description: null,
+    itemCount: 0,
+    version: 1,
+    createdAt: '2026-01-01T00:00:00Z',
+  },
+];
 const session = (permissions: string[], extra: Record<string, Handler> = {}) =>
   fakeServer({
     'POST /auth/refresh': () => ok({ accessToken: 'tok' }),
     'GET /auth/me': () => ok(user()),
     'GET /permissions/mine': () => ok({ permissions }),
+    'GET /unit-templates': () => ok(TEMPLATES),
     ...extra,
   });
 const listKeys = (calls: { key: string }[]) =>
@@ -147,7 +168,10 @@ describe('items list', () => {
     await u.clear(f(/السعر/));
     await u.type(f(/السعر/), '2.5');
     await u.click(within(dialog).getByRole('button', { name: 'إضافة وحدة' }));
-    await u.type(f(/اسم الوحدة 1/), 'كرتون');
+    await u.click(within(dialog).getByRole('combobox', { name: /اسم الوحدة 1/ }));
+    await u.click((await screen.findAllByRole('option', { name: 'كرتون ×12', hidden: true }))[0]!);
+    expect(f(/معامل الوحدة 1/)).toHaveValue('12');
+    await u.clear(f(/معامل الوحدة 1/));
     await u.type(f(/معامل الوحدة 1/), '1');
     await u.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     expect(await within(dialog).findByText('المعامل رقم أكبر من 1')).toBeInTheDocument();
@@ -167,7 +191,7 @@ describe('items list', () => {
       barcode: '6290009',
       name: 'شاي',
       price: '2.5',
-      units: [{ name: 'كرتون', factor: '24' }],
+      units: [{ name: 'كرتون', factor: '24', templateId: '11111111-1111-4111-8111-111111111111' }],
     });
   });
 });
@@ -225,7 +249,7 @@ describe('item detail', () => {
       sku: 'SKU-1',
       active: true,
       barcode: '6290001',
-      units: [{ name: 'كرتون', factor: '12' }],
+      units: [{ name: 'كرتون', factor: '12', templateId: null }],
     });
   });
 
@@ -239,15 +263,15 @@ describe('item detail', () => {
     await u.click(await screen.findByRole('button', { name: 'تعديل' }));
     const dialog = await screen.findByRole('dialog');
     await u.click(within(dialog).getByRole('button', { name: 'إضافة وحدة' }));
-    await u.type(within(dialog).getByLabelText(/اسم الوحدة 2/), 'كرتون');
-    await u.type(within(dialog).getByLabelText(/معامل الوحدة 2/), '6');
+    await u.click(within(dialog).getByRole('combobox', { name: /اسم الوحدة 2/ }));
+    await u.click((await screen.findAllByRole('option', { name: 'كرتون ×12', hidden: true }))[1]!);
     await u.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('تحقق من الوحدات');
     expect(server.calls.some((c) => c.key === 'PATCH /items/i1')).toBe(false);
 
     clash = true;
-    await u.clear(within(dialog).getByLabelText(/اسم الوحدة 2/));
-    await u.type(within(dialog).getByLabelText(/اسم الوحدة 2/), 'علبة');
+    await u.click(within(dialog).getByRole('combobox', { name: /اسم الوحدة 2/ }));
+    await u.click((await screen.findAllByRole('option', { name: 'علبة ×6', hidden: true }))[1]!);
     await u.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     await waitFor(() =>
       expect(server.calls.filter((c) => c.key === 'PATCH /items/i1')).toHaveLength(1),

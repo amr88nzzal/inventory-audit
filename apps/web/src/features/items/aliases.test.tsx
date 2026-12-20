@@ -22,11 +22,23 @@ const item = (barcodes: { id: string; barcode: string }[] = []) => ({
   barcodes,
   createdAt: '2026-01-01T00:00:00Z',
 });
+const TEMPLATES = [
+  {
+    id: '33333333-3333-4333-8333-333333333333',
+    name: 'صندوق',
+    defaultFactor: '24',
+    description: null,
+    itemCount: 0,
+    version: 1,
+    createdAt: '2026-01-01T00:00:00Z',
+  },
+];
 const session = (permissions: string[], extra: Record<string, Handler> = {}) =>
   fakeServer({
     'POST /auth/refresh': () => ok({ accessToken: 'tok' }),
     'GET /auth/me': () => ok(user()),
     'GET /permissions/mine': () => ok({ permissions }),
+    'GET /unit-templates': () => ok(TEMPLATES),
     ...extra,
   });
 const RW = ['inventory.item.read', 'inventory.item.update'];
@@ -139,6 +151,120 @@ describe('item barcodes card', () => {
     expect(within(c).getByText(/صندوق = 24 قطعة/)).toBeInTheDocument();
     expect(within(c).getByText('بلا باركود بعد')).toBeInTheDocument();
     expect(within(c).getByText(/كرتونة = 12 قطعة/)).toBeInTheDocument();
+  });
+
+  it('adds a pack barcode by choosing the unit from the company dropdown', async () => {
+    const server = session(RW, {
+      'GET /items/i1': () => ok(item()),
+      'PATCH /items/i1': () => ok(item()),
+    });
+    await renderApp('/items/i1');
+    const c = await card();
+    const u = userEvent.setup();
+    await u.type(within(c).getByLabelText('باركود بديل جديد'), '111-BOX');
+    await u.click(within(c).getByRole('combobox', { name: /نوع الباركود/ }));
+    await u.click(await screen.findByRole('option', { name: /وحدة تعبئة/, hidden: true }));
+    await u.click(within(c).getByRole('combobox', { name: /اسم الوحدة/ }));
+    await u.click(await screen.findByRole('option', { name: 'صندوق ×24', hidden: true }));
+    expect(within(c).getByLabelText(/المعامل بالنسبة/)).toHaveValue('24');
+    await u.click(within(c).getByRole('button', { name: 'إضافة' }));
+    await waitFor(() =>
+      expect(server.calls.find((c2) => c2.key === 'PATCH /items/i1')?.body).toMatchObject({
+        units: [
+          {
+            name: 'صندوق',
+            factor: '24',
+            barcode: '111-BOX',
+            templateId: '33333333-3333-4333-8333-333333333333',
+          },
+        ],
+      }),
+    );
+  });
+
+  it('creates a new company unit inline from the dropdown and selects it', async () => {
+    let templates = [...TEMPLATES];
+    const server = session(RW, {
+      'GET /items/i1': () => ok(item()),
+      'GET /unit-templates': () => ok(templates),
+      'POST /unit-templates': () => {
+        const created = {
+          id: '44444444-4444-4444-8444-444444444444',
+          name: 'طبلية',
+          defaultFactor: '960',
+          description: null,
+          itemCount: 0,
+          version: 1,
+          createdAt: '2026-01-01T00:00:00Z',
+        };
+        templates = [...templates, created];
+        return { status: 201, body: { data: created, meta: {} } };
+      },
+      'PATCH /items/i1': () => ok(item()),
+    });
+    await renderApp('/items/i1');
+    const c = await card();
+    const u = userEvent.setup();
+    await u.click(within(c).getByRole('combobox', { name: /نوع الباركود/ }));
+    await u.click(await screen.findByRole('option', { name: /وحدة تعبئة/, hidden: true }));
+    await u.click(within(c).getByRole('combobox', { name: /اسم الوحدة/ }));
+    await u.click(await screen.findByRole('option', { name: 'وحدة جديدة…', hidden: true }));
+    await u.type(within(c).getByRole('textbox', { name: /^اسم الوحدة$/ }), 'طبلية');
+    await u.type(within(c).getByLabelText(/المعامل الافتراضي/), '960');
+    await u.click(within(c).getByRole('button', { name: 'إنشاء الوحدة واختيارها' }));
+    await waitFor(() =>
+      expect(server.calls.find((c2) => c2.key === 'POST /unit-templates')?.body).toEqual({
+        name: 'طبلية',
+        defaultFactor: '960',
+      }),
+    );
+    expect(within(c).getByLabelText(/المعامل بالنسبة/)).toHaveValue('960');
+    await u.click(within(c).getByRole('button', { name: 'إضافة' }));
+    await waitFor(() =>
+      expect(server.calls.find((c2) => c2.key === 'PATCH /items/i1')?.body).toMatchObject({
+        units: [
+          { name: 'طبلية', factor: '960', templateId: '44444444-4444-4444-8444-444444444444' },
+        ],
+      }),
+    );
+  });
+
+  it('keeps a current unlinked unit visible in the dropdown and savable', async () => {
+    const withUnit = {
+      ...item(),
+      units: [{ id: 'u1', name: 'صندوق', factor: '24', barcode: '111-BOX', templateId: null }],
+    };
+    const server = session(RW, {
+      'GET /items/i1': () => ok(withUnit),
+      'PATCH /items/i1': () => ok(withUnit),
+    });
+    await renderApp('/items/i1');
+    const c = await card();
+    const u = userEvent.setup();
+    await u.click(within(c).getByRole('button', { name: 'تعديل الباركود 111-BOX' }));
+    const dialog = await screen.findByRole('dialog', { name: 'تعديل وحدة التعبئة' });
+    expect(within(dialog).getByRole('combobox', { name: /اسم الوحدة/ })).toHaveValue(
+      'صندوق (حالية، بلا قالب)',
+    );
+    await u.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await waitFor(() =>
+      expect(server.calls.find((c2) => c2.key === 'PATCH /items/i1')?.body).toMatchObject({
+        units: [{ id: 'u1', name: 'صندوق', factor: '24', templateId: null }],
+      }),
+    );
+  });
+
+  it('explains when no company units exist yet', async () => {
+    session(RW, {
+      'GET /items/i1': () => ok(item()),
+      'GET /unit-templates': () => ok([]),
+    });
+    await renderApp('/items/i1');
+    const c = await card();
+    const u = userEvent.setup();
+    await u.click(within(c).getByRole('combobox', { name: /نوع الباركود/ }));
+    await u.click(await screen.findByRole('option', { name: /وحدة تعبئة/, hidden: true }));
+    expect(await within(c).findByText(/لا وحدات معرّفة في الشركة بعد/)).toBeInTheDocument();
   });
 
   it('has no accessibility violations', async () => {

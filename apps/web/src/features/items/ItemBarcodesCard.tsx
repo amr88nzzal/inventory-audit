@@ -13,7 +13,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
@@ -22,7 +22,7 @@ import { usePermission } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ITEM_ERRORS } from './ItemFormModal';
 import type { Item } from './types';
-import type { UnitTemplate } from '../units/types';
+import { UnitSelect } from '../units/UnitSelect';
 
 const BARCODE_ERRORS = {
   ...ITEM_ERRORS,
@@ -74,7 +74,13 @@ export const ItemBarcodesCard = ({ item }: { item: Item }) => {
   const patchUnits = (next: Unit[]) =>
     api.patch(`/items/${item.id}`, {
       version: item.version,
-      units: next.map((u) => ({ id: u.id, name: u.name, factor: u.factor, barcode: u.barcode })),
+      units: next.map((u) => ({
+        id: u.id,
+        name: u.name,
+        factor: u.factor,
+        barcode: u.barcode,
+        templateId: u.templateId ?? null,
+      })),
     });
 
   const row = (
@@ -203,6 +209,7 @@ export const ItemBarcodesCard = ({ item }: { item: Item }) => {
                           name: values.name,
                           factor: values.factor,
                           barcode: values.barcode === '' ? null : values.barcode,
+                          templateId: values.templateId,
                         }
                       : u,
                   ),
@@ -252,7 +259,12 @@ const EditBarcodeModal = ({
   item: Item;
   editing: NonNullable<Editing>;
   onClose: () => void;
-  onSave: (values: { barcode: string; name: string; factor: string }) => Promise<void>;
+  onSave: (values: {
+    barcode: string;
+    name: string;
+    factor: string;
+    templateId: string | null;
+  }) => Promise<void>;
 }) => {
   const { t } = useTranslation();
   const [barcode, setBarcode] = useState(
@@ -263,6 +275,9 @@ const EditBarcodeModal = ({
         : (editing.unit.barcode ?? ''),
   );
   const [name, setName] = useState(editing.kind === 'unit' ? editing.unit.name : '');
+  const [templateId, setTemplateId] = useState<string | null>(
+    editing.kind === 'unit' ? (editing.unit.templateId ?? null) : null,
+  );
   const [factor, setFactor] = useState(editing.kind === 'unit' ? editing.unit.factor : '');
   const [saving, setSaving] = useState(false);
   return (
@@ -282,17 +297,22 @@ const EditBarcodeModal = ({
             barcode: barcode.trim(),
             name: name.trim(),
             factor: factor.trim(),
+            templateId,
           }).finally(() => setSaving(false));
         }}
       >
         <Stack>
           {editing.kind === 'unit' && (
             <Group grow align="flex-start">
-              <TextInput
+              <UnitSelect
                 label={t('items.unitNameLabel')}
-                required
-                value={name}
-                onChange={(e) => setName(e.currentTarget.value)}
+                name={name}
+                templateId={templateId}
+                onChange={(choice) => {
+                  setName(choice.name);
+                  setTemplateId(choice.templateId);
+                  if (choice.factor) setFactor(choice.factor);
+                }}
               />
               <TextInput
                 label={t('items.unitFactorLabel')}
@@ -334,17 +354,12 @@ const AddBarcodeForm = ({
   setError: (e: string | null) => void;
 }) => {
   const { t } = useTranslation();
-  const [kind, setKind] = useState<'alias' | 'pack' | 'template'>('alias');
+  const [kind, setKind] = useState<'alias' | 'pack'>('alias');
   const [barcode, setBarcode] = useState('');
   const [name, setName] = useState('');
   const [factor, setFactor] = useState('');
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const templates = useQuery({
-    queryKey: ['unit-templates'],
-    queryFn: async () => (await api.get<UnitTemplate[]>('/unit-templates')).data,
-    enabled: kind === 'template',
-  });
   const add = useMutation({
     mutationFn: (body: { barcode: string }) => api.post(`/items/${item.id}/barcodes`, body),
   });
@@ -358,13 +373,6 @@ const AddBarcodeForm = ({
     const ok = await run(async () => {
       if (kind === 'alias') {
         await add.mutateAsync({ barcode: code });
-      } else if (kind === 'template') {
-        if (!templateId) throw new Error('template');
-        await api.post(`/unit-templates/${templateId}/apply`, {
-          itemId: item.id,
-          ...(factor.trim() !== '' ? { factor: factor.trim() } : {}),
-          ...(code !== '' ? { barcode: code } : {}),
-        });
       } else {
         await api.patch(`/items/${item.id}`, {
           version: item.version,
@@ -374,8 +382,14 @@ const AddBarcodeForm = ({
               name: u.name,
               factor: u.factor,
               barcode: u.barcode,
+              templateId: u.templateId ?? null,
             })),
-            { name: name.trim(), factor: factor.trim(), ...(code !== '' ? { barcode: code } : {}) },
+            {
+              name: name.trim(),
+              factor: factor.trim(),
+              templateId,
+              ...(code !== '' ? { barcode: code } : {}),
+            },
           ],
         });
       }
@@ -385,6 +399,7 @@ const AddBarcodeForm = ({
       setBarcode('');
       setName('');
       setFactor('');
+      setTemplateId(null);
     }
   };
 
@@ -412,7 +427,6 @@ const AddBarcodeForm = ({
             data={[
               { value: 'alias', label: t('items.barcodeKindAlias') },
               { value: 'pack', label: t('items.barcodeKindPack') },
-              { value: 'template', label: t('items.barcodeKindTemplate') },
             ]}
             value={kind}
             onChange={(v) => setKind((v as typeof kind) ?? 'alias')}
@@ -421,42 +435,20 @@ const AddBarcodeForm = ({
         </Group>
         {kind === 'pack' && (
           <Group grow align="flex-start">
-            <TextInput
+            <UnitSelect
               label={t('items.unitNameLabel')}
-              placeholder={t('items.unitNamePh')}
-              required
-              value={name}
-              onChange={(e) => setName(e.currentTarget.value)}
+              name={name}
+              templateId={templateId}
+              onChange={(choice) => {
+                setName(choice.name);
+                setTemplateId(choice.templateId);
+                if (choice.factor) setFactor(choice.factor);
+              }}
             />
             <TextInput
               label={t('items.unitFactorLabel')}
               placeholder={t('items.unitFactorPh')}
               required
-              inputMode="decimal"
-              value={factor}
-              onChange={(e) => setFactor(e.currentTarget.value)}
-            />
-          </Group>
-        )}
-        {kind === 'template' && (
-          <Group grow align="flex-start">
-            <Select
-              label={t('items.barcodeTemplate')}
-              placeholder={t('items.barcodeTemplatePh')}
-              required
-              data={(templates.data ?? []).map((u) => ({
-                value: u.id,
-                label: `${u.name} ×${u.defaultFactor}`,
-              }))}
-              value={templateId}
-              onChange={(v) => {
-                setTemplateId(v);
-                const tpl = (templates.data ?? []).find((u) => u.id === v);
-                if (tpl) setFactor(tpl.defaultFactor);
-              }}
-            />
-            <TextInput
-              label={t('items.unitFactorLabel')}
               inputMode="decimal"
               value={factor}
               onChange={(e) => setFactor(e.currentTarget.value)}
