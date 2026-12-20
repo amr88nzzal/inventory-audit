@@ -18,6 +18,7 @@ describe('demo import files and seed guard', () => {
     const parsed = parseItemsCsv(csv);
     expect(parsed.errors).toEqual([]);
     expect(parsed.rows).toHaveLength(DEMO_IMPORT_ROWS.length);
+    expect(parsed.rows[1]?.theoreticalBalance).toBe('120');
     expect(parsed.rows[0]).toMatchObject({
       theoreticalBalance: '89',
       packUnits: [
