@@ -89,7 +89,22 @@
     "audit": "Audit log",
     "varianceSettings": "Variance approval",
     "guide": "Guide",
-    "posSync": "Point of sale"
+    "posSync": "Point of sale",
+    "import": "Import items",
+    "more": "More",
+    "search": "Search the menu…",
+    "noResults": "No matching items",
+    "collapse": "Collapse menu",
+    "expand": "Expand menu",
+    "badgeTasks": "{{count}} tasks in progress",
+    "badgePending": "{{count}} items awaiting a decision",
+    "sections": {
+      "daily": "Daily work",
+      "data": "Data",
+      "integration": "Integration",
+      "admin": "Administration",
+      "footer": "Help"
+    }
   },
   "entity": {
     "code": "Code",

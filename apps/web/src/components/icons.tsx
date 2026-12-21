@@ -88,6 +88,32 @@ const paths: Record<string, ReactNode> = {
       <circle cx="8" cy="9" r="1.6" />
     </>
   ),
+  import: (
+    <>
+      <path d="M12 3v10m0 0 4-4m-4 4-4-4" />
+      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+    </>
+  ),
+  posSync: (
+    <>
+      <path d="M4 7h13l-3-3M20 17H7l3 3" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.8-3.8" />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    </>
+  ),
+  chevronStart: <path d="m14 6-6 6 6 6" />,
+  chevronEnd: <path d="m10 6 6 6-6 6" />,
 };
 
 export type IconName = keyof typeof paths;
