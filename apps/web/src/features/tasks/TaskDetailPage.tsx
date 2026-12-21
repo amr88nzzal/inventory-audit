@@ -103,7 +103,7 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
           <Icon name="back" size={20} />
         </span>
       }
-      style={{ alignSelf: 'flex-start', minHeight: 48 }}
+      style={{ alignSelf: 'flex-start', minHeight: 44 }}
     >
       {t('tasks.back')}
     </Button>
@@ -270,7 +270,7 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
           renderRoot={(props) => <Link to="/tasks/$id/count" params={{ id }} {...props} />}
           size="xl"
           leftSection={<Icon name="scan" size={28} />}
-          style={{ minHeight: 64, fontSize: '1.125rem' }}
+          style={{ minHeight: 56, fontSize: '1rem' }}
         >
           {t('tasks.continueCount')}
         </Button>
@@ -280,7 +280,7 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
           <Button
             size="xl"
             leftSection={<Icon name="play" size={26} />}
-            style={{ minHeight: 64, fontSize: '1.125rem' }}
+            style={{ minHeight: 56, fontSize: '1rem' }}
             onClick={startCtl.open}
             disabled={noAssignees}
           >
@@ -305,7 +305,7 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
           )}
           size="xl"
           leftSection={<Icon name="chart" size={26} />}
-          style={{ minHeight: 64, fontSize: '1.125rem' }}
+          style={{ minHeight: 56, fontSize: '1rem' }}
         >
           {t('tasks.resultsLink')}
         </Button>
@@ -432,7 +432,7 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
 
       <Accordion variant="separated" radius="lg">
         <Accordion.Item value="details">
-          <Accordion.Control style={{ minHeight: 56 }}>
+          <Accordion.Control style={{ minHeight: 44 }}>
             <Text fw={800}>{t('tasks.moreDetails')}</Text>
           </Accordion.Control>
           <Accordion.Panel>
@@ -486,7 +486,7 @@ export const TaskDetailPage = ({ id }: { id: string }) => {
               color="red"
               variant="outline"
               leftSection={<Icon name="x" size={18} />}
-              style={{ minHeight: 48 }}
+              style={{ minHeight: 44 }}
               onClick={cancelCtl.open}
             >
               {t('tasks.cancel')}

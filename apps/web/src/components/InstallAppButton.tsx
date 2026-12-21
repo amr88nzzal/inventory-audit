@@ -70,12 +70,12 @@ export const InstallAppButton = ({ persistent = false }: { persistent?: boolean 
               color="brand"
               leftSection={<Icon name="download" size={18} />}
               onClick={() => void install()}
-              style={{ minHeight: 44 }}
+              style={{ minHeight: 40 }}
             >
               {t('pwa.install')}
             </Button>
             {!persistent && (
-              <Button variant="subtle" color="gray" onClick={dismiss} style={{ minHeight: 44 }}>
+              <Button variant="subtle" color="gray" onClick={dismiss} style={{ minHeight: 40 }}>
                 {t('pwa.dismiss')}
               </Button>
             )}

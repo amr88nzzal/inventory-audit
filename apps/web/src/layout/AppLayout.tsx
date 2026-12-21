@@ -151,15 +151,15 @@ export const AppLayout = () => {
 
   return (
     <AppShell
-      header={{ height: 68 }}
-      navbar={{ width: slim ? 76 : 264, breakpoint: 'lg', collapsed: { mobile: !opened } }}
-      padding={{ base: 'sm', sm: 'lg' }}
+      header={{ height: 60 }}
+      navbar={{ width: slim ? 68 : 240, breakpoint: 'lg', collapsed: { mobile: !opened } }}
+      padding={{ base: 'sm', sm: 'md' }}
     >
       <a href="#main" className="skip-link">
         {t('common.skip')}
       </a>
       <AppShell.Header>
-        <Group h="100%" px={{ base: 'sm', sm: 'lg' }} justify="space-between" wrap="nowrap">
+        <Group h="100%" px={{ base: 'sm', sm: 'md' }} justify="space-between" wrap="nowrap">
           <Group wrap="nowrap" gap="sm">
             <Burger
               opened={opened}
@@ -237,7 +237,7 @@ export const AppLayout = () => {
               leftSection={<Icon name="logout" size={18} />}
               aria-label={t('common.logout')}
               onClick={() => void logout()}
-              style={{ minHeight: 44 }}
+              style={{ minHeight: 40 }}
             >
               <Box component="span" visibleFrom="sm">
                 {t('common.logout')}
@@ -246,8 +246,8 @@ export const AppLayout = () => {
           </Group>
         </Group>
       </AppShell.Header>
-      <AppShell.Navbar p={slim ? 'xs' : 'md'} aria-label={t('nav.main')}>
-        <Stack gap={4} style={{ flex: 1, minHeight: 0 }}>
+      <AppShell.Navbar p={slim ? 'xs' : 'sm'} aria-label={t('nav.main')}>
+        <Stack gap={2} style={{ flex: 1, minHeight: 0 }}>
           {!slim && (
             <TextInput
               value={query}
