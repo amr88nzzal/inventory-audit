@@ -83,6 +83,39 @@ body {
 [dir='rtl'] .mantine-AppShell-navbar .mantine-NavLink-root[data-active] {
   box-shadow: inset -3px 0 0 var(--gold-400);
 }
+/* عناوين أقسام القائمة وبحثها وطيّها. Sidebar section titles, search and collapse. */
+.nav-section-title {
+  padding: 10px 12px 4px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--gold-400);
+}
+.nav-search .mantine-TextInput-input {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #fff;
+  min-height: 44px;
+}
+.nav-search .mantine-TextInput-input::placeholder {
+  color: rgba(255, 255, 255, 0.65);
+}
+.nav-search .mantine-TextInput-section {
+  color: rgba(255, 255, 255, 0.75);
+}
+.mantine-AppShell-navbar .mantine-NavLink-root.nav-slim {
+  justify-content: center;
+  padding-inline: 0;
+}
+.mantine-AppShell-navbar .mantine-NavLink-root.nav-slim .mantine-NavLink-section {
+  margin-inline: 0;
+}
+/* زر الطي للكمبيوتر فقط؛ درج الهاتف كامل دائمًا. Collapse toggle is desktop-only. */
+@media (max-width: 62em) {
+  .nav-collapse-toggle {
+    display: none;
+  }
+}
 .brand-mark {
   display: inline-flex;
   align-items: center;
@@ -351,7 +384,8 @@ body {
     backdrop-filter: blur(12px);
     box-shadow: 0 16px 36px rgba(3, 61, 43, 0.35);
   }
-  .bottom-nav a {
+  .bottom-nav a,
+  .bottom-nav button {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -360,11 +394,33 @@ body {
     min-height: 52px;
     justify-content: center;
     padding: 4px 6px;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
     border-radius: 16px;
     color: rgba(255, 255, 255, 0.78);
     font-size: 0.7rem;
     font-weight: 700;
     text-decoration: none;
+  }
+  .bottom-nav-icon {
+    position: relative;
+    display: inline-flex;
+  }
+  .bottom-nav-badge {
+    position: absolute;
+    inset-block-start: -6px;
+    inset-inline-end: -14px;
+    min-width: 18px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--gold-400);
+    color: #3a2703;
+    font-size: 0.62rem;
+    font-weight: 800;
+    line-height: 18px;
+    text-align: center;
   }
   .bottom-nav a[data-active='true'] {
     background: rgba(233, 174, 46, 0.24);

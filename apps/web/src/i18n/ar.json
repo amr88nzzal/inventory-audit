@@ -89,7 +89,22 @@
     "audit": "سجل التدقيق",
     "varianceSettings": "اعتماد الفروقات",
     "guide": "الشروحات",
-    "posSync": "نقطة البيع"
+    "posSync": "نقطة البيع",
+    "import": "استيراد الأصناف",
+    "more": "المزيد",
+    "search": "ابحث في القائمة…",
+    "noResults": "لا عناصر مطابقة",
+    "collapse": "طيّ القائمة",
+    "expand": "توسيع القائمة",
+    "badgeTasks": "{{count}} مهمة قيد التنفيذ",
+    "badgePending": "{{count}} مادة بانتظار القرار",
+    "sections": {
+      "daily": "العمل اليومي",
+      "data": "البيانات",
+      "integration": "التكامل",
+      "admin": "الإدارة",
+      "footer": "المساعدة"
+    }
   },
   "entity": {
     "code": "الرمز",
