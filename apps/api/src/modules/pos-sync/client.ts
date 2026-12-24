@@ -1,6 +1,8 @@
 import {
   posBalanceSchema,
   posCategorySchema,
+  posCountResultSchema,
+  posCountStatusSchema,
   posItemSchema,
   posPingSchema,
   posSupplierSchema,
@@ -10,6 +12,9 @@ import {
 import type {
   PosBalance,
   PosCategory,
+  PosCountPayload,
+  PosCountResult,
+  PosCountStatus,
   PosItem,
   PosPing,
   PosSupplier,
@@ -19,10 +24,10 @@ import type {
 import { z } from 'zod';
 import { AppError } from '../../errors';
 
-// عميل عقد تكامل نقطة البيع (docs/pos-integration-orcastra-ar.md): قراءة فقط
-// بمفتاح API، ترقيم بمؤشر، مهلة وحجم ردّ محدودان، وأخطاء عربية واضحة.
-// POS integration contract client (docs/pos-integration-orcastra-ar.md): read-only
-// with an API key, cursor pagination, bounded timeout/response size, clear errors.
+// عميل عقد تكامل نقطة البيع (docs/pos-integration-orcastra-ar.md): قراءة، وإرسال
+// نتائج مهمة مغلقة، بمفتاح API، ترقيم بمؤشر، مهلة وحجم ردّ محدودان، وأخطاء عربية واضحة.
+// POS integration contract client (docs/pos-integration-orcastra-ar.md): reads,
+// plus sending a closed task's results, with an API key, cursor pagination, bounded timeout/response size, clear errors.
 
 export type PosFetch = typeof fetch;
 
@@ -36,6 +41,8 @@ export interface PosClientDeps {
 const MAX_PAGES = 200;
 const PAGE_LIMIT = 500;
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
+
+const errorBodySchema = z.object({ error: z.object({ code: z.string() }) });
 
 const pageSchema = <T extends z.ZodType>(item: T) =>
   z.object({
@@ -59,11 +66,16 @@ export class PosClient {
     this.timeoutMs = deps.timeoutMs ?? 15_000;
   }
 
-  private async get(path: string): Promise<unknown> {
+  private async request(path: string, payload?: unknown): Promise<unknown> {
     let res: Response;
     try {
       res = await this.fetchFn(`${this.base}/api/v1/integration${path}`, {
-        headers: { 'X-Api-Key': this.deps.apiKey, Accept: 'application/json' },
+        headers: {
+          'X-Api-Key': this.deps.apiKey,
+          Accept: 'application/json',
+          ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(payload === undefined ? {} : { method: 'POST', body: JSON.stringify(payload) }),
         signal: AbortSignal.timeout(this.timeoutMs),
         redirect: 'error',
       });
@@ -84,6 +96,19 @@ export class PosClient {
       body = null;
     }
     if (!res.ok) {
+      const code = errorBodySchema.safeParse(body).data?.error.code;
+      if (code === 'SCOPE_REQUIRED')
+        throw new AppError(
+          'POS_SCOPE_REQUIRED',
+          502,
+          'مفتاح نقطة البيع للقراءة فقط؛ أنشئ فيها مفتاحاً بخيار «يرسل نتائج الجرد» واحفظه في إعدادات الربط',
+        );
+      if (code === 'COUNT_EMPTY')
+        throw new AppError(
+          'POS_COUNT_EMPTY',
+          502,
+          'لا صنف من هذا الجرد موجود في نقطة البيع؛ زامِن الكتالوج ثم أعد المحاولة',
+        );
       if (res.status === 401 || res.status === 403)
         throw new AppError(
           'POS_UNAUTHORIZED',
@@ -115,7 +140,7 @@ export class PosClient {
   }
 
   async ping(): Promise<PosPing> {
-    const body = await this.get('/ping');
+    const body = await this.request('/ping');
     const envelope = this.parse(z.object({ data: posPingSchema }), body);
     return envelope.data;
   }
@@ -131,7 +156,7 @@ export class PosClient {
     for (let page = 0; page < MAX_PAGES; page++) {
       const q = new URLSearchParams({ limit: String(PAGE_LIMIT), ...extra });
       if (cursor) q.set('cursor', cursor);
-      const parsed = this.parse(pageSchema(item), await this.get(`${path}?${q.toString()}`));
+      const parsed = this.parse(pageSchema(item), await this.request(`${path}?${q.toString()}`));
       rows.push(...parsed.data);
       asOf = parsed.meta.asOf ?? asOf;
       cursor = parsed.meta.nextCursor;
@@ -150,4 +175,15 @@ export class PosClient {
   items = (): Promise<PosItem[]> => this.listAll('/items', posItemSchema).then((r) => r.rows);
   balances = (warehouseExternalId: string): Promise<{ rows: PosBalance[]; asOf: string | null }> =>
     this.listAll('/balances', posBalanceSchema, { warehouseId: warehouseExternalId });
+
+  sendCount = async (payload: PosCountPayload): Promise<PosCountResult> =>
+    this.parse(
+      z.object({ data: posCountResultSchema }),
+      await this.request('/count-sessions', payload),
+    ).data;
+  countStatus = async (id: string): Promise<PosCountStatus> =>
+    this.parse(
+      z.object({ data: posCountStatusSchema }),
+      await this.request(`/count-sessions/${encodeURIComponent(id)}`),
+    ).data;
 }

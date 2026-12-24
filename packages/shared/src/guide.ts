@@ -92,15 +92,15 @@ export const GUIDE_STEPS: Record<GuideRole, readonly GuideStep[]> = {
       'import',
       { ar: 'ربط نقطة البيع (Orcastra)', en: 'Point of sale link (Orcastra)' },
       {
-        ar: 'من «نقطة البيع» احفظ رابط نقطة البيع ومفتاح API بصلاحية قراءة فقط؛ يُحفظ المفتاح مشفراً ولا يظهر بعد الحفظ. اختبر الاتصال، ثم «معاينة الفروقات» تعرض الجديد والمعدّل والمتعارض بالباركود قبل أي كتابة، و«تطبيق المزامنة» يستورد المستودعات والوحدات والفئات والموردين والأصناف بباركوداتها الأساسية والبديلة ووحدات تعبئتها. إعادة المزامنة تحدّث المرتبط بمعرّفه الخارجي ولا تضاعف ولا تحذف بيانات محلية، والمتعارض يُتخطى ويُبلَّغ وحده. أرصدة مستودع تُجلب كلقطة لمهمة مسودة من نفس الشاشة ثم تُراجع قبل بدء العدّ.',
-        en: 'Under Point of sale, save the POS address and a read-only API key; the key is stored encrypted and never shown after saving. Test the connection, then Preview differences shows new, updated and barcode-conflicting rows before any write, and Apply sync imports warehouses, units, categories, suppliers and items with their primary and alternative barcodes and pack units. Re-syncing updates linked records by external id, never duplicates and never deletes local data; a conflict is skipped and reported alone. Warehouse balances are fetched as a snapshot for a draft task from the same screen and reviewed before counting starts.',
+        ar: 'من «نقطة البيع» احفظ رابط نقطة البيع ومفتاح API؛ يُحفظ المفتاح مشفراً ولا يظهر بعد الحفظ. اختبر الاتصال، ثم «معاينة الفروقات» تعرض الجديد والمعدّل والمتعارض بالباركود قبل أي كتابة، و«تطبيق المزامنة» يستورد المستودعات والوحدات والفئات والموردين والأصناف بباركوداتها الأساسية والبديلة ووحدات تعبئتها. إعادة المزامنة تحدّث المرتبط بمعرّفه الخارجي ولا تضاعف ولا تحذف بيانات محلية، والمتعارض يُتخطى ويُبلَّغ وحده. أرصدة مستودع تُجلب كلقطة لمهمة مسودة من نفس الشاشة ثم تُراجع قبل بدء العدّ. وبعد إغلاق المهمة يرسل زر «إرسال إلى نقطة البيع» في النتائج ما عُدّ ليُراجع هناك.',
+        en: 'Under Point of sale, save the POS address and an API key; the key is stored encrypted and never shown after saving. Test the connection, then Preview differences shows new, updated and barcode-conflicting rows before any write, and Apply sync imports warehouses, units, categories, suppliers and items with their primary and alternative barcodes and pack units. Re-syncing updates linked records by external id, never duplicates and never deletes local data; a conflict is skipped and reported alone. Warehouse balances are fetched as a snapshot for a draft task from the same screen and reviewed before counting starts. Once the task is closed, Send to the POS on the results screen sends what was counted for review there.',
       },
       {
         to: '/pos-sync',
         action: { ar: 'افتح نقطة البيع', en: 'Open point of sale' },
         tip: {
-          ar: 'المزامنة باتجاه واحد قراءة فقط؛ الجرد لا يكتب في نقطة البيع أبداً.',
-          en: 'Sync is one-way and read-only; the count never writes to the POS.',
+          ar: 'الجرد لا يغيّر رصيداً في نقطة البيع: ما يرسله يُراجع هناك ويعتمده مديرها.',
+          en: 'The count never changes POS stock: what it sends is reviewed and approved there.',
         },
       },
     ),

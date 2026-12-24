@@ -1,3 +1,4 @@
+import type { PosSyncRunView } from '@inventory/shared';
 import type { ColumnType, Generated, Insertable, Selectable, Updateable } from 'kysely';
 
 // أنواع الجداول بيد بدل توليدها، فهي قليلة الآن. تُحدَّث مع كل تهجيرة.
@@ -414,13 +415,27 @@ export interface PosEntityLinksTable {
 export interface PosSyncRunsTable {
   id: string;
   company_id: string;
-  kind: 'test' | 'preview' | 'apply' | 'balances';
+  kind: PosSyncRunView['kind'];
   status: 'ok' | 'failed';
   counts: ColumnType<unknown, string | null, string | null>;
   error: string | null;
   started_at: DefaultedTimestamp;
   finished_at: Date | null;
   created_by: string | null;
+}
+
+export interface PosCountSendsTable {
+  task_id: string;
+  company_id: string;
+  session_id: string;
+  status: Generated<'pending' | 'open' | 'closed' | 'cancelled'>;
+  document_number: string | null;
+  items: Generated<number>;
+  skipped: ColumnType<string[], string | undefined, string>;
+  sent_at: Date | null;
+  sent_by: string | null;
+  created_at: DefaultedTimestamp;
+  updated_at: DefaultedTimestamp;
 }
 
 export interface PlatformAdminsTable {
@@ -476,6 +491,7 @@ export interface Database {
   pos_connections: PosConnectionsTable;
   pos_entity_links: PosEntityLinksTable;
   pos_sync_runs: PosSyncRunsTable;
+  pos_count_sends: PosCountSendsTable;
   platform_admins: PlatformAdminsTable;
 }
 
