@@ -14,6 +14,7 @@ import {
   syncTaskBalances,
   testConnection,
 } from './service';
+import { getCountSend, sendCount } from './counts';
 import type { Actor, PosSyncDeps } from './service';
 
 const actorOf = (req: Request): Actor => {
@@ -67,6 +68,30 @@ export const createPosSyncRouter = (
       const id = z.uuid().safeParse(req.params['id']);
       if (!id.success) throw new AppError('NOT_FOUND', 404, 'المهمة غير موجودة');
       res.json({ data: await syncTaskBalances(deps, actorOf(req), id.data), meta: {} });
+    },
+  );
+
+  // إرسال النتائج يخص مهام الجميع، فيلزمه إذن رؤيتها كلها أيضاً.
+  // Sending results concerns everyone's tasks, so it also needs the see-all permission.
+  const taskIdOf = (req: Request): string => {
+    const id = z.uuid().safeParse(req.params['id']);
+    if (!id.success) throw new AppError('NOT_FOUND', 404, 'المهمة غير موجودة');
+    return id.data;
+  };
+  router.get(
+    '/pos-sync/tasks/:id/counts',
+    requirePermission('inventory.pos.sync'),
+    requirePermission('inventory.task.read_all'),
+    async (req, res) => {
+      res.json({ data: await getCountSend(deps, actorOf(req), taskIdOf(req)), meta: {} });
+    },
+  );
+  router.post(
+    '/pos-sync/tasks/:id/counts',
+    requirePermission('inventory.pos.sync'),
+    requirePermission('inventory.task.read_all'),
+    async (req, res) => {
+      res.json({ data: await sendCount(deps, actorOf(req), taskIdOf(req)), meta: {} });
     },
   );
   return router;

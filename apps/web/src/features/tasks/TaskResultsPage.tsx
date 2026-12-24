@@ -23,6 +23,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { usePermission } from '../../auth/AuthProvider';
 import { useVarianceApprovals } from '../variance/approvals';
 import { VarianceApprovalPanel } from '../variance/VarianceApprovalPanel';
+import { PosSendPanel } from '../pos-sync/PosSendPanel';
 import { CloseTaskModal } from './CloseTaskModal';
 import { RecountModal } from './RecountModal';
 import { useEffect, useState } from 'react';
@@ -112,6 +113,7 @@ export const TaskResultsPage = ({
   const { t } = useTranslation();
   const canClose = usePermission('inventory.task.close');
   const canRecount = usePermission('inventory.task.recount');
+  const canSend = usePermission('inventory.pos.sync');
   const approvals = useVarianceApprovals(id);
   const unapproved = approvals.data?.items.filter((i) => !i.approved).length ?? 0;
   const [closing, closeCtl] = useDisclosure();
@@ -392,6 +394,13 @@ export const TaskResultsPage = ({
           )}
           {approvals.data && (
             <VarianceApprovalPanel taskId={id} data={approvals.data} running={running} />
+          )}
+          {canSend && k.status === 'closed' && (
+            <PosSendPanel
+              taskId={id}
+              damaged={s.damagedQuantity}
+              unknownBarcodes={s.unknownBarcodes}
+            />
           )}
           <SimpleGrid cols={{ base: 2, sm: 4 }}>
             {card(t('results.items'), s.items)}

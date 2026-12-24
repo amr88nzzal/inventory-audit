@@ -191,6 +191,32 @@ const damagedByItem = async (trx: Trx, taskId: string): Promise<Map<string | nul
   return new Map(rows.map((r) => [r.item_id, new Decimal(r.quantity).toFixed()]));
 };
 
+// آخر مسح سارٍ لكل صنف ومن مسحه: من الجولة السارية وحدها، أو من سجلات التالف إن لم يكن له عدّ سليم.
+// The last effective scan of each item and who scanned it: from the effective round only, or from the damaged
+// records when the item has no good count.
+export const countedScans = async (
+  trx: Trx,
+  taskId: string,
+): Promise<Map<string, { at: Date; by: string }>> => {
+  const { rows } = await sql<{ item_id: string; at: Date; by: string }>`
+    with live as (
+      select ${resolvedItem('r')} as item_id, r.kind, r.round, r.scanned_at, r.user_id
+      from audit_records r
+      where r.task_id = ${taskId} and r.kind in ('count', 'damaged')
+        and not exists (select 1 from audit_records v where v.voids_id = r.id)
+    ), ranked as (
+      select *, rank() over (
+        partition by item_id
+        order by (kind = 'count') desc, case when kind = 'count' then round end desc
+      ) as pos
+      from live where item_id is not null
+    )
+    select l.item_id, max(l.scanned_at) as at, string_agg(distinct u.display_name, '، ') as by
+    from ranked l join users u on u.id = l.user_id
+    where l.pos = 1 group by l.item_id`.execute(trx);
+  return new Map(rows.map((r) => [r.item_id, { at: new Date(r.at), by: r.by }]));
+};
+
 // أصناف طُلبت إعادة عدّها ولم يصل عدّ الجولة الجديدة بعد. Items with a recount requested whose new-round count has not arrived yet.
 export const pendingRecounts = async (trx: Trx, taskId: string): Promise<Set<string>> => {
   const rows = await sql<{ item_id: string }>`

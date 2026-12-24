@@ -24,9 +24,9 @@ import { bindSnapshot } from '../tasks';
 import { PosClient } from './client';
 import type { PosFetch } from './client';
 
-// مزامنة نقطة البيع أحادية الاتجاه: معاينة فروقات ثم تطبيق بمعرّف خارجي ثابت،
+// مزامنة الكتالوج من نقطة البيع: معاينة فروقات ثم تطبيق بمعرّف خارجي ثابت،
 // فإعادة المزامنة تحدّث ولا تضاعف ولا تحذف بيانات محلية؛ المحذوف هناك يُعطَّل فقط.
-// One-way POS sync: preview the diff, then apply by stable external id, so
+// Catalog sync from the POS: preview the diff, then apply by stable external id, so
 // re-syncing updates without duplicating or deleting local data; a POS deletion
 // only deactivates locally.
 
@@ -68,7 +68,7 @@ interface ConnectionRow {
   last_status: string | null;
 }
 
-const loadConnection = (trx: Trx): Promise<ConnectionRow | undefined> =>
+export const loadConnection = (trx: Trx): Promise<ConnectionRow | undefined> =>
   trx.selectFrom('pos_connections').selectAll().executeTakeFirst();
 
 const toView = (row: ConnectionRow | undefined): PosConnectionView => ({
@@ -130,7 +130,7 @@ export const saveConnection = (
     return toView(await loadConnection(trx));
   });
 
-const clientOf = async (
+export const clientOf = async (
   deps: PosSyncDeps,
   actor: Actor,
 ): Promise<{ client: PosClient; row: ConnectionRow }> => {
@@ -159,7 +159,7 @@ const clientOf = async (
   };
 };
 
-const logRun = async (
+export const logRun = async (
   deps: PosSyncDeps,
   actor: Actor,
   kind: PosSyncRunView['kind'],

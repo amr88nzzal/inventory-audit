@@ -17,16 +17,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PosConnectionView, PosSyncCounts, PosSyncRunView } from '@inventory/shared';
-import { ApiError, api } from '../../api/client';
-import { errorKey } from '../../api/errors';
+import { api } from '../../api/client';
 import { usePermission } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import type { Task } from '../tasks/types';
-
-// أخطاء نقطة البيع تأتي عربية من الخادم فتُعرض كما هي؛ غيرها بمفتاح ترجمة.
-// POS errors arrive in Arabic from the server and show as-is; others by i18n key.
-const posError = (err: unknown, t: (k: string) => string): string =>
-  err instanceof ApiError && err.code.startsWith('POS_') ? err.message : t(errorKey(err));
+import { posError } from './pos-error';
 
 const CountsTable = ({ counts }: { counts: PosSyncCounts }) => {
   const { t } = useTranslation();

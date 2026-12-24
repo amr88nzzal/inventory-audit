@@ -1147,7 +1147,7 @@
   },
   "posSync": {
     "title": "Point of sale link",
-    "subtitle": "Import warehouses, units, categories, suppliers, items and balances from the POS (Orcastra), one-way and read-only.",
+    "subtitle": "Import warehouses, units, categories, suppliers, items and balances from the POS (Orcastra), and send it closed tasks' results for review.",
     "settings": "Connection settings",
     "baseUrl": "POS address",
     "baseUrlHint": "Example: https://pos.amrodev.com — HTTPS only (HTTP allowed locally for testing).",
@@ -1195,6 +1195,25 @@
     "kind_test": "Test",
     "kind_preview": "Preview",
     "kind_apply": "Apply",
-    "kind_balances": "Balances"
+    "kind_balances": "Balances",
+    "kind_counts": "Count results"
+  },
+  "posSend": {
+    "title": "Send results to the POS",
+    "hint": "Results arrive as a count session in the POS. No stock changes until the manager there reviews and approves it.",
+    "send": "Send to the POS",
+    "resend": "Send again",
+    "confirm": "The counted quantities will be sent to the POS for review there. Items that were not counted are not sent.",
+    "confirmDamaged": "The damaged quantity ({{qty}}) is not part of the count, so it will show there as a shortage.",
+    "confirmUnknown": "Unknown barcodes ({{count}}) are not sent.",
+    "sent": "{{items}} items sent on {{when}} · {{by}}",
+    "status_pending": "Not confirmed",
+    "status_open": "Waiting for review in the POS",
+    "status_closed": "Approved in the POS",
+    "status_cancelled": "Cancelled in the POS",
+    "pendingHint": "The connection dropped before confirmation. Sending again is safe and does not duplicate the count.",
+    "document": "Count document number: {{number}}",
+    "skipped": "Items that did not arrive ({{count}})",
+    "skippedHint": "Not linked to the POS, or deleted there. Add their counts by hand in the same session."
   }
 }

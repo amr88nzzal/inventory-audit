@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
 // ربط نقطة البيع (Orcastra): عقد القراءة الذي يستهلكه الجرد، ومواصفته الكاملة في
-// docs/pos-integration-orcastra-ar.md. المزامنة أحادية الاتجاه: نقطة البيع مصدر
-// الأصناف والوحدات والمستودعات والأرصدة، والجرد لا يكتب فيها.
+// docs/pos-integration-orcastra-ar.md. نقطة البيع مصدر الأصناف والوحدات والمستودعات
+// والأرصدة، والجرد لا يرسل إليها إلا نتائج مهمة مغلقة تُراجَع هناك قبل أن تغيّر رصيداً.
 // POS (Orcastra) integration: the read contract the audit consumes (full spec in
-// docs/pos-integration-orcastra-ar.md). One-way sync: the POS is the source of
-// items, units, warehouses and balances; the audit never writes to it.
+// docs/pos-integration-orcastra-ar.md). The POS is the source of items, units,
+// warehouses and balances; the audit sends it only a closed task's results, which
+// are reviewed there before any stock changes.
 
 const decimal = z
   .string()
@@ -185,10 +186,52 @@ export interface PosSyncCounts {
 
 export interface PosSyncRunView {
   id: string;
-  kind: 'test' | 'preview' | 'apply' | 'balances';
+  kind: 'test' | 'preview' | 'apply' | 'balances' | 'counts';
   status: 'ok' | 'failed';
   counts: PosSyncCounts | Record<string, unknown> | null;
   error: string | null;
   startedAt: string;
   finishedAt: string | null;
+}
+
+// نتائج مهمة مغلقة تُرسَل إلى نقطة البيع فتصير جلسة جرد يراجعها مديرها هناك.
+// A closed task's results, sent to the POS where they become a count session its manager reviews.
+export const POS_MAX_COUNT_LINES = 20_000;
+export interface PosCountPayload {
+  id: string;
+  warehouseId: string;
+  name: string;
+  sentBy: string;
+  partial: boolean;
+  lines: {
+    itemId: string;
+    variantId: string | null;
+    quantityBase: string;
+    countedAt: string;
+    countedBy: string;
+  }[];
+}
+export const posCountStatusSchema = z.object({
+  id: externalId,
+  status: z.enum(['open', 'closed', 'cancelled']),
+  documentNumber: z.string().trim().max(60).nullable().default(null),
+});
+export type PosCountStatus = z.infer<typeof posCountStatusSchema>;
+export const posCountResultSchema = posCountStatusSchema.extend({
+  skipped: z
+    .array(z.object({ itemId: externalId, variantId: externalId.nullable().default(null) }))
+    .default([]),
+});
+export type PosCountResult = z.infer<typeof posCountResultSchema>;
+
+export interface PosCountSendView {
+  // الربط مفعّل ومستودع المهمة مربوط والمهمة مغلقة. The link is on, the warehouse is linked and the task is closed.
+  available: boolean;
+  // null = لم تُرسَل. pending = لم يصل تأكيد، فأعد المحاولة. null = never sent; pending = unconfirmed, so retry.
+  status: 'pending' | 'open' | 'closed' | 'cancelled' | null;
+  documentNumber: string | null;
+  sentAt: string | null;
+  sentBy: string | null;
+  items: number;
+  skipped: string[];
 }
