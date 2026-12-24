@@ -1206,7 +1206,7 @@
     "confirm": "The counted quantities will be sent to the POS for review there. Items that were not counted are not sent.",
     "confirmDamaged": "The damaged quantity ({{qty}}) is not part of the count, so it will show there as a shortage.",
     "confirmUnknown": "Unknown barcodes ({{count}}) are not sent.",
-    "sent": "{{items}} items sent on {{when}} · {{by}}",
+    "sent": "Items sent: {{items}} · {{when}} · {{by}}",
     "status_pending": "Not confirmed",
     "status_open": "Waiting for review in the POS",
     "status_closed": "Approved in the POS",
